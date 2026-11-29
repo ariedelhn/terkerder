@@ -163,6 +163,18 @@ const plans: Plan[] = [
       return keepUp(st, false);
     },
   },
+  {
+    // High tax, open borders, and a full social-program stack: a very left-wing, micromanaged city.
+    name: "left-wing",
+    build: true,
+    each: (s) => {
+      let st = setPol(s, { tax: "high", gates: "open", aiLevy: true });
+      if (s.year === 3) st = setPol(st, { stipend: true, works: true });
+      if (s.year === 5) st = setPol(st, { retrain: true, publicHiring: "big", wageFloor: true });
+      st = setPol(st, { police: s.unrest.wave != null ? "strong" : "normal" });
+      return keepUp(st, false);
+    },
+  },
   { name: "open-borders-nothing", build: true, each: (s) => keepUp(s.year === 3 ? setPol(s, { gates: "open" }) : s, false) },
   { name: "firms-nothing", build: false, each: (s) => s },
   { name: "firms-nothing+build", build: true, each: (s) => keepUp(s, false) },

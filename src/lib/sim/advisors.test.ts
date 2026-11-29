@@ -34,7 +34,9 @@ test("stability chief warns about an active wave and offers strong police with i
   assert.match(advice.tips[1], /Strong police/);
   // Strong police with nothing to fight: go back to normal.
   const idle: Ledger = { ...city, stability: 80, policies: { ...city.policies, police: "strong" }, unrest: { ...city.unrest, wave: null } };
-  assert.match(stabilityAdvice(idle).tips[0], /No wave is running/);
+  const idleAdvice = stabilityAdvice(idle);
+  assert.equal(idleAdvice.status, "calm");
+  assert.match(idleAdvice.tips[0], /No wave is running/);
 });
 
 test("stability chief counts the points to the next line", () => {
@@ -43,6 +45,33 @@ test("stability chief counts the points to the next line", () => {
   const advice = stabilityAdvice(near);
   assert.equal(advice.status, "alert");
   assert.ok(advice.tips.some((tip) => /next protest line is 70\. A fall of 2 points/.test(tip)));
+});
+
+test("above 75, Marisol stays Stable even if homes are a little tight", () => {
+  const city = closed();
+  const settled: Ledger = {
+    ...city,
+    stability: 100,
+    unemployment: 0.062,
+    unrest: { fired: [], cooldown: 0, wave: null, calmed: [] },
+    migration: { ...(city.migration ?? { newcomers: 0, housing: city.population, gateRamp: 0 }), housing: Math.round(city.population / 1.01) },
+  };
+  const advice = stabilityAdvice(settled);
+  assert.equal(advice.status, "calm");
+  assert.ok(advice.tips.some((tip) => /comfortable, well clear of the next protest line at 70/.test(tip)));
+  assert.ok(advice.tips.some((tip) => /Homes are a little tight: 101%/.test(tip)));
+  assert.ok(!advice.tips.some((tip) => /fall of .* points sets off/.test(tip)));
+});
+
+test("Watch only at 75 or below and within 5 points of a protest line", () => {
+  const city = closed();
+  const watch: Ledger = { ...city, stability: 74, unrest: { fired: [], cooldown: 0, wave: null, calmed: [] } };
+  assert.equal(stabilityAdvice(watch).status, "watch");
+  assert.ok(stabilityAdvice(watch).tips.some((tip) => /A fall of 4 points/.test(tip)));
+  const settled: Ledger = { ...city, stability: 80, unrest: { fired: [], cooldown: 0, wave: null, calmed: [] } };
+  const settledAdvice = stabilityAdvice(settled);
+  assert.equal(settledAdvice.status, "calm");
+  assert.ok(settledAdvice.tips.some((tip) => /comfortable, well clear/.test(tip)));
 });
 
 test("droid reports the levy state and the biggest human workforce", () => {

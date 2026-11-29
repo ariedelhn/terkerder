@@ -1355,8 +1355,34 @@ function firmOnlyShare(
   return Math.max(0, (adoption?.[sector.id] ?? 0) - intensityOf(sector, techs));
 }
 
+/**
+ * Years retraining has been in force at `year`, including the first year it takes effect.
+ * Saves that already had it on, with no "Retraining began" event, are treated as established.
+ */
+export function retrainTenure(
+  state: Pick<Ledger, "events" | "enacted">,
+  policies: Pick<Policies, "retrain">,
+  year: number,
+): number {
+  if (!policies.retrain) return 0;
+  if (!state.enacted?.retrain) return 1;
+  let began = 0;
+  let ended = 0;
+  for (const event of state.events ?? []) {
+    if (event.label === "Retraining began") began = event.year;
+    if (event.label === "Retraining ended") ended = event.year;
+  }
+  if (began > ended) return Math.max(1, year - began + 1);
+  return 99;
+}
+
+/** Retraining slots and absorption build up over three years. */
+export function retrainRamp(years: number): number {
+  return clamp(years / 3, 0, 1);
+}
+
 /** Share of displaced workers who have a new job. Grows over several years, only if retraining is on. */
-function absorption(techs: Record<TechId, TechState>, policies: Policies): number {
+function absorption(techs: Record<TechId, TechState>, policies: Policies, tenure = 99): number {
   if (!policies.retrain) return 0;
   let years = 0;
   let weight = 0;
@@ -1368,7 +1394,7 @@ function absorption(techs: Record<TechId, TechState>, policies: Policies): numbe
   }
   if (weight <= 0) return 0;
   const avgYears = years / weight;
-  return (1 - Math.pow(0.7, avgYears)) * 0.55;
+  return (1 - Math.pow(0.7, avgYears)) * 0.55 * retrainRamp(tenure);
 }
 
 /** 1.00 is the census. Machines make goods abundant; this is a disinflationary force, not the CPI. */
@@ -1474,6 +1500,8 @@ type DemandExtra = {
   cut?: Partial<Record<SectorId, number>>;
   /** Share of shop jobs closed by looting. */
   closed?: number;
+  /** Years retraining has been in force, for the three-year ramp. */
+  retrainYears?: number;
 };
 
 type Demand = {
@@ -1502,7 +1530,9 @@ function desiredSlots(
   // Newcomers still settling in spend less, so the jobs they bring lag them.
   const demandPop = Math.max(1, extra?.demandPop ?? pop);
   const cheap = clamp(1 - priceRatio(techs, adoption), 0, 0.45);
-  const absorb = absorption(techs, policies);
+  const tenure = extra?.retrainYears ?? 99;
+  const absorb = absorption(techs, policies, tenure);
+  const trainRamp = retrainRamp(tenure);
   let displacedJobs = 0;
   let machineTotal = 0;
   let officeDisplaced = 0;
@@ -1519,11 +1549,15 @@ function desiredSlots(
   const downshift = officeDisplaced * DOWNSHIFT_SHARE * (1 - absorb);
   const hires = publicHires(asPublicHiring(policies.publicHiring), displacedJobs, pop);
   const sponge = SECTORS.map((sector) => hires * (PUBLIC_SPLIT[sector.id] ?? 0));
+  const people0 = scaleOf(pop);
+  const worksJobs = policies.works ? (1500 + 400 + 300) * people0 : 0;
+  // Public works compete with private hiring; public hiring of displaced workers crowds out less.
+  const crowdOut = clamp((worksJobs * 0.45 + hires * 0.15) / Math.max(1, demandPop * PARTICIPATION), 0, 0.12);
   const slots = SECTORS.map((sector, index) => {
     const gone = displacedShare(sector, techs, adoption);
     let slots = sector.baseSlots * peopleScale(demandPop, JOB_ELASTICITY[sector.id]) * forces.slot[sector.id];
     slots *= 1 - gone;
-    if (policies.tax === "high") slots *= 0.98;
+    if (policies.tax === "high") slots *= 0.96;
     if (policies.tax === "low") slots *= 1.015;
     // Open gates bring traders and new businesses, but that takes a year or two to build up.
     if (sector.id === "transport") slots *= 1 + (gateRamp > 0 ? 0.08 : 0.05) * gateRamp;
@@ -1539,7 +1573,8 @@ function desiredSlots(
     if (sector.id === "housing" && policies.works) slots += 1500 * people;
     if (sector.id === "health" && policies.works) slots += 400 * people;
     if (sector.id === "education" && policies.works) slots += 300 * people;
-    if (sector.id === "government" && policies.retrain) slots += 420 * people;
+    if (sector.id === "government" && policies.retrain) slots += 420 * people * trainRamp;
+    if (PRIVATE_SECTORS.has(sector.id) && crowdOut > 0) slots *= 1 - crowdOut;
     slots += (ownMachines[index] ?? 0) * 0.02;
     if (sector.id === "services") slots += machineTotal * 0.05 + downshift * 0.5;
     if (policies.aiLevy && PRIVATE_SECTORS.has(sector.id)) slots *= 0.99;
@@ -1637,7 +1672,7 @@ function project(args: {
   participation += gateRamp > 0 ? 0.004 * gateRamp : 0.006 * gateRamp;
   const shock = priceRatio(args.techs, args.adoption);
   if (shock < 0.97) participation -= (0.97 - shock) * 0.03;
-  if (args.policies.retrain && shock < 0.98) participation += 0.006;
+  if (args.policies.retrain && shock < 0.98) participation += 0.006 * retrainRamp(args.extra?.retrainYears ?? 99);
   participation = clamp(participation, 0.55, 0.68);
 
   const ages = cityAges(args.pop, participation);
@@ -1744,7 +1779,12 @@ function project(args: {
     const ownership = asOwnership(args.policies.ownership);
     const levy = args.policies.aiLevy ? LEVY_TAKE : 0;
     const profitTax = Math.round(profit * (PROFIT_TAKE[ownership] + levy) * band);
-    const taxRevenue = Math.round(humanBase * TAX_RATES[args.policies.tax]) + profitTax;
+    let taxRevenue = Math.round(humanBase * TAX_RATES[args.policies.tax]) + profitTax;
+    // Capital flight: a fat reserve under a high tax means some of the base has already left.
+    if (args.policies.tax === "high" && (args.treasury ?? 0) > 400_000_000) {
+      const flight = (args.treasury ?? 0) > 800_000_000 ? 0.9 : 0.94;
+      taxRevenue = Math.round(taxRevenue * flight);
+    }
     const unemployed = Math.max(0, laborForce - employed);
     const cola = priceIndex / PRICE_CENSUS;
     const costs = programCosts(args.pop, unemployed);
@@ -1874,7 +1914,7 @@ function project(args: {
     realWage: priceIndex > 0 ? priced.avgWage / (priceIndex / PRICE_CENSUS) : priced.avgWage,
     transition: {
       laidOff: Math.round(automatons * (args.policies.retrain ? 0.45 : 0.82)),
-      retraining: args.policies.retrain ? Math.round(automatons * absorption(args.techs, args.policies)) : 0,
+      retraining: args.policies.retrain ? Math.round(automatons * absorption(args.techs, args.policies, args.extra?.retrainYears ?? 99)) : 0,
       tenders: Math.round(automatons * 0.08),
     },
   };
@@ -1996,6 +2036,11 @@ function nextPopulation(state: Ledger): number {
   // Open gates draw people looking for work; word of a jobless city travels and the flow dries up.
   if (state.policies.gates === "open") growth += 0.008 * clamp(1 - (u - 0.08) / 0.1, 0, 1);
   if (state.policies.gates === "tight") growth -= 0.005;
+  // High taxes push some firms and high earners out; open gates make leaving easy.
+  if (state.policies.tax === "high") {
+    growth -= 0.003;
+    if (state.policies.gates === "open") growth -= 0.003;
+  }
   if (state.realWage > 43_000) growth += 0.001;
   growth += yearForces(state.year + 1).migration;
   const water = state.covers?.water ?? 1;
@@ -2720,8 +2765,10 @@ function settle(
     techs,
   );
   const demandPop = population - NEWCOMER_DEMAND_GAP * migration.newcomers;
+  // Hiring stays capped unless new automation, a protest, or a utility short forces a jump.
+  // Retraining and other programs keep the cap: people cannot be placed all in one year.
   const gentle =
-    !deepening && statuteLabels(state, techs).length === 0 && !protest && worstCover(covers) >= 0.95;
+    !deepening && !protest && worstCover(covers) >= 0.95;
   const prevEmployed = new Map(state.sectors.map((sector) => [sector.id, sector.employed]));
   const ai0 = asAi(state.ai);
   const adoption = nextAdoption(ai0.adoption, state.year + 1, policies, state.unemployment);
@@ -2753,7 +2800,13 @@ function settle(
     adoption,
     prevAdoption: ai0.adoption,
     prevYouthGap: ai0.youthGap,
-    extra: { gateRamp: migration.gateRamp, demandPop, cut: damage.cut, closed: damage.closed },
+    extra: {
+      gateRamp: migration.gateRamp,
+      demandPop,
+      cut: damage.cut,
+      closed: damage.closed,
+      retrainYears: retrainTenure(state, policies, state.year + 1),
+    },
   });
   let withCrews = econ;
   let treasury = state.treasury + withCrews.taxRevenue - withCrews.spending;
@@ -3168,7 +3221,24 @@ function nextStability(
   if (prev.policies.retrain && anyLive) delta += 1.6;
   if (prev.policies.wageFloor && u < 0.1) delta += 0.6;
   if (prev.policies.wageFloor && u > 0.16) delta -= 1.2;
-  if (prev.policies.tax === "high") delta -= 1.6;
+  // Stacked social programs overlap: the first ones are felt, extras add less.
+  const stack = [
+    prev.policies.stipend,
+    prev.policies.dividend,
+    prev.policies.works,
+    prev.policies.retrain,
+    asPublicHiring(prev.policies.publicHiring) !== "off",
+    prev.policies.ownership === "citizens",
+  ].filter(Boolean).length;
+  if (stack >= 5) delta -= 3.5;
+  else if (stack >= 4) delta -= 2.4;
+  else if (stack >= 3) delta -= 0.4;
+  if (prev.policies.tax === "high") {
+    // Taxing to stay afloat is felt; sitting on a huge surplus under a high tax looks like over-collection.
+    delta -= 1.8;
+    if (treasury > 400_000_000) delta -= 1.4;
+    if (treasury > 800_000_000) delta -= 1.2;
+  }
   if (prev.policies.tax === "low" && !prev.policies.works && !prev.policies.stipend) delta -= 0.4;
   if (prev.policies.gates === "open" && u > 0.15) delta -= 1.7;
   if (prev.policies.gates === "tight" && u > 0.11) delta += 0.8;

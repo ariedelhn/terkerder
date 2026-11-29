@@ -47,6 +47,11 @@ function worst(a: AdvisorStatus, b: AdvisorStatus): AdvisorStatus {
   return rank[a] >= rank[b] ? a : b;
 }
 
+/** Badge tightness: Watch only at 75 or below and within 5 points of a protest line (or another moderate risk). Above 75 is always Stable, even if homes are tight. */
+const STABLE_ABOVE = 75;
+const WATCH_GAP = 5;
+const ALERT_GAP = 3;
+
 export function stabilityAdvice(ledger: Ledger): Advisor {
   const s = Math.round(ledger.stability);
   const unrest = ledger.unrest ?? { fired: [], cooldown: 0, wave: null, calmed: [] };
@@ -58,6 +63,7 @@ export function stabilityAdvice(ledger: Ledger): Advisor {
   const youth = ledger.jobs?.youthUnemployment ?? 0;
   const tips: string[] = [];
   let status: AdvisorStatus = "calm";
+  const canWorry = s <= STABLE_ABOVE;
 
   if (wave) {
     status = "alert";
@@ -76,29 +82,42 @@ export function stabilityAdvice(ledger: Ledger): Advisor {
     tips.push(
       `No wave is running. Strong police cost ${formatMarks(saved)} a year more than normal and wear on goodwill. Go back to normal until the next wave.`,
     );
-    status = worst(status, "watch");
+    if (canWorry) status = worst(status, "watch");
   }
 
   if (line != null && gap != null) {
-    if (gap <= 3 && unrest.cooldown <= 0) status = worst(status, "alert");
-    else if (gap <= 6) status = worst(status, "watch");
+    if (canWorry) {
+      if (gap <= ALERT_GAP && unrest.cooldown <= 0) status = worst(status, "alert");
+      else if (gap <= WATCH_GAP) status = worst(status, "watch");
+    }
     if (tips.length < 2) {
-      tips.push(
-        unrest.cooldown > 0
-          ? `Stability ${s}. The next protest line is ${line}, ${Math.round(gap)} points away. The streets are tired: no new wave for ${years(unrest.cooldown)}.`
-          : `Stability ${s}. The next protest line is ${line}. A fall of ${Math.max(1, Math.ceil(gap))} points sets off a new wave.`,
-      );
+      if (s > STABLE_ABOVE) {
+        tips.push(
+          `Stability ${s}. The city is comfortable, well clear of the next protest line at ${line}.`,
+        );
+      } else if (unrest.cooldown > 0) {
+        tips.push(
+          `Stability ${s}. The next protest line is ${line}, ${Math.round(gap)} points away. The streets are tired: no new wave for ${years(unrest.cooldown)}.`,
+        );
+      } else {
+        tips.push(
+          `Stability ${s}. The next protest line is ${line}. A fall of ${Math.max(1, Math.ceil(gap))} points sets off a new wave.`,
+        );
+      }
     }
   }
 
   if (pressure > 1) {
-    status = worst(status, pressure > 1.03 ? "alert" : "watch");
+    if (canWorry) status = worst(status, pressure > 1.03 ? "alert" : "watch");
+    const drag = crowdingPenalty(pressure).toFixed(1);
     tips.push(
-      `Homes are overfull: ${pct0(pressure)} of what the city's homes hold, costing ${crowdingPenalty(pressure).toFixed(1)} stability a year. Public works or Site machines build homes faster.`,
+      pressure <= 1.03 || s > STABLE_ABOVE
+        ? `Homes are a little tight: ${pct0(pressure)} of what the city's homes hold, a small drag of ${drag} stability a year. Public works or Site machines would ease that.`
+        : `Homes are overfull: ${pct0(pressure)} of what the city's homes hold, costing ${drag} stability a year. Public works or Site machines build homes faster.`,
     );
   }
   if (youth > 0.2) {
-    status = worst(status, youth > 0.3 ? "alert" : "watch");
+    if (canWorry) status = worst(status, youth > 0.3 ? "alert" : "watch");
     tips.push(
       `Youth unemployment is ${formatPct(youth)}. Young people with nothing to do are the first in the streets. Public hiring or retraining gives them work.`,
     );

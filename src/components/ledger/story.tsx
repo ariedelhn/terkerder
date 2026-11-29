@@ -183,7 +183,10 @@ export function Advisors({ ledger }: { ledger: Ledger }) {
 }
 
 function AdvisorCard({ advisor }: { advisor: Advisor }) {
-  const badge = BADGE[advisor.status];
+  const badge =
+    advisor.id === "stability" && advisor.status === "calm"
+      ? { ...BADGE.calm, label: "Stable" }
+      : BADGE[advisor.status];
   return (
     <article className="rounded-xl border border-border bg-card px-3 py-3" data-testid={`advisor-${advisor.id}`}>
       <div className="flex items-center gap-3">

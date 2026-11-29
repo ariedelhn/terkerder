@@ -61,11 +61,11 @@ test("unemployment counts people looking, not every resident", () => {
 });
 
 test("higher tax trims jobs and open gates add them", () => {
-  const high = advance({ ...openingState(), policies: { ...openingState().policies, tax: "high" } });
-  const low = advance({ ...openingState(), policies: { ...openingState().policies, tax: "low" } });
+  const high = run({ ...openingState(), policies: { ...openingState().policies, tax: "high" } }, 3).at(-1)!;
+  const low = run({ ...openingState(), policies: { ...openingState().policies, tax: "low" } }, 3).at(-1)!;
   assert.ok(low.employed > high.employed);
-  const open = advance({ ...openingState(), policies: { ...openingState().policies, gates: "open" } });
-  const tight = advance({ ...openingState(), policies: { ...openingState().policies, gates: "tight" } });
+  const open = run({ ...openingState(), policies: { ...openingState().policies, gates: "open" } }, 3).at(-1)!;
+  const tight = run({ ...openingState(), policies: { ...openingState().policies, gates: "tight" } }, 3).at(-1)!;
   assert.ok(open.employed > tight.employed);
   assert.ok(open.unemployment < tight.unemployment);
 });
@@ -103,6 +103,23 @@ test("retraining later opens work the layoffs closed", () => {
   const withTrain = run(taught, 5).at(-1)!;
   assert.ok(withTrain.unemployment < without.unemployment);
   assert.ok(withTrain.transition.retraining > 0);
+});
+
+test("retraining cannot wipe several points of unemployment in a single year", () => {
+  const start = toggleTech(openingState(), "transport");
+  const before = run(start, 4).at(-1)!;
+  const first = advance({ ...before, policies: { ...before.policies, retrain: true } });
+  assert.ok(
+    before.unemployment - first.unemployment < 0.025,
+    `first-year drop ${(before.unemployment - first.unemployment) * 100} pp from ${before.unemployment}`,
+  );
+  const trained = run({ ...before, policies: { ...before.policies, retrain: true } }, 3).at(-1)!;
+  const never = run(before, 3).at(-1)!;
+  assert.ok(
+    trained.unemployment < never.unemployment - 0.004,
+    `after three years trained ${trained.unemployment} vs ${never.unemployment}`,
+  );
+  assert.ok(trained.transition.retraining > 0);
 });
 
 test("an overdrawn reserve takes the next loan", () => {
