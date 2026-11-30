@@ -11,6 +11,7 @@ export type SeriesId =
   | "reserveChange"
   | "books"
   | "priceIndex"
+  | "homePrice"
   | "inflation"
   | "profit"
   | "youth"
@@ -35,6 +36,7 @@ export function readSeries(mark: YearMark, id: SeriesId): number {
   if (id === "wagePerCapita") return wagePerCapita(mark);
   if (id === "reserveChange" || id === "books") return 0;
   if (id === "priceIndex") return mark.priceIndex ?? 100;
+  if (id === "homePrice") return mark.homePrice ?? 100;
   if (id === "inflation") return mark.inflation ?? 0.02;
   if (id === "profit") return mark.profit ?? 0;
   if (id === "youth") return mark.youthUnemployment ?? Math.min(0.9, mark.unemployment * 1.8 + 0.015);

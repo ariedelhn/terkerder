@@ -172,7 +172,8 @@ test("the gap opens as firms adopt AI and is reported in the year summary", () =
 test("downward displacement: office workers crowd into services and push service pay down", () => {
   const base = openingState();
   const quiet = years(base, 20, (s) => withPolicies(s, { aiLevy: true, ownership: "citizens" }));
-  const fast = years(base, 20);
+  // Levy off: firms adopt at full pace.
+  const fast = years(base, 20, (s) => withPolicies(s, { aiLevy: false }));
   const q = quiet[quiet.length - 1]!;
   const f = fast[fast.length - 1]!;
   assert.ok(f.jobs.downshift > q.jobs.downshift);

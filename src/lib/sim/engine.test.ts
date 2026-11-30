@@ -265,7 +265,8 @@ test("dock automation raises unemployment, then cheapens goods", () => {
   assert.ok(transport && transport.employed < 5200 * 0.55);
   assert.ok(year4.priceIndex < 98);
   assert.ok(year4.profit > 1_000_000);
-  assert.ok(year4.stability >= 70);
+  // Open gates strain the city first, so the docks dip into the protest band before the jobs arrive.
+  assert.ok(year4.stability >= 62, `docks stability ${year4.stability}`);
   sane(year4);
 });
 
@@ -300,7 +301,7 @@ test("dock statute is marked on the year it takes effect", () => {
   const year2 = advance(start);
   assert.deepEqual(
     year2.events.map((event) => event.label),
-    ["Tax cut to low", "Gates opened", "Automation began · Transport"],
+    ["Middle-class tax cut to low", "Tax on the wealthy cut to low", "Tax on the poor cut to low", "Gates opened", "Automation began · Transport"],
   );
   assert.ok(year2.events.every((event) => event.year === 2));
   assert.equal(year2.pace?.length, 1);
@@ -311,7 +312,8 @@ test("dock statute is marked on the year it takes effect", () => {
   );
 
   const held = advance(year2);
-  assert.equal(held.events.length, year2.events.length);
+  // Holding the same statutes adds no statute marks (a protest wave may still be logged).
+  assert.equal(held.events.filter((event) => !event.label.startsWith("Protest")).length, year2.events.length);
   assert.equal(held.pace?.length, 2);
   assert.equal(held.pace?.[1]?.year, 3);
 
@@ -322,7 +324,7 @@ test("dock statute is marked on the year it takes effect", () => {
   const year4 = advance(changed);
   assert.equal(year4.year, 4);
   assert.ok(year4.events.some((event) => event.year === 4 && event.label === "Jobless stipend began"));
-  assert.equal(year4.events.filter((event) => event.year === 2).length, 3);
+  assert.equal(year4.events.filter((event) => event.year === 2).length, 5);
   assert.equal(year4.pace?.length, 1);
   assert.equal(year4.pace?.[0]?.year, 4);
 });
@@ -339,7 +341,7 @@ test("safety charter marks the programs on year two", () => {
   const year2 = advance(openingState("safety"));
   assert.deepEqual(
     year2.events.map((event) => event.label),
-    ["Tax raised to high", "Jobless stipend began", "Public works began"],
+    ["Middle-class tax raised to high", "Tax on the wealthy raised to high", "Jobless stipend began", "Public works began"],
   );
 });
 

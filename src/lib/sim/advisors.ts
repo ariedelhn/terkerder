@@ -10,8 +10,14 @@ import {
   TECHS,
   UNREST_LINES,
   asPolice,
+  TAX_ANGER_FADE,
+  asHomebuild,
   crowdingPenalty,
+  homePrice,
   housingPressure,
+  rentPain,
+  richTenure,
+  taxBrackets,
   serviceOutlook,
   waveDamage,
   type Ledger,
@@ -105,6 +111,26 @@ export function stabilityAdvice(ledger: Ledger): Advisor {
         );
       }
     }
+  }
+
+  const price = homePrice(ledger);
+  const rent = rentPain(price);
+  if (rent > 0) {
+    if (canWorry) status = worst(status, rent >= 3 ? "alert" : "watch");
+    const building = asHomebuild(ledger.policies.homebuild);
+    tips.push(
+      `Home prices are at ${Math.round(price)}, against 100 in the census year. Rent pain costs ${rent.toFixed(1)} stability a year and brings protest lines closer. ${
+        building === "big"
+          ? "Big home building is running; it needs time to catch up."
+          : building === "some"
+            ? "Big home building or Site machines would catch up faster."
+            : "City home building, or Site machines in Housing, would catch up."
+      }`,
+    );
+  } else if (ledger.policies.gates === "open" && (ledger.migration?.openYears ?? 3) <= 2 && tips.length < 2) {
+    tips.push(
+      `The gates are open. For the first two years newcomers look for work before the hiring they bring arrives, so expect more jobless and a little strain.`,
+    );
   }
 
   if (pressure > 1) {
@@ -241,6 +267,40 @@ export function energyAdvice(ledger: Ledger): Advisor {
   return { id: "energy", name: "Tomás Brandt", role: "Energy chief", status, tips: tips.slice(0, 2) };
 }
 
+/** Felix on taxes: lingering anger from a raise first, then the bracket choice that costs the most. */
+export function taxAdvice(ledger: Ledger): { tip: string | null; status: AdvisorStatus } {
+  const anger = ledger.unrest?.taxAnger ?? 0;
+  const bands = taxBrackets(ledger.policies);
+  if (anger >= 1) {
+    const next = anger * TAX_ANGER_FADE;
+    return {
+      tip: `The last tax raise still stings: about ${anger.toFixed(1)} stability lost this year, fading to ${next.toFixed(1)} next year if we hold rates. Raise one bracket at a time; the middle class takes it hardest.`,
+      status: anger >= 4 ? "watch" : "calm",
+    };
+  }
+  if (bands.poor === "high") {
+    return {
+      tip: `Taxing the poor high brings in little and costs about 1.6 stability a year, and pushes more people to look for work. It is the first bracket I would cut.`,
+      status: "watch",
+    };
+  }
+  if (bands.middle === "high") {
+    return {
+      tip: `The middle class pays the biggest share at the high band and feels it every year, about 1.2 stability. Taxing the wealthy or polluters first costs less goodwill.`,
+      status: "calm",
+    };
+  }
+  if (bands.rich === "high") {
+    const tenure = richTenure(ledger, ledger.policies, ledger.year + 1);
+    const flight = Math.min(2.5, 0.6 * tenure);
+    return {
+      tip: `The wealthy are taxed high for year ${tenure}. They protest little, but high earners and investors are leaving: private hiring is down about ${flight.toFixed(1)}% and still slipping.`,
+      status: "calm",
+    };
+  }
+  return { tip: null, status: "calm" };
+}
+
 export function treasuryAdvice(ledger: Ledger): Advisor {
   const tips: string[] = [];
   let status: AdvisorStatus = "calm";
@@ -259,6 +319,11 @@ export function treasuryAdvice(ledger: Ledger): Advisor {
   if (ledger.treasury < 0) {
     status = "alert";
     tips.push(`The reserve is overdrawn at ${formatMarks(ledger.treasury)}. Borrow in City or cut a program before the next close.`);
+  }
+  const taxTips = taxAdvice(ledger);
+  if (taxTips.tip) {
+    tips.push(taxTips.tip);
+    status = worst(status, taxTips.status);
   }
   if (ledger.debt > 0) {
     if (ledger.debt > Math.max(0, ledger.taxRevenue)) status = worst(status, "watch");

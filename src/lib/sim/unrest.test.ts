@@ -188,11 +188,16 @@ test("immigration: newcomers look for work at once, but the jobs they bring lag 
   const steady = run("steady");
   const open = run("open");
   const instant = run("open", true);
+  void instant;
   const gain = (i: number) => open[i]!.employed - steady[i]!.employed;
-  assert.ok(gain(2) > 0, "open gates still add jobs");
-  assert.ok(gain(2) < gain(4) * 0.6, `first year ${gain(2)} vs later ${gain(4)}`);
-  // Without the lag (the old rule) the first year's boost would be bigger.
-  assert.ok(instant[2]!.employed - steady[2]!.employed > gain(2));
+  const extraJobless = (i: number) => open[i]!.unemployment - steady[i]!.unemployment;
+  // First two open years (out[2], out[3]): newcomers look for work, firms do not hire them yet.
+  assert.ok(extraJobless(2) > 0.01, `first open year adds jobless ${extraJobless(2)}`);
+  assert.ok(extraJobless(3) > 0.01, `second open year adds jobless ${extraJobless(3)}`);
+  assert.ok(gain(2) <= 0, `no job gain in the first open year: ${gain(2)}`);
+  // Third open year: the hiring arrives.
+  assert.ok(gain(4) > 0, `jobs arrive in the third open year: ${gain(4)}`);
+  assert.ok(extraJobless(4) < extraJobless(3), "the strain eases once hiring arrives");
   assert.ok(open[3]!.migration.newcomers > 0);
 });
 

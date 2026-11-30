@@ -13,6 +13,7 @@ import {
   kindUnlocked,
   nextOilPrice,
   oilInflation,
+  oilShare,
   plantMw,
   retireFleet,
   retireTarget,
@@ -75,6 +76,142 @@ export function asOwnership(value: unknown): Ownership {
 export const TAX_RATES = { low: 0.22, mid: 0.26, high: 0.31 } as const;
 
 export type TaxBand = keyof typeof TAX_RATES;
+
+export const TAX_IDS: readonly TaxBand[] = ["low", "mid", "high"];
+
+export function asTaxBand(value: unknown, fallback: TaxBand = "mid"): TaxBand {
+  return value === "low" || value === "mid" || value === "high" ? value : fallback;
+}
+
+/** Income-tax brackets. `tax` is the middle class, kept under its old name so older saves read as before. */
+export type Bracket = "rich" | "middle" | "poor";
+/** Share of the wage base each bracket earns. All three at the same band give the old single rate. */
+export const BRACKET_WEIGHT: Record<Bracket, number> = { rich: 0.38, middle: 0.47, poor: 0.15 };
+export const BRACKET_RATES: Record<Bracket, Record<TaxBand, number>> = {
+  rich: { low: 0.21, mid: 0.26, high: 0.34 },
+  middle: { low: 0.22, mid: 0.26, high: 0.31 },
+  poor: { low: 0.2, mid: 0.26, high: 0.29 },
+};
+/** Stability points of anger per band step raised, in the year it bites. Fades by TAX_ANGER_FADE a year. */
+export const TAX_HIKE_ANGER = {
+  rich: 0.8,
+  middle: 3,
+  poor: 3.5,
+  heavy: 0.5,
+  commerce: 1,
+  tech: 0.4,
+} as const;
+export const TAX_ANGER_FADE = 0.45;
+/** Small one-time goodwill per band step cut. People punish hikes more than they reward cuts. */
+export const TAX_CUT_BUMP = 0.4;
+/** Industry surcharges on that industry's wage base (heavy, commerce) or on machine profit (tech). */
+export const INDUSTRY_RATE: Record<TaxBand, number> = { low: -0.02, mid: 0, high: 0.04 };
+export const TECH_TAKE: Record<TaxBand, number> = { low: -0.03, mid: 0, high: 0.04 };
+/** Heavy industry: factories, freight yards, and power plants. */
+export const HEAVY_SECTORS: ReadonlySet<string> = new Set(["food", "transport", "energy"]);
+
+export type Homebuild = "off" | "some" | "big";
+export const HOMEBUILD_IDS: readonly Homebuild[] = ["off", "some", "big"];
+export function asHomebuild(value: unknown): Homebuild {
+  return value === "some" || value === "big" ? value : "off";
+}
+/** Extra homes a year as a share of the stock, and yearly cost at census prices, before automation. */
+export const HOMEBUILD: Record<Exclude<Homebuild, "off">, { build: number; cost: number; jobs: number }> = {
+  some: { build: 0.007, cost: 20_000_000, jobs: 500 },
+  big: { build: 0.014, cost: 42_000_000, jobs: 1000 },
+};
+/** Prefab and robot builders: faster and cheaper home building when site machines are on. */
+export const AUTO_BUILD_SPEED = 1.5;
+export const AUTO_BUILD_COST = 0.55;
+
+export function taxBrackets(policies: Pick<Policies, "tax"> & Partial<Pick<Policies, "taxRich" | "taxPoor">>): Record<Bracket, TaxBand> {
+  const middle = asTaxBand(policies.tax);
+  return { rich: asTaxBand(policies.taxRich, middle), middle, poor: asTaxBand(policies.taxPoor, middle) };
+}
+
+/** Income tax on wages: the weighted mix of the three brackets. */
+export function incomeRate(policies: Pick<Policies, "tax"> & Partial<Pick<Policies, "taxRich" | "taxPoor">>): number {
+  const bands = taxBrackets(policies);
+  return (Object.keys(BRACKET_WEIGHT) as Bracket[]).reduce(
+    (sum, id) => sum + BRACKET_WEIGHT[id] * BRACKET_RATES[id][bands[id]],
+    0,
+  );
+}
+
+const BAND_RANK: Record<TaxBand, number> = { low: 0, mid: 1, high: 2 };
+
+/** Anger points from this year's hikes, and goodwill from cuts, comparing the rules in force with the new ones. */
+export function taxChange(prev: Policies, next: Policies): { anger: number; cut: number } {
+  const a = taxBrackets(prev);
+  const b = taxBrackets(next);
+  let anger = 0;
+  let cut = 0;
+  const steps: [keyof typeof TAX_HIKE_ANGER, TaxBand, TaxBand][] = [
+    ["rich", a.rich, b.rich],
+    ["middle", a.middle, b.middle],
+    ["poor", a.poor, b.poor],
+    ["heavy", asTaxBand(prev.taxHeavy), asTaxBand(next.taxHeavy)],
+    ["commerce", asTaxBand(prev.taxCommerce), asTaxBand(next.taxCommerce)],
+    ["tech", asTaxBand(prev.taxTech), asTaxBand(next.taxTech)],
+  ];
+  for (const [id, from, to] of steps) {
+    const move = BAND_RANK[to] - BAND_RANK[from];
+    if (move > 0) anger += move * TAX_HIKE_ANGER[id];
+    if (move < 0) cut += -move * TAX_CUT_BUMP;
+  }
+  return { anger, cut: Math.min(1.5, cut) };
+}
+
+/** Rent pain: stability lost a year once home prices run past 8% above the census. */
+export function rentPain(price: number): number {
+  return clamp((price - 106) * 0.15, 0, 5);
+}
+
+export function homePrice(state: { migration?: MigrationState }): number {
+  return state.migration?.price ?? 100;
+}
+
+const HEAVY_CENSUS = 9_000;
+
+/**
+ * Pollution index, 100 at the census: heavy industry (crews, and machines at half weight) plus the oil share of the grid.
+ * A high heavy-industry tax cleans it up; a low one lets it grow.
+ */
+export function pollutionIndex(state: {
+  sectors: readonly { id: string; employed: number; automatons: number }[];
+  energy?: EnergyState | null;
+  policies: Partial<Pick<Policies, "taxHeavy">>;
+}): number {
+  let activity = 0;
+  for (const row of state.sectors) {
+    if (HEAVY_SECTORS.has(row.id)) activity += row.employed + row.automatons * 0.5;
+  }
+  const census = heavyCensus();
+  const oil = state.energy ? oilShare(state.energy) : 1;
+  const band = asTaxBand(state.policies.taxHeavy);
+  const factor = band === "high" ? 0.8 : band === "low" ? 1.12 : 1;
+  return Math.round(100 * (0.7 * (activity / census) + 0.3 * oil) * factor);
+}
+
+let heavyCensusCache = 0;
+function heavyCensus(): number {
+  if (heavyCensusCache > 0) return heavyCensusCache;
+  const total = SECTORS.filter((sector) => HEAVY_SECTORS.has(sector.id)).reduce((sum, sector) => sum + sector.baseSlots, 0);
+  heavyCensusCache = total > 0 ? total : HEAVY_CENSUS;
+  return heavyCensusCache;
+}
+
+/** Yearly stability from air quality: cleaner than the census helps a little, dirtier hurts. */
+export function pollutionMood(pollution: number): number {
+  return clamp((105 - pollution) * 0.03, -1.2, 1.2);
+}
+
+/** Yearly stability lost to newcomers still without work or a home, plus the first open years' strain. */
+export function newcomerStrain(migration: MigrationState, population: number, gatesOpen: boolean): number {
+  const share = migration.newcomers / Math.max(1, population);
+  const early = gatesOpen && (migration.openYears ?? 0) <= 2 ? 1.5 : 0;
+  return Math.min(3.5, share * 150) + early;
+}
 export type Gates = "open" | "steady" | "tight";
 export type CharterId = "census" | "safety" | "docks";
 
@@ -161,6 +298,8 @@ export type UnrestState = {
   wave: UnrestWave | null;
   /** Lines crossed during a cooldown: no wave, so the player has time to react. */
   calmed: number[];
+  /** Lingering anger at recent tax hikes, in stability points this year. Missing on older saves. */
+  taxAnger?: number;
 };
 
 export type MigrationState = {
@@ -170,6 +309,10 @@ export type MigrationState = {
   housing: number;
   /** How far the open- or tight-gates effect on hiring has built up, from -1 (tight) to 1 (open). */
   gateRamp: number;
+  /** Home price index, 100 at the census. Climbs when arrivals outrun the homes built. Missing on older saves. */
+  price?: number;
+  /** Years in a row the gates have been open. The jobs newcomers bring arrive from the third year. */
+  openYears?: number;
 };
 
 /** Share of recent arrivals who settle into work and a home each year. */
@@ -184,7 +327,18 @@ const NATURAL_GROWTH = 0.0035;
 const OPEN_HOUSING_SLACK = 1.025;
 
 export type Policies = {
+  /** Middle-class income tax. Older saves had one band for everyone; it fills all three brackets. */
   tax: TaxBand;
+  /** Income tax on the wealthiest. Missing on older saves: same as `tax`. */
+  taxRich: TaxBand;
+  /** Income tax on the poor. Missing on older saves: same as `tax`. */
+  taxPoor: TaxBand;
+  /** Industry taxes: heavy industry and polluters, shops and commerce, tech and AI firms. Missing on older saves: mid. */
+  taxHeavy: TaxBand;
+  taxCommerce: TaxBand;
+  taxTech: TaxBand;
+  /** City home building program. Missing on older saves: off. */
+  homebuild: Homebuild;
   gates: Gates;
   stipend: boolean;
   dividend: boolean;
@@ -237,6 +391,8 @@ export type SpendParts = {
   publicJobs: number;
   /** Police budget. Older saves had it inside standing services. */
   police: number;
+  /** City home building. Missing on older saves. */
+  homes?: number;
 };
 
 export type ServiceId = "power" | "water" | "waste";
@@ -583,6 +739,8 @@ export type YearMark = {
   output?: number;
   /** Unemployment among teens and people in their early twenties. */
   youthUnemployment?: number;
+  /** Home price index, 100 at the census. */
+  homePrice?: number;
   /** Jobs firms have handed to AI on their own. */
   aiJobs?: number;
   /** Extra public jobs filled to soak up displaced workers. */
@@ -709,12 +867,14 @@ export function aiMaturity(year: number): number {
 export function nextAdoption(
   adoption: Record<SectorId, number>,
   year: number,
-  policies: Pick<Policies, "ownership" | "aiLevy">,
+  policies: Pick<Policies, "ownership" | "aiLevy"> & Partial<Pick<Policies, "taxTech">>,
   prevUnemployment: number,
 ): Record<SectorId, number> {
   const next = blankAdoption();
   const owner = OWNER_AI_PACE[asOwnership(policies.ownership)];
-  const levy = policies.aiLevy ? LEVY_PACE : 1;
+  // A heavy tech tax stacks with the levy: firms invest in AI more slowly. A light one speeds them up.
+  const tech = asTaxBand(policies.taxTech);
+  const levy = (policies.aiLevy ? LEVY_PACE : 1) * (tech === "high" ? 0.8 : tech === "low" ? 1.15 : 1);
   const u = Number.isFinite(prevUnemployment) ? prevUnemployment : 0.06;
   const labor = 1 + clampNum((0.06 - u) * 5, -0.35, 0.25);
   const pace = aiMaturity(year) * owner * levy * labor;
@@ -1097,6 +1257,12 @@ export const CHARTERS: readonly {
 
 const NEUTRAL: Policies = {
   tax: "mid",
+  taxRich: "mid",
+  taxPoor: "mid",
+  taxHeavy: "mid",
+  taxCommerce: "mid",
+  taxTech: "mid",
+  homebuild: "off",
   gates: "steady",
   stipend: false,
   dividend: false,
@@ -1138,6 +1304,7 @@ function emptySpend(): SpendParts {
     research: 0,
     publicJobs: 0,
     police: 0,
+    homes: 0,
   };
 }
 
@@ -1149,10 +1316,10 @@ export function freshTechs(): Record<TechId, TechState> {
 
 function policiesFor(charter: CharterId): Policies {
   if (charter === "safety") {
-    return { ...OPENING_POLICIES, tax: "high", stipend: true, works: true };
+    return { ...OPENING_POLICIES, tax: "high", taxRich: "high", stipend: true, works: true };
   }
   if (charter === "docks") {
-    return { ...OPENING_POLICIES, tax: "low", gates: "open" };
+    return { ...OPENING_POLICIES, tax: "low", taxRich: "low", taxPoor: "low", gates: "open" };
   }
   return { ...OPENING_POLICIES };
 }
@@ -1376,6 +1543,22 @@ export function retrainTenure(
   return 99;
 }
 
+/**
+ * Years the wealthy have been taxed at the high band, counting the first year. Older saves and charters
+ * without a "raised" event count as three years in.
+ */
+export function richTenure(state: Pick<Ledger, "events">, policies: Pick<Policies, "tax"> & Partial<Pick<Policies, "taxRich">>, year: number): number {
+  if (taxBrackets(policies).rich !== "high") return 0;
+  let raised = 0;
+  let left = 0;
+  for (const event of state.events ?? []) {
+    if (event.label === "Tax on the wealthy raised to high") raised = event.year;
+    if (event.label.startsWith("Tax on the wealthy cut")) left = event.year;
+  }
+  if (raised > left && raised > 0) return Math.max(1, year - raised + 1);
+  return raised === 0 ? 3 : 1;
+}
+
 /** Retraining slots and absorption build up over three years. */
 export function retrainRamp(years: number): number {
   return clamp(years / 3, 0, 1);
@@ -1502,6 +1685,12 @@ type DemandExtra = {
   closed?: number;
   /** Years retraining has been in force, for the three-year ramp. */
   retrainYears?: number;
+  /** Share of the open-gates hiring boost that has arrived: none in the first two open years. */
+  jobRamp?: number;
+  /** Years the wealthy have been taxed high: investors leave a little more each year. */
+  richYears?: number;
+  /** Newcomers in the first two open years: they look for work but no one hires them yet. */
+  unhired?: number;
 };
 
 type Demand = {
@@ -1526,7 +1715,9 @@ function desiredSlots(
   extra?: DemandExtra,
 ): Demand {
   const forces = yearForces(year);
-  const gateRamp = extra?.gateRamp ?? (policies.gates === "open" ? 1 : policies.gates === "tight" ? -1 : 0);
+  const gateRamp0 = extra?.gateRamp ?? (policies.gates === "open" ? 1 : policies.gates === "tight" ? -1 : 0);
+  // Open gates bring strain first: the hiring newcomers create only arrives from the third open year.
+  const gateRamp = gateRamp0 > 0 ? gateRamp0 * (extra?.jobRamp ?? 1) : gateRamp0;
   // Newcomers still settling in spend less, so the jobs they bring lag them.
   const demandPop = Math.max(1, extra?.demandPop ?? pop);
   const cheap = clamp(1 - priceRatio(techs, adoption), 0, 0.45);
@@ -1553,12 +1744,22 @@ function desiredSlots(
   const worksJobs = policies.works ? (1500 + 400 + 300) * people0 : 0;
   // Public works compete with private hiring; public hiring of displaced workers crowds out less.
   const crowdOut = clamp((worksJobs * 0.45 + hires * 0.15) / Math.max(1, demandPop * PARTICIPATION), 0, 0.12);
+  // Each bracket's tax trims hiring a little: investment (wealthy), spending (middle), and demand (poor).
+  const bands = taxBrackets(policies);
+  const bandDrag = (band: TaxBand, up: number) => (band === "high" ? 0.985 : band === "low" ? up : 1);
+  const taxDrag = bandDrag(bands.rich, 1.006) * bandDrag(bands.middle, 1.005) * bandDrag(bands.poor, 1.004);
+  // Investors pull out slowly while the wealthy stay taxed high: up to 2.5% of private hiring after four years.
+  const investorFlight = 1 - Math.min(0.025, 0.006 * (extra?.richYears ?? 0));
+  const heavyTax = asTaxBand(policies.taxHeavy);
+  const commerceTax = asTaxBand(policies.taxCommerce);
+  const program = asHomebuild(policies.homebuild);
   const slots = SECTORS.map((sector, index) => {
     const gone = displacedShare(sector, techs, adoption);
     let slots = sector.baseSlots * peopleScale(demandPop, JOB_ELASTICITY[sector.id]) * forces.slot[sector.id];
     slots *= 1 - gone;
-    if (policies.tax === "high") slots *= 0.96;
-    if (policies.tax === "low") slots *= 1.015;
+    slots *= taxDrag;
+    if (HEAVY_SECTORS.has(sector.id)) slots *= heavyTax === "high" ? 0.94 : heavyTax === "low" ? 1.02 : 1;
+    if (sector.id === "services") slots *= commerceTax === "high" ? 0.95 : commerceTax === "low" ? 1.02 : 1;
     // Open gates bring traders and new businesses, but that takes a year or two to build up.
     if (sector.id === "transport") slots *= 1 + (gateRamp > 0 ? 0.08 : 0.05) * gateRamp;
     else slots *= 1 + (gateRamp > 0 ? 0.03 : 0.015) * gateRamp;
@@ -1571,10 +1772,13 @@ function desiredSlots(
     if (gone < 0.2) slots *= 1 + cheap * 0.22;
     const people = scaleOf(pop);
     if (sector.id === "housing" && policies.works) slots += 1500 * people;
+    // Home building crews; site machines need far fewer.
+    if (sector.id === "housing" && program !== "off") slots += HOMEBUILD[program].jobs * people * (techs.housing?.on ? 0.4 : 1);
     if (sector.id === "health" && policies.works) slots += 400 * people;
     if (sector.id === "education" && policies.works) slots += 300 * people;
     if (sector.id === "government" && policies.retrain) slots += 420 * people * trainRamp;
     if (PRIVATE_SECTORS.has(sector.id) && crowdOut > 0) slots *= 1 - crowdOut;
+    if (PRIVATE_SECTORS.has(sector.id)) slots *= investorFlight;
     slots += (ownMachines[index] ?? 0) * 0.02;
     if (sector.id === "services") slots += machineTotal * 0.05 + downshift * 0.5;
     if (policies.aiLevy && PRIVATE_SECTORS.has(sector.id)) slots *= 0.99;
@@ -1658,6 +1862,7 @@ function project(args: {
 }): Project {
   const gateRamp =
     args.extra?.gateRamp ?? (args.policies.gates === "open" ? 1 : args.policies.gates === "tight" ? -1 : 0);
+  const jobGate = gateRamp > 0 ? gateRamp * (args.extra?.jobRamp ?? 1) : gateRamp;
   const cutOf = (id: SectorId) => args.extra?.cut?.[id] ?? 0;
   const forces = yearForces(args.year);
   let participation = PARTICIPATION + forces.participation;
@@ -1701,6 +1906,9 @@ function project(args: {
     const uStar = clamp(structuralU, priorU - cap, priorU + cap);
     employedTarget = clamp(Math.round(laborForce * (1 - uStar)), 0, laborForce);
   }
+  // Fresh arrivals in the first open years join the people looking, but firms have not hired them yet.
+  const unhired = Math.round((args.extra?.unhired ?? 0) * (laborForce / Math.max(1, args.pop)));
+  if (unhired > 0) employedTarget = clamp(Math.min(employedTarget, structuralTotal) - unhired, 0, laborForce);
 
   const prevCounts = args.prevEmployed
     ? SECTORS.map((sector) => args.prevEmployed?.get(sector.id) ?? 0)
@@ -1765,23 +1973,35 @@ function project(args: {
       outputUnits * avgWage * (priceIndex / (PRICE_CENSUS * Math.max(wageScale, 0.2)));
     const profit = Math.max(0, Math.round(goods - wageBill));
     let humanBase = 0;
+    let heavyBase = 0;
+    let commerceBase = 0;
     for (let index = 0; index < SECTORS.length; index += 1) {
       const sector = SECTORS[index]!;
       const snap = wageSectors[index]!;
       let activity = 1;
       if (sector.id === "transport") activity *= forces.trade;
-      if (sector.id === "transport") activity *= 1 + (gateRamp > 0 ? 0.05 : 0.03) * gateRamp;
+      if (sector.id === "transport") activity *= 1 + (jobGate > 0 ? 0.05 : 0.03) * jobGate;
       activity *= 1 - cutOf(sector.id);
       if (sector.id === "housing") activity *= forces.slot.housing;
-      humanBase += snap.employed * snap.wage * activity;
+      const base = snap.employed * snap.wage * activity;
+      humanBase += base;
+      if (HEAVY_SECTORS.has(sector.id)) heavyBase += base;
+      if (sector.id === "services") commerceBase += base;
     }
-    const band = args.policies.tax === "high" ? 1.12 : args.policies.tax === "low" ? 0.88 : 1;
+    const bands = taxBrackets(args.policies);
+    // Most machine profit lands with the wealthy, so their bracket sets how hard it is taxed.
+    const band = bands.rich === "high" ? 1.12 : bands.rich === "low" ? 0.88 : 1;
     const ownership = asOwnership(args.policies.ownership);
     const levy = args.policies.aiLevy ? LEVY_TAKE : 0;
-    const profitTax = Math.round(profit * (PROFIT_TAKE[ownership] + levy) * band);
-    let taxRevenue = Math.round(humanBase * TAX_RATES[args.policies.tax]) + profitTax;
-    // Capital flight: a fat reserve under a high tax means some of the base has already left.
-    if (args.policies.tax === "high" && (args.treasury ?? 0) > 400_000_000) {
+    const techTake = TECH_TAKE[asTaxBand(args.policies.taxTech)];
+    const profitTax = Math.max(0, Math.round(profit * (PROFIT_TAKE[ownership] + levy + techTake) * band));
+    let taxRevenue =
+      Math.round(humanBase * incomeRate(args.policies)) +
+      Math.round(heavyBase * INDUSTRY_RATE[asTaxBand(args.policies.taxHeavy)]) +
+      Math.round(commerceBase * INDUSTRY_RATE[asTaxBand(args.policies.taxCommerce)]) +
+      profitTax;
+    // Capital flight: a fat reserve while the wealthy are taxed hard means some of the base has already left.
+    if (bands.rich === "high" && (args.treasury ?? 0) > 400_000_000) {
       const flight = (args.treasury ?? 0) > 800_000_000 ? 0.9 : 0.94;
       taxRevenue = Math.round(taxRevenue * flight);
     }
@@ -1807,6 +2027,7 @@ function project(args: {
       ),
       // Police are public pay too.
       police: Math.round(args.pop * POLICE[asPolice(args.policies.police)].perCapita * Math.max(wageScale, 0.2)),
+      homes: Math.round(homebuildCost(args.policies, args.pop, args.techs) * cola),
     };
     const spending = spendTotal(spend);
     return { avgWage, profit, taxRevenue, spend, spending };
@@ -2036,8 +2257,8 @@ function nextPopulation(state: Ledger): number {
   // Open gates draw people looking for work; word of a jobless city travels and the flow dries up.
   if (state.policies.gates === "open") growth += 0.008 * clamp(1 - (u - 0.08) / 0.1, 0, 1);
   if (state.policies.gates === "tight") growth -= 0.005;
-  // High taxes push some firms and high earners out; open gates make leaving easy.
-  if (state.policies.tax === "high") {
+  // A high tax on the wealthy pushes some firms and high earners out; open gates make leaving easy.
+  if (taxBrackets(state.policies).rich === "high") {
     growth -= 0.003;
     if (state.policies.gates === "open") growth -= 0.003;
   }
@@ -2122,6 +2343,7 @@ export function snapshot(state: Ledger): YearMark {
     oilPrice: state.energy?.oilPrice ?? 1,
     output: state.jobs?.output,
     youthUnemployment: state.jobs?.youthUnemployment,
+    homePrice: homePrice(state),
     aiJobs: state.jobs?.aiJobs ?? 0,
     publicJobs: state.jobs?.publicJobs ?? 0,
     powerCost: bill.power,
@@ -2143,8 +2365,16 @@ type TrailInput = Omit<
 
 /** Policies from any save: missing or damaged new levers fall back to off. */
 export function cleanPolicies(raw: Policies): Policies {
+  const bands = taxBrackets(raw);
   return {
     ...raw,
+    tax: bands.middle,
+    taxRich: bands.rich,
+    taxPoor: bands.poor,
+    taxHeavy: asTaxBand(raw.taxHeavy),
+    taxCommerce: asTaxBand(raw.taxCommerce),
+    taxTech: asTaxBand(raw.taxTech),
+    homebuild: asHomebuild(raw.homebuild),
     ownership: asOwnership(raw.ownership),
     publicHiring: asPublicHiring(raw.publicHiring),
     aiLevy: raw.aiLevy === true,
@@ -2153,7 +2383,7 @@ export function cleanPolicies(raw: Policies): Policies {
 }
 
 export function freshUnrest(): UnrestState {
-  return { fired: [], cooldown: 0, wave: null, calmed: [] };
+  return { fired: [], cooldown: 0, wave: null, calmed: [], taxAnger: 0 };
 }
 
 function finiteOr(value: unknown, fallback: number): number {
@@ -2186,23 +2416,31 @@ export function asUnrest(raw: unknown, stability: number): UnrestState {
     cooldown: clamp(Math.round(finiteOr(value.cooldown, 0)), 0, UNREST_COOLDOWN),
     wave,
     calmed: lines(value.calmed),
+    taxAnger: clamp(finiteOr(value.taxAnger, 0), 0, 20),
   };
 }
 
 export function openingMigration(pop: number): MigrationState {
-  return { newcomers: 0, housing: Math.round(pop * OPEN_HOUSING_SLACK), gateRamp: 0 };
+  return { newcomers: 0, housing: Math.round(pop * OPEN_HOUSING_SLACK), gateRamp: 0, price: 100, openYears: 0 };
 }
 
 export function asMigration(raw: unknown, pop: number, gates: Gates): MigrationState {
   if (!raw || typeof raw !== "object") {
     // An old save gets the gate effect at full strength, as it had before, and homes for everyone.
-    return { ...openingMigration(pop), gateRamp: gates === "open" ? 1 : gates === "tight" ? -1 : 0 };
+    return {
+      ...openingMigration(pop),
+      gateRamp: gates === "open" ? 1 : gates === "tight" ? -1 : 0,
+      openYears: gates === "open" ? 3 : 0,
+    };
   }
   const value = raw as Partial<MigrationState>;
   return {
     newcomers: Math.max(0, Math.round(finiteOr(value.newcomers, 0))),
     housing: Math.max(1, Math.round(finiteOr(value.housing, pop * OPEN_HOUSING_SLACK))),
     gateRamp: clamp(finiteOr(value.gateRamp, 0), -1, 1),
+    price: clamp(finiteOr(value.price, 100), 50, 400),
+    // Older saves that already had open gates count as settled: their jobs have arrived.
+    openYears: Math.max(0, Math.round(finiteOr(value.openYears, gates === "open" ? 3 : 0))),
   };
 }
 
@@ -2223,13 +2461,32 @@ export function crowdingPenalty(pressure: number): number {
 export function nextHousing(
   housing: number,
   pressure: number,
-  policies: Pick<Policies, "works">,
+  policies: Pick<Policies, "works"> & Partial<Pick<Policies, "homebuild">>,
   techs: Record<TechId, TechState>,
 ): number {
-  let build = 0.003 + clamp((pressure - 0.97) * 0.2, 0, 0.009);
+  // Private builders answer crowding slowly: homes take years to plan and build.
+  let build = 0.003 + clamp((pressure - 0.97) * 0.12, 0, 0.005);
   if (techs.housing?.on) build += 0.006;
   if (policies.works) build += 0.004;
+  const program = asHomebuild(policies.homebuild);
+  if (program !== "off") build += HOMEBUILD[program].build * (techs.housing?.on ? AUTO_BUILD_SPEED : 1);
   return Math.round(housing * (1 + build));
+}
+
+/** Yearly cost of the home building program at census prices. Site machines make it cheaper. */
+export function homebuildCost(policies: Partial<Pick<Policies, "homebuild">>, pop: number, techs: Record<TechId, TechState>): number {
+  const program = asHomebuild(policies.homebuild);
+  if (program === "off") return 0;
+  return Math.round(HOMEBUILD[program].cost * scaleOf(pop) * (techs.housing?.on ? AUTO_BUILD_COST : 1));
+}
+
+/**
+ * Next year's home price index: arrivals beyond the homes built push it up; spare homes let it drift down.
+ */
+export function nextHomePrice(price: number, prevPop: number, pop: number, built: number, pressure: number): number {
+  const gap = (pop - prevPop - built) / Math.max(1, prevPop);
+  const change = clamp(gap * 6 + (pressure - 1) * 0.8, -0.03, 0.12);
+  return clamp(Math.round(price * (1 + change) * 10) / 10, 50, 400);
 }
 
 /**
@@ -2240,17 +2497,20 @@ export function nextMigration(
   prev: MigrationState,
   prevPop: number,
   pop: number,
-  policies: Pick<Policies, "gates" | "works">,
+  policies: Pick<Policies, "gates" | "works"> & Partial<Pick<Policies, "homebuild">>,
   techs: Record<TechId, TechState>,
 ): MigrationState {
   const arrivals = Math.max(0, pop - prevPop - prevPop * NATURAL_GROWTH);
   const target = policies.gates === "open" ? 1 : policies.gates === "tight" ? -1 : 0;
   const step = clamp(target - prev.gateRamp, -GATE_RAMP_STEP, GATE_RAMP_STEP);
   const pressure = prevPop / Math.max(1, prev.housing);
+  const housing = nextHousing(prev.housing, pressure, policies, techs);
   return {
     newcomers: Math.round(prev.newcomers * (1 - SETTLE_RATE) + arrivals),
-    housing: nextHousing(prev.housing, pressure, policies, techs),
+    housing,
     gateRamp: clamp(prev.gateRamp + step, -1, 1),
+    price: nextHomePrice(prev.price ?? 100, prevPop, pop, housing - prev.housing, pop / Math.max(1, housing)),
+    openYears: policies.gates === "open" ? (prev.openYears ?? 0) + 1 : 0,
   };
 }
 
@@ -2461,9 +2721,23 @@ function statuteLabels(state: Ledger, nextTechs: Record<TechId, TechState>): str
   const prev = state.enacted;
   const next = state.policies;
   const labels: string[] = [];
-  if (prev.tax !== next.tax) {
-    const raised = TAX_RATES[next.tax] > TAX_RATES[prev.tax];
-    labels.push(`Tax ${raised ? "raised" : "cut"} to ${next.tax}`);
+  const before = taxBrackets(prev);
+  const after = taxBrackets(next);
+  const taxRows: [string, TaxBand, TaxBand][] = [
+    ["Middle-class tax", before.middle, after.middle],
+    ["Tax on the wealthy", before.rich, after.rich],
+    ["Tax on the poor", before.poor, after.poor],
+    ["Heavy industry tax", asTaxBand(prev.taxHeavy), asTaxBand(next.taxHeavy)],
+    ["Commerce tax", asTaxBand(prev.taxCommerce), asTaxBand(next.taxCommerce)],
+    ["Tech tax", asTaxBand(prev.taxTech), asTaxBand(next.taxTech)],
+  ];
+  for (const [name, from, to] of taxRows) {
+    if (from === to) continue;
+    labels.push(`${name} ${BAND_RANK[to] > BAND_RANK[from] ? "raised" : "cut"} to ${to}`);
+  }
+  if (asHomebuild(prev.homebuild) !== asHomebuild(next.homebuild)) {
+    const mode = asHomebuild(next.homebuild);
+    labels.push(mode === "off" ? "Home building ended" : mode === "big" ? "Big home building began" : "Home building began");
   }
   if (prev.gates !== next.gates) {
     const word = next.gates === "open" ? "opened" : next.gates === "tight" ? "tightened" : "steadied";
@@ -2686,7 +2960,8 @@ function spendTotal(spend: SpendParts): number {
     spend.construction +
     (spend.research ?? 0) +
     (spend.publicJobs ?? 0) +
-    (spend.police ?? 0)
+    (spend.police ?? 0) +
+    (spend.homes ?? 0)
   );
 }
 
@@ -2697,6 +2972,7 @@ function trimDiscretionary(spend: SpendParts, need: number): { spend: SpendParts
   let left = Math.max(0, need);
   const order: readonly { key: keyof SpendParts; label: string }[] = [
     { key: "research", label: "Research paused" },
+    { key: "homes", label: "Home building paused" },
     { key: "construction", label: "Plant construction halted" },
     { key: "dividend", label: "Dividend suspended" },
     { key: "works", label: "Public works suspended" },
@@ -2706,7 +2982,7 @@ function trimDiscretionary(spend: SpendParts, need: number): { spend: SpendParts
   ];
   for (const item of order) {
     if (left <= 0) break;
-    const have = next[item.key];
+    const have = next[item.key] ?? 0;
     if (have <= 0) continue;
     const take = Math.min(have, left);
     next[item.key] = have - take;
@@ -2764,11 +3040,15 @@ function settle(
     policies,
     techs,
   );
-  const demandPop = population - NEWCOMER_DEMAND_GAP * migration.newcomers;
+  // In the first two open years newcomers create no jobs at all yet: they only add to the people looking.
+  const earlyGates = policies.gates === "open" && (migration.openYears ?? 3) <= 2;
+  const demandPop = population - (earlyGates ? 1 : NEWCOMER_DEMAND_GAP) * migration.newcomers;
   // Hiring stays capped unless new automation, a protest, or a utility short forces a jump.
   // Retraining and other programs keep the cap: people cannot be placed all in one year.
+  // The year the newcomers' hiring arrives (third open year), firms take on the waiting arrivals at once.
+  const hiringWave = policies.gates === "open" && (migration.openYears ?? 0) === 3;
   const gentle =
-    !deepening && !protest && worstCover(covers) >= 0.95;
+    !deepening && !protest && !hiringWave && worstCover(covers) >= 0.95;
   const prevEmployed = new Map(state.sectors.map((sector) => [sector.id, sector.employed]));
   const ai0 = asAi(state.ai);
   const adoption = nextAdoption(ai0.adoption, state.year + 1, policies, state.unemployment);
@@ -2806,6 +3086,9 @@ function settle(
       cut: damage.cut,
       closed: damage.closed,
       retrainYears: retrainTenure(state, policies, state.year + 1),
+      jobRamp: policies.gates === "open" ? clamp((migration.openYears ?? 3) - 2, 0, 1) : 1,
+      richYears: richTenure(state, policies, state.year + 1),
+      unhired: earlyGates ? migration.newcomers * 0.6 : 0,
     },
   });
   let withCrews = econ;
@@ -2838,6 +3121,12 @@ function settle(
   const police = POLICE[asPolice(policies.police)];
   const crime = clamp(Math.round(crimeIndex(withCrews.unemployment, worstCover(covers), needsMet) * police.crime), 0, 100);
   const pressure = population / Math.max(1, migration.housing);
+  // Tax hikes sting in the year they bite and fade over two or three years; cuts earn a small bump.
+  const taxStep = taxChange(cleanPolicies(state.enacted ?? state.policies), policies);
+  const taxAnger = Math.round(((unrest0.taxAnger ?? 0) * TAX_ANGER_FADE + taxStep.anger) * 10) / 10;
+  const strain = newcomerStrain(migration, population, policies.gates === "open");
+  const rent = rentPain(homePrice({ migration }));
+  const air = pollutionMood(pollutionIndex({ sectors: withCrews.sectors, energy: finalEnergy, policies }));
   const calmStability = nextStability(
     { ...state, policies, crime, protest, covers },
     withCrews,
@@ -2849,7 +3138,7 @@ function settle(
       taken: rescue.taken.length,
       debt: debtOf(loans),
       austerity: austerity.length > 0,
-      social: police.stability - crowdingPenalty(pressure),
+      social: police.stability - crowdingPenalty(pressure) - taxAnger + taxStep.cut - strain - rent + air,
     },
   );
   const year = state.year + 1;
@@ -2898,7 +3187,7 @@ function settle(
     energy: finalEnergy,
     ai: { adoption, youthGap: withCrews.youthGap },
     jobs: withCrews.jobs,
-    unrest: unrestStep.unrest,
+    unrest: { ...unrestStep.unrest, taxAnger },
     migration,
     priceIndex: withCrews.priceIndex,
     inflation: withCrews.inflation,
@@ -3233,13 +3522,23 @@ function nextStability(
   if (stack >= 5) delta -= 3.5;
   else if (stack >= 4) delta -= 2.4;
   else if (stack >= 3) delta -= 0.4;
-  if (prev.policies.tax === "high") {
-    // Taxing to stay afloat is felt; sitting on a huge surplus under a high tax looks like over-collection.
-    delta -= 1.8;
+  // Brackets: the middle class and the poor feel a high tax every year; the wealthy grumble but leave instead.
+  const bands = taxBrackets(prev.policies);
+  if (bands.middle === "high") delta -= 1.2;
+  if (bands.poor === "high") delta -= 1.6;
+  if (bands.poor === "low") delta += 0.4;
+  if (bands.rich === "high") delta -= 0.5;
+  // A heavy overall tax burden wears on everyone year after year once two or more brackets sit high.
+  const burden = incomeRate(prev.policies);
+  if (burden > 0.3) delta -= Math.min(2.5, (burden - 0.3) * 90);
+  if (bands.rich === "high" || bands.middle === "high" || bands.poor === "high") {
+    // Sitting on a huge surplus under a high tax looks like over-collection.
     if (treasury > 400_000_000) delta -= 1.4;
     if (treasury > 800_000_000) delta -= 1.2;
   }
-  if (prev.policies.tax === "low" && !prev.policies.works && !prev.policies.stipend) delta -= 0.4;
+  if (bands.middle === "low" && !prev.policies.works && !prev.policies.stipend) delta -= 0.4;
+  // Shops closing under a heavy commerce tax are noticed.
+  if (asTaxBand(prev.policies.taxCommerce) === "high") delta -= 0.4;
   if (prev.policies.gates === "open" && u > 0.15) delta -= 1.7;
   if (prev.policies.gates === "tight" && u > 0.11) delta += 0.8;
   const goods = (econ.automatons * AUTOMATON_OUTPUT) / Math.max(1, econ.laborForce);

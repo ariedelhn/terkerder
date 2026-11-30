@@ -9,6 +9,8 @@ import {
   type SectorId,
   type StatuteEvent,
   type TaxBand,
+  asTaxBand,
+  asHomebuild,
   type TechId,
   type TechState,
   type YearMark,
@@ -84,8 +86,16 @@ export function asPolicies(value: unknown): Policies | null {
   if (typeof value.works !== "boolean") return null;
   if (typeof value.retrain !== "boolean") return null;
   if (typeof value.wageFloor !== "boolean") return null;
+  const middle = value.tax as TaxBand;
   return {
-    tax: value.tax as TaxBand,
+    tax: middle,
+    // Saves from before brackets had one band for everyone: it fills all three.
+    taxRich: asTaxBand(value.taxRich, middle),
+    taxPoor: asTaxBand(value.taxPoor, middle),
+    taxHeavy: asTaxBand(value.taxHeavy),
+    taxCommerce: asTaxBand(value.taxCommerce),
+    taxTech: asTaxBand(value.taxTech),
+    homebuild: asHomebuild(value.homebuild),
     gates: value.gates as Gates,
     stipend: value.stipend,
     dividend: value.dividend,

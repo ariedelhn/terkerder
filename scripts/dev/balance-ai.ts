@@ -49,10 +49,21 @@ function keepUp(s: Ledger, auto: boolean): Ledger {
 /** What a careful player does with the budget: raise tax when the reserve runs thin, ease it when flush. */
 function fiscal(s: Ledger): Ledger {
   const net = s.taxRevenue - s.spending;
-  if (s.treasury < 120_000_000 && net < 0 && s.policies.tax !== "high") return setPol(s, { tax: s.policies.tax === "low" ? "mid" : "high" });
-  if (s.treasury > 700_000_000 && net > 0 && s.policies.tax === "high") return setPol(s, { tax: "mid" });
+  // Raise the wealthy bracket first (least anger), then the middle class; ease the middle class first.
+  if (s.treasury < 120_000_000 && net < 0) {
+    if (s.policies.taxRich !== "high") return setPol(s, { taxRich: s.policies.taxRich === "low" ? "mid" : "high" });
+    if (s.policies.tax !== "high") return setPol(s, { tax: s.policies.tax === "low" ? "mid" : "high" });
+    if (s.policies.taxHeavy !== "high") return setPol(s, { taxHeavy: "high" });
+  }
+  if (s.treasury > 700_000_000 && net > 0) {
+    if (s.policies.tax === "high") return setPol(s, { tax: "mid" });
+    if (s.policies.taxRich === "high") return setPol(s, { taxRich: "mid" });
+  }
   return s;
 }
+
+const ALL_LOW = { tax: "low", taxRich: "low", taxPoor: "low" } as const;
+const ALL_HIGH = { tax: "high", taxRich: "high", taxPoor: "high" } as const;
 
 function techOn(s: Ledger, ids: string[]): Ledger {
   let state = s;
@@ -117,7 +128,7 @@ const plans: Plan[] = [
       if (s.year === 8) st = techOn(st, ["government", "office"]);
       if (s.year === 12) st = techOn(st, ALL.filter((id) => id !== "education"));
       if (s.year === 20) st = techOn(st, ALL);
-      if (s.year === 30) st = setPol(st, { tax: "low", gates: "open" });
+      if (s.year === 30) st = setPol(st, { ...ALL_LOW, gates: "open" });
       return keepUp(st, true);
     },
   },
@@ -131,7 +142,7 @@ const plans: Plan[] = [
       if (s.year === 8) st = setPol(techOn(st, ["government", "office"]), { ownership: "citizens" });
       if (s.year === 12) st = techOn(st, ALL.filter((id) => id !== "education"));
       if (s.year === 20) st = techOn(st, ALL);
-      if (s.year === 30) st = setPol(st, { tax: "low", gates: "open" });
+      if (s.year === 30) st = setPol(st, { ...ALL_LOW, gates: "open" });
       return keepUp(st, true);
     },
   },
@@ -145,7 +156,7 @@ const plans: Plan[] = [
       if (s.year === 8) st = techOn(st, ["government", "office"]);
       if (s.year === 12) st = techOn(st, ALL.filter((id) => id !== "education"));
       if (s.year === 20) st = techOn(st, ALL);
-      if (s.year === 30) st = setPol(st, { tax: "low", gates: "open" });
+      if (s.year === 30) st = setPol(st, { ...ALL_LOW, gates: "open" });
       return keepUp(st, true);
     },
   },
@@ -164,13 +175,34 @@ const plans: Plan[] = [
     },
   },
   {
-    // High tax, open borders, and a full social-program stack: a very left-wing, micromanaged city.
+    // Max borders and high taxes on everyone in year 1, the full program stack, and no home building.
+    name: "left-wing-naive",
+    build: true,
+    each: (s) => {
+      let st = s;
+      if (s.year === 1) st = setPol(st, { ...ALL_HIGH, taxHeavy: "high", gates: "open", aiLevy: true });
+      if (s.year === 3) st = setPol(st, { stipend: true, works: true });
+      if (s.year === 5) st = setPol(st, { retrain: true, publicHiring: "big", wageFloor: true });
+      st = setPol(st, { police: s.unrest.wave != null ? "strong" : "normal" });
+      return keepUp(st, false);
+    },
+  },
+  {
+    // The same goals, paced: homes first, gates next, the wealthy and polluters taxed before the middle class.
     name: "left-wing",
     build: true,
     each: (s) => {
-      let st = setPol(s, { tax: "high", gates: "open", aiLevy: true });
-      if (s.year === 3) st = setPol(st, { stipend: true, works: true });
-      if (s.year === 5) st = setPol(st, { retrain: true, publicHiring: "big", wageFloor: true });
+      let st = setPol(s, { aiLevy: true });
+      if (s.year === 1) st = setPol(st, { homebuild: "big" });
+      if (s.year === 2) st = setPol(st, { gates: "open" });
+      if (s.year === 3) st = setPol(st, { taxRich: "high", stipend: true });
+      if (s.year === 5) st = setPol(st, { taxHeavy: "high", works: true });
+      if (s.year === 7) st = setPol(st, { retrain: true, publicHiring: "big" });
+      if (s.year === 9) st = setPol(st, { tax: "high", wageFloor: true });
+      // Ease home building once homes have room again; restart it when they fill.
+      const pressure = housingPressure(s);
+      if (s.year > 3 && pressure < 0.97 && (s.migration.price ?? 100) < 108) st = setPol(st, { homebuild: "some" });
+      if (s.year > 3 && (pressure > 0.995 || (s.migration.price ?? 100) > 115)) st = setPol(st, { homebuild: "big" });
       st = setPol(st, { police: s.unrest.wave != null ? "strong" : "normal" });
       return keepUp(st, false);
     },
@@ -207,7 +239,9 @@ for (const plan of plans) {
   const maxU = Math.max(...rows.map((r) => r.unemployment));
   const waves = rows.filter((r) => r.unrest.wave && r.unrest.wave.started === r.year).length;
   const crowd = Math.max(...rows.map((r) => housingPressure(r)));
+  const priceMax = Math.max(...rows.map((r) => r.migration.price ?? 100));
+  const first10 = rows.slice(0, 10).map((r) => r.stability);
   console.log(
-    `${plan.name.padEnd(20)} stab avg ${avg.toFixed(1)} min ${Math.min(...stab)} end ${last.stability} | u end ${(last.unemployment * 100).toFixed(1)}% max ${(maxU * 100).toFixed(1)}% youth end ${(last.jobs.youthUnemployment * 100).toFixed(1)}% max ${(Math.max(...youth) * 100).toFixed(1)}% | gap ${gapNow?.gap ?? "-"} (${(((gapNow?.gap ?? 0) / last.laborForce) * 100).toFixed(1)}% LF) | rsv ${(last.treasury / 1e6).toFixed(0)}m debt ${(last.debt / 1e6).toFixed(0)}m | infl avg ${(avgInfl * 100).toFixed(1)}% max ${(maxInfl * 100).toFixed(1)}% cpi ${Math.round(last.priceIndex)} | pop ${last.population} | waves ${waves} | homes max ${(crowd * 100).toFixed(0)}%`,
+    `${plan.name.padEnd(20)} stab avg ${avg.toFixed(1)} min ${Math.min(...stab)} end ${last.stability} | u end ${(last.unemployment * 100).toFixed(1)}% max ${(maxU * 100).toFixed(1)}% youth end ${(last.jobs.youthUnemployment * 100).toFixed(1)}% max ${(Math.max(...youth) * 100).toFixed(1)}% | gap ${gapNow?.gap ?? "-"} (${(((gapNow?.gap ?? 0) / last.laborForce) * 100).toFixed(1)}% LF) | rsv ${(last.treasury / 1e6).toFixed(0)}m debt ${(last.debt / 1e6).toFixed(0)}m | infl avg ${(avgInfl * 100).toFixed(1)}% max ${(maxInfl * 100).toFixed(1)}% cpi ${Math.round(last.priceIndex)} | pop ${last.population} | waves ${waves} | homes max ${(crowd * 100).toFixed(0)}% price max ${priceMax.toFixed(0)} | y1-10 ${first10.join(",")}`,
   );
 }

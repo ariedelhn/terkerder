@@ -25,6 +25,7 @@ const SERIES: readonly { id: SeriesId; label: string; stroke: string }[] = [
   { id: "reserveChange", label: "Reserve change", stroke: "var(--color-accent)" },
   { id: "books", label: "Books", stroke: "var(--color-ok)" },
   { id: "priceIndex", label: "Prices", stroke: "var(--color-water)" },
+  { id: "homePrice", label: "Home prices", stroke: "var(--color-gold)" },
   { id: "inflation", label: "Inflation", stroke: "var(--color-coral)" },
   { id: "profit", label: "Profit", stroke: "var(--color-gold)" },
   { id: "stability", label: "Stability", stroke: "var(--color-danger)" },
@@ -32,7 +33,7 @@ const SERIES: readonly { id: SeriesId; label: string; stroke: string }[] = [
 
 function formatValue(id: SeriesId, n: number): string {
   if (id === "unemployment" || id === "youth") return formatPct(n);
-  if (id === "priceIndex") return String(Math.round(n));
+  if (id === "priceIndex" || id === "homePrice") return String(Math.round(n));
   if (id === "inflation") return formatSignedPct(n);
   if (id === "taxRevenue" || id === "treasury" || id === "reserveChange" || id === "profit") return formatMarks(n);
   if (id === "stability") return String(Math.round(n));
@@ -42,7 +43,7 @@ function formatValue(id: SeriesId, n: number): string {
 function formatAxis(id: SeriesId, n: number): string {
   if (id === "unemployment" || id === "youth") return `${Math.round(n * 100)}%`;
   if (id === "jobsGap" || id === "employed") return formatInt(n);
-  if (id === "stability" || id === "priceIndex") return String(Math.round(n));
+  if (id === "stability" || id === "priceIndex" || id === "homePrice") return String(Math.round(n));
   if (id === "inflation") return `${Math.round(n * 100)}%`;
   if (id === "avgWage" || id === "wagePerCapita") return formatMarks(n);
   return formatMarks(n);

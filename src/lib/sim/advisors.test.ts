@@ -101,3 +101,28 @@ test("treasurer reads deficits, overdrafts, and inflation from the books", () =>
   assert.equal(calm.status, "calm");
   assert.match(calm.tips[0], /surplus/);
 });
+
+test("Felix names lingering tax anger, then the costliest bracket", () => {
+  const raised = advance({ ...openingState(), policies: { ...openingState().policies, tax: "high" } });
+  const felix = treasuryAdvice(raised);
+  assert.ok(felix.tips.some((tip) => /tax raise still stings: about 3\.0 stability/.test(tip)), felix.tips.join(" | "));
+  const calmed = { ...raised, unrest: { ...raised.unrest, taxAnger: 0 } };
+  assert.ok(treasuryAdvice(calmed).tips.some((tip) => /middle class pays the biggest share/.test(tip)));
+  const poor = { ...calmed, policies: { ...calmed.policies, tax: "mid" as const, taxPoor: "high" as const } };
+  const poorTip = treasuryAdvice(poor);
+  assert.equal(poorTip.status === "calm", false);
+  assert.ok(poorTip.tips.some((tip) => /Taxing the poor high/.test(tip)));
+  const rich = { ...calmed, policies: { ...calmed.policies, tax: "mid" as const, taxRich: "high" as const } };
+  assert.ok(treasuryAdvice(rich).tips.some((tip) => /investors are leaving/.test(tip)));
+});
+
+test("Marisol warns about rent pain when home prices run ahead", () => {
+  const city = closed();
+  const dear = { ...city, stability: 70, migration: { ...city.migration, price: 125 } };
+  const marisol = stabilityAdvice(dear);
+  assert.ok(marisol.tips.some((tip) => /Home prices are at 125/.test(tip)), marisol.tips.join(" | "));
+  assert.notEqual(marisol.status, "calm");
+  // Above 75 she mentions it but keeps the Stable badge.
+  const comfy = stabilityAdvice({ ...dear, stability: 90 });
+  assert.equal(comfy.status, "calm");
+});
