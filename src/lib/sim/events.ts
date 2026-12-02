@@ -29,6 +29,17 @@ export function newWave(ledger: Ledger): UnrestWave | null {
   return wave;
 }
 
+/**
+ * Which scene a year of crossings gets: the most severe line, or null if none were crossed.
+ * 70–65 march, 60–55 strike, 50–35 riots, 30–5 curfew.
+ */
+export function protestScene(crossed: readonly number[]): { line: number; tier: ProtestTier } | null {
+  const lines = crossed.filter((line) => Number.isFinite(line));
+  if (lines.length === 0) return null;
+  const line = Math.min(...lines);
+  return { line, tier: protestTier(line) };
+}
+
 export type ProtestDispatch = {
   tier: ProtestTier;
   title: string;
@@ -40,24 +51,31 @@ export type ProtestDispatch = {
   shopsClosed: number;
   years: number;
   police: "low" | "normal" | "strong";
+  /** False when the cooldown blocked a new wave: the scene is the city's mood, with no new damage. */
+  punished: boolean;
 };
 
-/** The cutscene for a wave that started this year, or null if none did (or the city already fell). */
+/** The cutscene for lines crossed in the year just closed, or null if none were (or the city already fell). */
 export function protestDispatch(ledger: Ledger): ProtestDispatch | null {
   if (isGameOver(ledger)) return null;
+  const flare = ledger.unrest?.flare;
   const wave = newWave(ledger);
-  if (!wave) return null;
+  // Prefer this year's flare (covers cooldown years). Fall back to a wave started this year, for older saves.
+  const line = flare && flare.year === ledger.year && !flare.seen ? flare.line : wave && !flare?.seen ? wave.line : null;
+  if (line == null) return null;
+  const punished = flare && flare.year === ledger.year ? flare.punished : true;
   const police = asPolice(ledger.policies?.police);
-  const damage = waveDamage(wave, police);
-  const tier = protestTier(wave.line);
+  const damage = punished && wave ? waveDamage(wave, police) : { share: 0, closed: 0, cut: {} };
+  const tier = protestTier(line);
   return {
     tier,
     ...PROTEST_TITLES[tier],
-    line: wave.line,
-    outputHit: damage.share,
-    shopsClosed: damage.closed,
-    years: wave.length,
+    line,
+    outputHit: punished ? damage.share : 0,
+    shopsClosed: punished ? damage.closed : 0,
+    years: punished && wave ? wave.length : 0,
     police,
+    punished,
   };
 }
 

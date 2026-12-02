@@ -42,12 +42,26 @@ const BADGE: Record<AdvisorStatus, { label: string; className: string }> = {
 
 export function ProtestCutscene({ dispatch, year, onClose }: { dispatch: ProtestDispatch; year: number; onClose: () => void }) {
   const art = TIER_ART[dispatch.tier];
-  const lines = [
-    `Stability fell below ${dispatch.line} in year ${year}.`,
-    `Blockades will cost about ${formatPct(dispatch.outputHit)} of shop, office, freight, and building output each year.`,
-    dispatch.shopsClosed > 0.0005 ? `${formatPct(dispatch.shopsClosed)} of shop jobs closed by looting. Shops reopen as the wave ends.` : null,
-    `Expected to last ${dispatch.years} year${dispatch.years === 1 ? "" : "s"}${dispatch.police === "strong" ? " with strong police on the streets" : dispatch.police === "low" ? " with a thin police budget" : ""}.`,
-  ].filter((line): line is string => line != null);
+  const lines = dispatch.punished
+    ? [
+        `Stability fell below ${dispatch.line} in year ${year}.`,
+        `Blockades will cost about ${formatPct(dispatch.outputHit)} of shop, office, freight, and building output each year.`,
+        dispatch.shopsClosed > 0.0005
+          ? `${formatPct(dispatch.shopsClosed)} of shop jobs closed by looting. Shops reopen as the wave ends.`
+          : null,
+        `Expected to last ${dispatch.years} year${dispatch.years === 1 ? "" : "s"}${
+          dispatch.police === "strong"
+            ? " with strong police on the streets"
+            : dispatch.police === "low"
+              ? " with a thin police budget"
+              : ""
+        }.`,
+      ]
+    : [
+        `Stability fell below ${dispatch.line} in year ${year}.`,
+        "The last protests have not yet settled, so this does not start a new wave of blockades.",
+      ];
+  const shown = lines.filter((line): line is string => line != null);
   return (
     <div
       className="safe-top safe-bottom fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#0b0e14]/92 px-3 py-4"
@@ -66,7 +80,7 @@ export function ProtestCutscene({ dispatch, year, onClose }: { dispatch: Protest
             {dispatch.title}
           </h2>
           <ul className="mt-3 flex flex-col gap-1.5 text-base text-muted-foreground">
-            {lines.map((line) => (
+            {shown.map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>

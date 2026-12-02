@@ -192,7 +192,11 @@ export function Dashboard() {
 
   useEffect(() => {
     const saved = loadLedger();
-    if (saved) setLedger(saved);
+    if (saved) {
+      setLedger(saved);
+      const story = protestDispatch(saved);
+      if (story) setDispatch({ year: saved.year, story });
+    }
     setSaves(loadSaves());
     setReady(true);
   }, []);
@@ -207,6 +211,15 @@ export function Dashboard() {
       if (simTimer.current != null) window.clearTimeout(simTimer.current);
     };
   }, []);
+
+  function dismissProtest() {
+    setDispatch(null);
+    setLedger((current) => {
+      const flare = current.unrest?.flare;
+      if (!flare || flare.seen) return current;
+      return { ...current, unrest: { ...current.unrest, flare: { ...flare, seen: true } } };
+    });
+  }
 
   function advanceYear() {
     if (simulating || isGameOver(ledgerRef.current)) return;
@@ -655,7 +668,7 @@ export function Dashboard() {
       ) : null}
 
       {dispatch && !simulating && !fallen ? (
-        <ProtestCutscene dispatch={dispatch.story} year={dispatch.year} onClose={() => setDispatch(null)} />
+        <ProtestCutscene dispatch={dispatch.story} year={dispatch.year} onClose={dismissProtest} />
       ) : null}
 
       {fallen && ready && !ruinsOpen && !simulating && !confirming && !savesOpen ? (
@@ -775,7 +788,8 @@ export function Dashboard() {
                           className="min-h-14 rounded-xl bg-accent text-base font-semibold text-accent-foreground"
                           onClick={() => {
                             setLedger(slot.ledger);
-                            setDispatch(null);
+                            const story = protestDispatch(slot.ledger);
+                            setDispatch(story ? { year: slot.ledger.year, story } : null);
                             setRuinsOpen(false);
                             setTab("figures");
                             setPendingLoad(null);

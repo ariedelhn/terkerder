@@ -239,3 +239,12 @@ test("an old save without unrest, migration, or police loads calm and without Na
     assert.ok(Number.isFinite(value));
   }
 });
+
+test("a double-tier drop starts one wave at the worst line", () => {
+  const step = nextUnrest(freshUnrest(), 58, "normal", 4);
+  assert.ok(step.started);
+  assert.equal(step.started?.line, 60);
+  assert.equal(step.unrest.flare?.line, 60);
+  assert.equal(step.unrest.flare?.punished, true);
+  assert.deepEqual(step.unrest.fired.slice(0, 3), [70, 65, 60]);
+});

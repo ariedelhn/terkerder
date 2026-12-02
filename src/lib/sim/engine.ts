@@ -300,6 +300,21 @@ export type UnrestState = {
   calmed: number[];
   /** Lingering anger at recent tax hikes, in stability points this year. Missing on older saves. */
   taxAnger?: number;
+  /**
+   * Worst protest line crossed in the year just closed. Set even when the cooldown blocked a new wave,
+   * so the cutscene can show the city's mood without a second round of damage. Missing on older saves.
+   */
+  flare?: UnrestFlare | null;
+};
+
+/** A protest-line crossing in a closed year, for the cutscene. */
+export type UnrestFlare = {
+  year: number;
+  line: number;
+  /** False when the cooldown blocked a new wave: the scene is mood only. */
+  punished: boolean;
+  /** The player already dismissed this year's cutscene. */
+  seen?: boolean;
 };
 
 export type MigrationState = {
@@ -2383,7 +2398,7 @@ export function cleanPolicies(raw: Policies): Policies {
 }
 
 export function freshUnrest(): UnrestState {
-  return { fired: [], cooldown: 0, wave: null, calmed: [], taxAnger: 0 };
+  return { fired: [], cooldown: 0, wave: null, calmed: [], taxAnger: 0, flare: null };
 }
 
 function finiteOr(value: unknown, fallback: number): number {
@@ -2417,6 +2432,21 @@ export function asUnrest(raw: unknown, stability: number): UnrestState {
     wave,
     calmed: lines(value.calmed),
     taxAnger: clamp(finiteOr(value.taxAnger, 0), 0, 20),
+    flare: asFlare(value.flare),
+  };
+}
+
+function asFlare(raw: unknown): UnrestFlare | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Partial<UnrestFlare>;
+  const line = finiteOr(value.line, 0);
+  const year = finiteOr(value.year, 0);
+  if (!UNREST_LINES.includes(line) || year <= 0) return null;
+  return {
+    year: Math.round(year),
+    line,
+    punished: value.punished !== false,
+    seen: value.seen === true ? true : undefined,
   };
 }
 
@@ -2535,7 +2565,8 @@ export function waveFor(stability: number, police: Police, year: number, line: n
 /**
  * Close the unrest books for a year that ended at `stability`.
  * A line fires once on the way down; it re-arms only after stability climbs back above it.
- * After a wave starts, lines crossed during the cooldown pass without a new wave.
+ * After a wave starts, lines crossed during the cooldown pass without a new wave
+ * (and without a second stability hit), but they still light a flare for the cutscene.
  */
 export function nextUnrest(
   prev: UnrestState,
@@ -2554,17 +2585,19 @@ export function nextUnrest(
   const calmedBefore = prev.calmed.filter((line) => stability <= line);
   const crossed = UNREST_LINES.filter((line) => stability < line && !fired.includes(line));
   if (crossed.length === 0) {
-    return { unrest: { fired, cooldown, wave, calmed: calmedBefore }, started: null };
+    return { unrest: { fired, cooldown, wave, calmed: calmedBefore, flare: null }, started: null };
   }
   const nowFired = [...fired, ...crossed].sort((a, b) => b - a);
+  // One scene per year, at the lowest line crossed: a drop past 70 and 60 shows the strike, not the march.
+  const flare: UnrestFlare = { year, line: Math.min(...crossed), punished: !blocked };
   if (blocked) {
     return {
-      unrest: { fired: nowFired, cooldown, wave, calmed: [...calmedBefore, ...crossed].sort((a, b) => b - a) },
+      unrest: { fired: nowFired, cooldown, wave, calmed: [...calmedBefore, ...crossed].sort((a, b) => b - a), flare },
       started: null,
     };
   }
-  const started = waveFor(stability, police, year, Math.min(...crossed));
-  return { unrest: { fired: nowFired, cooldown: UNREST_COOLDOWN, wave: started, calmed: calmedBefore }, started };
+  const started = waveFor(stability, police, year, flare.line);
+  return { unrest: { fired: nowFired, cooldown: UNREST_COOLDOWN, wave: started, calmed: calmedBefore, flare }, started };
 }
 
 /** Business lost to the current wave this year: blockade cut by sector, and looted shops still shut. */
