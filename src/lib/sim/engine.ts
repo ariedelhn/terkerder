@@ -813,6 +813,10 @@ export type YearMark = {
   aiJobs?: number;
   /** Extra public jobs filled to soak up displaced workers. */
   publicJobs?: number;
+  /** Booked utility cover this year. Missing on older saved years. */
+  covers?: ServiceCover;
+  /** True if a protest was running or broke out. Missing on older saved years. */
+  protest?: boolean;
 };
 
 export type AiState = {
@@ -2417,6 +2421,14 @@ export function snapshot(state: Ledger): YearMark {
     homePrice: homePrice(state),
     aiJobs: state.jobs?.aiJobs ?? 0,
     publicJobs: state.jobs?.publicJobs ?? 0,
+    covers: state.covers
+      ? { power: state.covers.power, water: state.covers.water, waste: state.covers.waste }
+      : undefined,
+    protest: Boolean(
+      state.protest ||
+        (state.unrest?.wave && state.unrest.wave.yearsLeft > 0) ||
+        (state.unrest?.flare && state.unrest.flare.year === state.year),
+    ),
     powerCost: bill.power,
     waterCost: bill.water,
     wasteCost: bill.waste,

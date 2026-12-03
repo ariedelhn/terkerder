@@ -117,10 +117,12 @@ import { loadLedger, loadSaves, rememberCity, forgetSave, saveLedger, type CityS
 import { Trends } from "@/components/ledger/trends";
 import { CityMap } from "@/components/ledger/city-map";
 import { Advisors, GameOverScreen, ProtestCutscene } from "@/components/ledger/story";
+import { Chronicle } from "@/components/ledger/chronicle";
 import { isGameOver, protestDispatch, type ProtestDispatch } from "@/lib/sim/events";
 
 type Tab =
   | "advisors"
+  | "chronicle"
   | "sectors"
   | "city"
   | "policy"
@@ -408,6 +410,7 @@ export function Dashboard() {
             </button>
             <div className="grid grid-cols-2 gap-2 pt-1">
               <TabButton id="advisors" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Advisors" />
+              <TabButton id="chronicle" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Chronicle" />
               <TabButton id="sectors" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Jobs" />
               <TabButton id="city" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="City" />
               <TabButton id="policy" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Policy" />
@@ -543,7 +546,8 @@ export function Dashboard() {
             </section>
           </>
         ) : null}
-        {tab === "advisors" ? <Advisors ledger={ledger} /> : null}
+        {tab === "advisors" ? <Advisors ledger={ledger} onOpenChronicle={() => selectTab("chronicle")} /> : null}
+        {tab === "chronicle" ? <Chronicle ledger={ledger} /> : null}
         {tab === "people" ? <Ages ledger={ledger} /> : null}
         {tab === "charts" ? <Trends ledger={ledger} /> : null}
         {tab === "map" ? <CityMap ledger={ledger} /> : null}

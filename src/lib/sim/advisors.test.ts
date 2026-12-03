@@ -7,9 +7,9 @@ function closed(): Ledger {
   return advance(openingState());
 }
 
-test("four advisors, each with a status and one or two tips", () => {
+test("five advisors, each with a status and one or two tips", () => {
   const list = advisors(closed());
-  assert.deepEqual(list.map((a) => a.id), ["stability", "robot", "energy", "treasury"]);
+  assert.deepEqual(list.map((a) => a.id), ["stability", "robot", "energy", "treasury", "historian"]);
   for (const advisor of list) {
     assert.ok(["calm", "watch", "alert"].includes(advisor.status));
     assert.ok(advisor.tips.length >= 1 && advisor.tips.length <= 2, advisor.id);

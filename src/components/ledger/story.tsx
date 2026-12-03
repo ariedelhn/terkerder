@@ -1,4 +1,4 @@
-import { ArrowRight, FolderOpen, RotateCcw, X } from "lucide-react";
+import { ArrowRight, BookOpen, FolderOpen, RotateCcw, X } from "lucide-react";
 import type { Ledger } from "@/lib/sim/engine";
 import { advisors, type Advisor, type AdvisorId, type AdvisorStatus } from "@/lib/sim/advisors";
 import { finalTally, type ProtestDispatch, type ProtestTier } from "@/lib/sim/events";
@@ -12,6 +12,7 @@ import stabilityFace from "@/assets/art/advisor-stability.webp";
 import robotFace from "@/assets/art/advisor-robot.webp";
 import energyFace from "@/assets/art/advisor-energy.webp";
 import treasuryFace from "@/assets/art/advisor-treasury.webp";
+import historianFace from "@/assets/art/advisor-historian.webp";
 
 const TIER_ART: Record<ProtestTier, { src: string; alt: string }> = {
   1: { src: tier1, alt: "Crowds march peacefully down Harbor Avenue with banners." },
@@ -32,6 +33,7 @@ const FACE: Record<AdvisorId, string> = {
   robot: robotFace,
   energy: energyFace,
   treasury: treasuryFace,
+  historian: historianFace,
 };
 
 const BADGE: Record<AdvisorStatus, { label: string; className: string }> = {
@@ -182,25 +184,33 @@ export function GameOverScreen({
   );
 }
 
-export function Advisors({ ledger }: { ledger: Ledger }) {
+export function Advisors({ ledger, onOpenChronicle }: { ledger: Ledger; onOpenChronicle: () => void }) {
   const list = advisors(ledger);
   return (
     <section aria-label="Advisors" className="flex flex-col gap-3" data-testid="advisors">
       <p className="text-sm text-muted-foreground">
-        Your cabinet reads this year&rsquo;s books. Their tips change as the city does.
+        Your cabinet reads this year&rsquo;s books. The historian looks back.
       </p>
       {list.map((advisor) => (
-        <AdvisorCard key={advisor.id} advisor={advisor} />
+        <AdvisorCard
+          key={advisor.id}
+          advisor={advisor}
+          onOpenChronicle={advisor.id === "historian" ? onOpenChronicle : undefined}
+        />
       ))}
     </section>
   );
 }
 
-function AdvisorCard({ advisor }: { advisor: Advisor }) {
+function AdvisorCard({ advisor, onOpenChronicle }: { advisor: Advisor; onOpenChronicle?: () => void }) {
   const badge =
     advisor.id === "stability" && advisor.status === "calm"
       ? { ...BADGE.calm, label: "Stable" }
-      : BADGE[advisor.status];
+      : advisor.id === "historian" && advisor.status === "calm"
+        ? { ...BADGE.calm, label: "Record" }
+        : advisor.id === "historian" && advisor.status === "alert"
+          ? { ...BADGE.alert, label: "Closed" }
+          : BADGE[advisor.status];
   return (
     <article className="rounded-xl border border-border bg-card px-3 py-3" data-testid={`advisor-${advisor.id}`}>
       <div className="flex items-center gap-3">
@@ -226,6 +236,17 @@ function AdvisorCard({ advisor }: { advisor: Advisor }) {
           </li>
         ))}
       </ul>
+      {onOpenChronicle ? (
+        <button
+          type="button"
+          className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-background text-base font-semibold"
+          onClick={onOpenChronicle}
+          data-testid="historian-open"
+        >
+          <BookOpen className="size-4" strokeWidth={1.75} aria-hidden="true" />
+          Read the chronicle
+        </button>
+      ) : null}
     </article>
   );
 }

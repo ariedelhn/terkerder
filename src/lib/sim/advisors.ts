@@ -1,5 +1,5 @@
 /**
- * Four advisors who read the ledger and give one or two tips each.
+ * Advisors who read the ledger and give one or two tips each. The historian looks back.
  * Every number in a tip comes from the ledger or the engine's own rules; nothing is invented.
  */
 import {
@@ -29,8 +29,9 @@ import {
 import { RESEARCH, kindUnlocked, oilCount, oilShare, researchStatus } from "./energy.ts";
 import { formatInt, formatMarks, formatPct, formatSignedPct } from "./format.ts";
 import { policeCost } from "./events.ts";
+import { HISTORIAN_NAME, HISTORIAN_ROLE, writeChronicle } from "./chronicle.ts";
 
-export type AdvisorId = "stability" | "robot" | "energy" | "treasury";
+export type AdvisorId = "stability" | "robot" | "energy" | "treasury" | "historian";
 export type AdvisorStatus = "calm" | "watch" | "alert";
 
 export type Advisor = {
@@ -387,6 +388,17 @@ export function treasuryAdvice(ledger: Ledger): Advisor {
   return { id: "treasury", name: "Felix Moreau", role: "Treasurer", status, tips: tips.slice(0, 2) };
 }
 
+export function historianAdvice(ledger: Ledger): Advisor {
+  const book = writeChronicle(ledger);
+  return {
+    id: "historian",
+    name: HISTORIAN_NAME,
+    role: HISTORIAN_ROLE,
+    status: book.status,
+    tips: [book.highlight],
+  };
+}
+
 export function advisors(ledger: Ledger): Advisor[] {
-  return [stabilityAdvice(ledger), robotAdvice(ledger), energyAdvice(ledger), treasuryAdvice(ledger)];
+  return [stabilityAdvice(ledger), robotAdvice(ledger), energyAdvice(ledger), treasuryAdvice(ledger), historianAdvice(ledger)];
 }
