@@ -9,6 +9,7 @@ import {
   openingState,
   publicHires,
   serviceOutlook,
+  stagePower,
   stageService,
   type Ledger,
   type Policies,
@@ -85,7 +86,8 @@ test("a do-nothing city sees firm AI take jobs without any player automation", (
 function keepUp(state: Ledger): Ledger {
   let next = state;
   for (const id of ["power", "water", "waste"] as const) {
-    if (serviceOutlook(next, id).nextCover < 1.03) next = stageService(next, id, "crew");
+    if (serviceOutlook(next, id).nextCover >= 1.03) continue;
+    next = id === "power" ? stagePower(next, "oil", "crew") : stageService(next, id, "crew");
   }
   return next;
 }
@@ -113,8 +115,8 @@ test("public hiring soaks up displaced workers but costs the budget every year",
   assert.ok(some > 0 && big > some);
   assert.ok(publicHires("some", 0, 100_000) > 0, "a small floor even before displacement");
 
-  const plain = years(openingState(), 22);
-  const hired = years(openingState(), 22, (s) => (s.year === 2 ? withPolicies(s, { publicHiring: "big" }) : s));
+  const plain = years(openingState(), 22, keepUp);
+  const hired = years(openingState(), 22, (s) => keepUp(s.year === 2 ? withPolicies(s, { publicHiring: "big" }) : s));
   const a = plain[plain.length - 1]!;
   const b = hired[hired.length - 1]!;
   assert.equal(a.spend.publicJobs, 0);

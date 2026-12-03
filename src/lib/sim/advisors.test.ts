@@ -87,7 +87,7 @@ test("energy chief flags a grid short next year", () => {
   const short: Ledger = { ...city, population: city.population * 3, employed: city.employed * 3 };
   const advice = energyAdvice(short);
   assert.equal(advice.status, "alert");
-  assert.match(advice.tips[0], /comes up short/);
+  assert.match(advice.tips[0]!, /short now|comes up short|come up short/);
 });
 
 test("treasurer reads deficits, overdrafts, and inflation from the books", () => {
@@ -125,4 +125,25 @@ test("Marisol warns about rent pain when home prices run ahead", () => {
   // Above 75 she mentions it but keeps the Stable badge.
   const comfy = stabilityAdvice({ ...dear, stability: 90 });
   assert.equal(comfy.status, "calm");
+});
+
+test("Tomás warns when power is already under 100, not only when next year is short", () => {
+  const city = closed();
+  const blackout = energyAdvice({ ...city, covers: { ...city.covers, power: 0.74 } });
+  assert.equal(blackout.status, "alert");
+  assert.match(blackout.tips[0]!, /Blackouts now/);
+});
+
+test("Tomás and Marisol name water and waste shortfalls", () => {
+  const city = closed();
+  const dry: Ledger = { ...city, covers: { ...city.covers, water: 0.9 }, shortYears: { power: 0, water: 1, waste: 0 }, population: Math.round(city.population * 3), employed: city.employed };
+  const tomas = energyAdvice(dry);
+  assert.equal(tomas.status, "alert");
+  assert.match(tomas.tips.join(" "), /water|Utilities/i);
+  const marisol = stabilityAdvice({ ...city, stability: 70, covers: { power: 1, water: 0.9, waste: 0.85 }, shortYears: { power: 0, water: 1, waste: 1 } });
+  assert.ok(marisol.tips.some((tip) => /rationing|garbage/i.test(tip)), marisol.tips.join(" | "));
+  assert.notEqual(marisol.status, "calm");
+  const comfy = stabilityAdvice({ ...city, stability: 90, covers: { power: 0.95, water: 1, waste: 1 }, shortYears: { power: 1, water: 0, waste: 0 } });
+  assert.equal(comfy.status, "calm");
+  assert.ok(comfy.tips.some((tip) => /blackout/i.test(tip)));
 });

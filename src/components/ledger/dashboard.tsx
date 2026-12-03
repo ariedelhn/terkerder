@@ -40,6 +40,8 @@ import {
   pollutionIndex,
   rentPain,
   taxBrackets,
+  asShortYears,
+  utilityShortPain,
   type TaxBand,
   TECHS,
   advance,
@@ -505,6 +507,7 @@ export function Dashboard() {
             <AiFigures ledger={ledger} />
             <div className="mt-4">
               <ServiceMeters ledger={ledger} onOpen={() => selectTab("city")} />
+              <UtilityShortNote ledger={ledger} />
             </div>
             <section className="mt-4 rounded-xl border border-border bg-card px-4 py-4" aria-label="Reserve">
               <p className="text-sm font-medium text-muted-foreground">
@@ -1082,6 +1085,34 @@ function gaugePosition(cover: number): number {
   return greenEdge + ((pct - 100) / 40) * (96 - greenEdge);
 }
 
+function UtilityShortNote({ ledger }: { ledger: Ledger }) {
+  const pain = utilityShortPain(ledger.covers, asShortYears(ledger.shortYears));
+  if (pain.total <= 0) return null;
+  const bits: string[] = [];
+  if (pain.power > 0) {
+    bits.push(
+      `Rolling blackouts: power is at ${Math.round(ledger.covers.power * 100)}%, costing about ${pain.power.toFixed(1)} stability`,
+    );
+  }
+  if (pain.water > 0) {
+    bits.push(
+      `Water rationing: plants cover ${Math.round(ledger.covers.water * 100)}%, costing about ${pain.water.toFixed(1)} stability and straining health`,
+    );
+  }
+  if (pain.waste > 0) {
+    bits.push(
+      `Garbage is piling up: waste plants cover ${Math.round(ledger.covers.waste * 100)}%, fouling the air and costing about ${pain.waste.toFixed(1)} stability`,
+    );
+  }
+  const last = bits.length > 1 ? bits.pop() : null;
+  const text = last ? `${bits.join(". ")}. ${last}` : bits[0];
+  return (
+    <p className="mt-2 text-sm text-warn" data-testid="utility-short-note">
+      {text}. The longer a shortfall lasts, the more it costs. Stage a plant in City.
+    </p>
+  );
+}
+
 function ServiceMeters({ ledger, onOpen }: { ledger: Ledger; onOpen: () => void }) {
   return (
     <div className="grid grid-cols-3 gap-2" aria-label="City services">
@@ -1089,8 +1120,9 @@ function ServiceMeters({ ledger, onOpen }: { ledger: Ledger; onOpen: () => void 
         const look = serviceOutlook(ledger, def.id);
         const tone = SERVICE_TONE[def.id];
         const Icon = SERVICE_ICON[def.id];
+        const cover = ledger.hasClosedYear ? ledger.covers[def.id] : look.cover;
         const nextPct = Math.round(Math.min(look.nextCover, 1.5) * 100);
-        const marker = gaugePosition(look.cover);
+        const marker = gaugePosition(cover);
         return (
           <button
             key={def.id}
@@ -1102,8 +1134,10 @@ function ServiceMeters({ ledger, onOpen }: { ledger: Ledger; onOpen: () => void 
               <Icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               {def.name}
             </span>
-            <span className={`mt-1 block text-lg font-semibold tabular-nums ${tone.text}`}>
-              {Math.round(Math.min(look.cover, 1.5) * 100)}%
+            <span
+              className={`mt-1 block text-lg font-semibold tabular-nums ${cover < 1 ? "text-warn" : tone.text}`}
+            >
+              {Math.round(Math.min(cover, 1.5) * 100)}%
             </span>
             <span className={`block text-sm tabular-nums ${nextPct < 100 ? "text-warn" : "text-subtle"}`}>
               Next year {nextPct}%

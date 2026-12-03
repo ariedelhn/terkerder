@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advance, borrow, dueThisYear, INFLATION_TARGET, interestRemaining, nextLoanRate, openingState, plantJobs, prepay, PRICE_CENSUS, serviceOutlook, stageService, toggleTech, utilityJobs, yearInflation, type Ledger, type TechId } from "./engine.ts";
+import { advance, borrow, dueThisYear, INFLATION_TARGET, interestRemaining, nextLoanRate, openingState, plantJobs, prepay, PRICE_CENSUS, serviceOutlook, stagePower, stageService, toggleTech, utilityJobs, yearInflation, type Ledger, type TechId } from "./engine.ts";
 
 function line(state: Ledger): string {
   const u = (state.unemployment * 100).toFixed(1);
@@ -19,6 +19,26 @@ function run(start: Ledger, years: number): Ledger[] {
   let state = start;
   for (let i = 0; i < years; i += 1) {
     state = advance(state);
+    out.push(state);
+  }
+  return out;
+}
+
+/** Stage a plant when next year's cover would fall under 103%, so tests about jobs or inflation are not also tests of neglected utilities. */
+function keepUp(state: Ledger): Ledger {
+  let next = state;
+  for (const id of ["power", "water", "waste"] as const) {
+    if (serviceOutlook(next, id).nextCover >= 1.03) continue;
+    next = id === "power" ? stagePower(next, "oil", "crew") : stageService(next, id, "crew");
+  }
+  return next;
+}
+
+function runKept(start: Ledger, years: number): Ledger[] {
+  const out: Ledger[] = [start];
+  let state = start;
+  for (let i = 0; i < years; i += 1) {
+    state = advance(keepUp(state));
     out.push(state);
   }
   return out;
@@ -215,7 +235,7 @@ test("a loan adds cash now and interest next year", () => {
 });
 
 test("quiet path unemployment moves both ways and stays off zero", () => {
-  const path = run(openingState(), 18);
+  const path = runKept(openingState(), 18);
   const rates = path.map((state) => state.unemployment);
   let ups = 0;
   let downs = 0;
@@ -245,7 +265,7 @@ test("quiet path unemployment moves both ways and stays off zero", () => {
 });
 
 test("quiet path stays solvent and steady", () => {
-  const path = run(openingState(), 10);
+  const path = runKept(openingState(), 10);
   for (const state of path) sane(state);
   const last = path[path.length - 1]!;
   console.log("QUIET");
@@ -256,7 +276,7 @@ test("quiet path stays solvent and steady", () => {
 });
 
 test("dock automation raises unemployment, then cheapens goods", () => {
-  const path = run(openingState("docks"), 4);
+  const path = runKept(openingState("docks"), 4);
   console.log("DOCKS");
   for (const step of path) console.log(line(step), step.bulletin);
   const year4 = path[4]!;
@@ -479,7 +499,7 @@ test("opening census starts at a 100 price index and 2% inflation", () => {
 });
 
 test("a quiet city stays near 2% inflation without a stability shock", () => {
-  const path = run(openingState(), 10);
+  const path = runKept(openingState(), 10);
   const rates = path.slice(1).map((state) => state.inflation);
   // The AI levy, on by default, trims the deficit a little, so one quiet year can dip just below zero.
   assert.ok(rates.every((rate) => rate > -0.005 && rate < 0.04), `quiet inflation ${rates}`);

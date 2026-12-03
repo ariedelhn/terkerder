@@ -181,6 +181,7 @@ export function pollutionIndex(state: {
   sectors: readonly { id: string; employed: number; automatons: number }[];
   energy?: EnergyState | null;
   policies: Partial<Pick<Policies, "taxHeavy">>;
+  covers?: Partial<ServiceCover> | null;
 }): number {
   let activity = 0;
   for (const row of state.sectors) {
@@ -190,7 +191,10 @@ export function pollutionIndex(state: {
   const oil = state.energy ? oilShare(state.energy) : 1;
   const band = asTaxBand(state.policies.taxHeavy);
   const factor = band === "high" ? 0.8 : band === "low" ? 1.12 : 1;
-  return Math.round(100 * (0.7 * (activity / census) + 0.3 * oil) * factor);
+  // Uncollected waste piles up and fouls the air: 80% cover raises pollution about 12%.
+  const waste = state.covers?.waste ?? 1;
+  const trash = waste < 1 ? 1 + (1 - waste) * 0.6 : 1;
+  return Math.round(100 * (0.7 * (activity / census) + 0.3 * oil) * factor * trash);
 }
 
 let heavyCensusCache = 0;
@@ -719,11 +723,60 @@ export function willProtest(
   stability: number,
   needsMet = false,
 ): boolean {
-  // Low stability now brings protest waves (see nextUnrest); this is the overflow kind.
+  // Low stability now brings protest waves (see nextUnrest); this is the overflow kind, from a deep shortfall.
   void unemployment;
   void stability;
   void needsMet;
-  return covers.waste < 0.9 || covers.power < 0.88 || covers.water < 0.9;
+  return covers.waste < 0.9 || covers.power < 0.9 || covers.water < 0.9;
+}
+
+/** Years each utility has been under 100% cover, counting this short year. Missing on older saves. */
+export type ShortYears = Record<ServiceId, number>;
+
+export function emptyShortYears(): ShortYears {
+  return { power: 0, water: 0, waste: 0 };
+}
+
+export function asShortYears(raw: unknown): ShortYears {
+  const empty = emptyShortYears();
+  if (!raw || typeof raw !== "object") return empty;
+  const value = raw as Partial<Record<ServiceId, unknown>>;
+  const n = (item: unknown) => {
+    const num = typeof item === "number" && Number.isFinite(item) ? item : 0;
+    return Math.max(0, Math.min(12, Math.round(num)));
+  };
+  return { power: n(value.power), water: n(value.water), waste: n(value.waste) };
+}
+
+export function nextShortYears(covers: ServiceCover, prev?: Partial<ShortYears> | null): ShortYears {
+  const prior = asShortYears(prev);
+  const tick = (id: ServiceId) => ((covers[id] ?? 1) < 1 ? Math.min(12, prior[id] + 1) : 0);
+  return { power: tick("power"), water: tick("water"), waste: tick("waste") };
+}
+
+/** A lasting shortfall multiplies the pain: 1× in the first year, up to 2× from year 5. */
+export function shortBuild(years: number): number {
+  return 1 + 0.25 * Math.min(Math.max(0, years - 1), 4);
+}
+
+/**
+ * Yearly stability lost when a utility runs under 100% cover.
+ * Noticeable at 95% (about 3 points in the first year), harsh at 80% (about 12). None at 100 or above.
+ */
+export function shortfallPain(cover: number, years = 1): number {
+  if (cover >= 1) return 0;
+  return clamp((1 - cover) * 60 * shortBuild(years), 0, 20);
+}
+
+/** Combined outage, rationing, and waste-backlog pain, capped so three shortfalls cannot stack past 20. */
+export function utilityShortPain(
+  covers: ServiceCover,
+  years: ShortYears = emptyShortYears(),
+): { total: number; power: number; water: number; waste: number } {
+  const power = shortfallPain(covers.power ?? 1, years.power || 1);
+  const water = shortfallPain(covers.water ?? 1, years.water || 1);
+  const waste = shortfallPain(covers.waste ?? 1, years.waste || 1);
+  return { power, water, waste, total: clamp(power + water + waste, 0, 20) };
 }
 
 export type YearMark = {
@@ -1053,6 +1106,8 @@ export type Ledger = {
   crime: number;
   protest: boolean;
   covers: ServiceCover;
+  /** Years each utility has been under 100% cover. Missing on older saves. */
+  shortYears?: ShortYears;
   bulletin: string;
   hasClosedYear: boolean;
   deltas: {
@@ -2245,6 +2300,7 @@ export function openingState(charter: CharterId = "census"): Ledger {
     crime: crimeIndex(census.unemployment, worstCover(openingCovers)),
     protest: false,
     covers: openingCovers,
+    shortYears: emptyShortYears(),
     bulletin: openingBulletin(charter, census),
     hasClosedYear: false,
     deltas: {
@@ -2715,6 +2771,7 @@ export function ensureTrail(state: TrailInput): Ledger {
     crime: state.crime ?? crimeIndex(state.unemployment, worstCover(covers), state.policies.stipend || state.policies.dividend),
     protest: state.protest ?? false,
     covers,
+    shortYears: asShortYears(state.shortYears),
     spend: { ...emptySpend(), ...state.spend },
     shadow: state.shadow
       ? {
@@ -2811,8 +2868,12 @@ function worstCover(covers: ServiceCover): number {
 
 function businessClimate(covers: ServiceCover, protest: boolean): number {
   let factor = 1;
-  if (covers.power < 1) factor *= 0.88 + 0.12 * covers.power;
-  if (covers.water < 0.95) factor *= 0.97 + 0.03 * covers.water;
+  // Rolling blackouts shut factories and shops for part of the week: 5% short costs about 2.5% of output, 20% short about 10%.
+  if (covers.power < 1) factor *= 1 - clamp((1 - covers.power) * 0.5, 0, 0.4);
+  // Water rationing slows wet industry and shops a little.
+  if (covers.water < 1) factor *= 1 - clamp((1 - covers.water) * 0.25, 0, 0.2);
+  // Garbage in the streets keeps some customers away.
+  if (covers.waste < 1) factor *= 1 - clamp((1 - covers.waste) * 0.1, 0, 0.1);
   if (protest) factor *= 0.96;
   return factor;
 }
@@ -3159,9 +3220,10 @@ function settle(
   const taxAnger = Math.round(((unrest0.taxAnger ?? 0) * TAX_ANGER_FADE + taxStep.anger) * 10) / 10;
   const strain = newcomerStrain(migration, population, policies.gates === "open");
   const rent = rentPain(homePrice({ migration }));
-  const air = pollutionMood(pollutionIndex({ sectors: withCrews.sectors, energy: finalEnergy, policies }));
+  const shortYears = nextShortYears(covers, state.shortYears);
+  const air = pollutionMood(pollutionIndex({ sectors: withCrews.sectors, energy: finalEnergy, policies, covers }));
   const calmStability = nextStability(
-    { ...state, policies, crime, protest, covers },
+    { ...state, policies, crime, protest, covers, shortYears },
     withCrews,
     treasury,
     newTechNames.length,
@@ -3233,10 +3295,12 @@ function settle(
     crime,
     protest,
     covers,
+    shortYears,
     bulletin: book
       ? writeBulletin(state, nextView, newTechNames, {
           protest,
           covers,
+          shorts: utilityShortPain(covers, shortYears),
           opened: openedPlants,
           loans: rescue.taken.map((loan) => `Loan ${loan.name} at ${(loan.rate * 100).toFixed(1)}%`),
           austerity,
@@ -3356,6 +3420,7 @@ function writeBulletin(
     /** People without a home slot. */
     crowded?: number;
     newcomers?: number;
+    shorts?: { total: number; power: number; water: number; waste: number };
   },
 ): string {
   let worst: { name: string; delta: number } | null = null;
@@ -3455,9 +3520,27 @@ function writeBulletin(
     else if (move <= -0.07) cityLines.push(`Oil import prices fell ${formatPct(-move)}.`);
   }
   if (city?.protest) cityLines.push("A protest broke out. Some firms left.");
-  else if (city) {
-    const short = SERVICES.find((def) => city.covers[def.id] < 0.98);
-    if (short) cityLines.push(`${short.name} does not cover the city.`);
+  if (city) {
+    const bits: string[] = [];
+    const pct = (cover: number) => `${Math.round(cover * 100)}%`;
+    const hit = (n: number) => n.toFixed(1).replace(/\.0$/, "");
+    if ((city.covers.power ?? 1) < 1) {
+      bits.push(
+        `rolling blackouts (power ${pct(city.covers.power)}, about ${hit(city.shorts?.power ?? shortfallPain(city.covers.power))} stability)`,
+      );
+    }
+    if ((city.covers.water ?? 1) < 1) {
+      bits.push(
+        `water rationing and health strain (water ${pct(city.covers.water)}, about ${hit(city.shorts?.water ?? shortfallPain(city.covers.water))} stability)`,
+      );
+    }
+    if ((city.covers.waste ?? 1) < 1) {
+      bits.push(
+        `garbage piling up (waste ${pct(city.covers.waste)}, about ${hit(city.shorts?.waste ?? shortfallPain(city.covers.waste))} stability)`,
+      );
+    }
+    if (bits.length === 1) cityLines.push(`${bits[0]![0]!.toUpperCase()}${bits[0]!.slice(1)}.`);
+    else if (bits.length > 1) cityLines.push(`Utilities are short: ${bits.join("; ")}.`);
   }
   const loanLine = sentences.find((line) => line.includes("taken to cover")) ?? "";
   const priceLine = sentences.find((line) => line.startsWith("Prices")) ?? "";
@@ -3598,8 +3681,9 @@ function nextStability(
     const gap = -0.01 - infl;
     delta -= gap * 35 + (u > 0.08 ? gap * 25 : 0);
   }
-  const worst = worstCover(prev.covers ?? { power: 1, water: 1, waste: 1 });
-  if (worst < 0.98) delta -= (0.98 - worst) * 45;
+  // Utilities under 100% mean outages, rationing, or garbage in the streets. The pain grows if it lasts.
+  const outages = utilityShortPain(prev.covers ?? { power: 1, water: 1, waste: 1 }, asShortYears(prev.shortYears));
+  delta -= outages.total;
   if (prev.crime > 22) delta -= (prev.crime - 22) * 0.09;
   if (prev.protest) delta -= 5;
   // Crowding and a heavy police hand.

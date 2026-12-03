@@ -9,9 +9,11 @@ import {
   SECTORS,
   TECHS,
   UNREST_LINES,
+  SERVICES,
   asPolice,
   TAX_ANGER_FADE,
   asHomebuild,
+  asShortYears,
   crowdingPenalty,
   homePrice,
   housingPressure,
@@ -19,6 +21,7 @@ import {
   richTenure,
   taxBrackets,
   serviceOutlook,
+  utilityShortPain,
   waveDamage,
   type Ledger,
   type SectorId,
@@ -133,6 +136,32 @@ export function stabilityAdvice(ledger: Ledger): Advisor {
     );
   }
 
+  const outages = utilityShortPain(ledger.covers ?? { power: 1, water: 1, waste: 1 }, asShortYears(ledger.shortYears));
+  if (outages.total > 0) {
+    if (canWorry) status = worst(status, outages.total >= 8 ? "alert" : "watch");
+    const bits: string[] = [];
+    if (outages.power > 0) {
+      bits.push(
+        `rolling blackouts at ${pct0(ledger.covers.power)} power, costing ${outages.power.toFixed(1)} stability`,
+      );
+    }
+    if (outages.water > 0) {
+      bits.push(
+        `water rationing at ${pct0(ledger.covers.water)} cover, hurting health and costing ${outages.water.toFixed(1)} stability`,
+      );
+    }
+    if (outages.waste > 0) {
+      bits.push(
+        `garbage piling up at ${pct0(ledger.covers.waste)} waste cover, fouling streets and costing ${outages.waste.toFixed(1)} stability`,
+      );
+    }
+    const last = bits.length > 1 ? bits.pop() : null;
+    const list = last ? `${bits.join("; ")}, and ${last}` : bits[0];
+    tips.push(
+      `${list![0]!.toUpperCase()}${list!.slice(1)}. The longer it lasts, the worse it gets. Stage a plant in City.`,
+    );
+  }
+
   if (pressure > 1) {
     if (canWorry) status = worst(status, pressure > 1.03 ? "alert" : "watch");
     const drag = crowdingPenalty(pressure).toFixed(1);
@@ -219,15 +248,33 @@ export function energyAdvice(ledger: Ledger): Advisor {
   const tips: string[] = [];
   let status: AdvisorStatus = "calm";
   const energy = ledger.energy;
-  const power = serviceOutlook(ledger, "power");
+  const outlook = Object.fromEntries(SERVICES.map((def) => [def.id, serviceOutlook(ledger, def.id)])) as Record<
+    "power" | "water" | "waste",
+    ReturnType<typeof serviceOutlook>
+  >;
+  const power = outlook.power;
   const prior = [...ledger.history].reverse().find((mark) => mark.year < ledger.year && typeof mark.oilPrice === "number");
   const oilChange = prior?.oilPrice ? energy.oilPrice / prior.oilPrice - 1 : null;
   const oil = oilCount(energy);
 
-  if (power.nextCover < 1) {
+  const booked = ledger.hasClosedYear ? ledger.covers : { power: power.cover, water: outlook.water.cover, waste: outlook.waste.cover };
+  const nowShort = SERVICES.filter((def) => booked[def.id] < 1);
+  const nextShort = SERVICES.filter((def) => outlook[def.id].nextCover < 1);
+  if (nowShort.length > 0) {
     status = "alert";
+    const parts = nowShort.map((def) => `${def.name.toLowerCase()} at ${pct0(booked[def.id])}`);
     tips.push(
-      `The grid comes up short next year: plants cover ${pct0(power.nextCover)} of demand. Stage a power plant in City before you advance, or the lights go out.`,
+      nowShort.length === 1 && nowShort[0]!.id === "power"
+        ? `Blackouts now: plants cover only ${pct0(booked.power)} of demand. Stage a power plant in City before you advance, or the shortfall deepens and costs more stability.`
+        : `Utilities are short now: ${parts.join(", ")}. Stage a plant in City before you advance, or outages, rationing, and piled-up waste get worse.`,
+    );
+  } else if (nextShort.length > 0) {
+    status = "alert";
+    const parts = nextShort.map((def) => `${def.name.toLowerCase()} falling to ${pct0(outlook[def.id].nextCover)}`);
+    tips.push(
+      nextShort.length === 1 && nextShort[0]!.id === "power"
+        ? `The grid comes up short next year: plants cover ${pct0(power.nextCover)} of demand. Stage a power plant in City before you advance, or the lights go out.`
+        : `Utilities come up short next year: ${parts.join(", ")}. Stage a plant in City before you advance.`,
     );
   } else if (power.nextCover < 1.1) {
     status = "watch";
