@@ -822,3 +822,70 @@ export function writeChronicle(ledger: Ledger): Chronicle {
     sections,
   };
 }
+
+export const CITY_NAME = "Terkerder";
+
+export type ChronicleFile = {
+  title: string;
+  filename: string;
+  mime: string;
+  text: string;
+};
+
+/** A filesystem-safe city name for export filenames. */
+export function chronicleSlug(city: string): string {
+  const slug = city
+    .normalize("NFKD")
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-");
+  return slug || "city";
+}
+
+export function chronicleFilename(year: number, city = CITY_NAME): string {
+  return `terkerder-chronicle-${chronicleSlug(city)}-year${year}.md`;
+}
+
+export function formatExportDate(now: Date): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Tegucigalpa",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  }).format(now);
+}
+
+/**
+ * The downloadable chronicle. Chapter titles and paragraphs come from
+ * writeChronicle, so the file matches the Chronicle tab exactly.
+ */
+export function formatChronicleExport(
+  ledger: Ledger,
+  options: { now?: Date; city?: string; book?: Chronicle } = {},
+): ChronicleFile {
+  const book = options.book ?? writeChronicle(ledger);
+  const city = options.city ?? CITY_NAME;
+  const now = options.now ?? new Date();
+  const title = `The Chronicle of ${city} — as told by Professor ${book.historian.name}`;
+  const lines: string[] = [
+    `# ${title}`,
+    "",
+    `Exported ${formatExportDate(now)} · Year ${ledger.year}`,
+    "",
+    book.preface,
+    "",
+  ];
+  for (const section of book.sections) {
+    lines.push(`## ${section.title}`, "");
+    for (const paragraph of section.paragraphs) {
+      lines.push(paragraph, "");
+    }
+  }
+  return {
+    title,
+    filename: chronicleFilename(ledger.year, city),
+    mime: "text/markdown;charset=utf-8",
+    text: lines.join("\n").trim() + "\n",
+  };
+}

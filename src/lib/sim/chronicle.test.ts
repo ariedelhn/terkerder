@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { writeChronicle } from "./chronicle.ts";
+import { chronicleFilename, formatChronicleExport, formatExportDate, writeChronicle } from "./chronicle.ts";
 import { historianAdvice } from "./advisors.ts";
 import { advance, openingState, type Ledger, type YearMark } from "./engine.ts";
 import { reviveLedger } from "./storage.ts";
@@ -147,4 +147,42 @@ test("a fresh census city already has a founding page", () => {
   assert.equal(book.thin, false);
   assert.match(book.sections[0]!.title, /founding|census|first page/i);
   assert.match(book.sections[0]!.paragraphs.join(" "), /Opening census|cautious|mid tax|Year 1|charter/i);
+});
+
+test("export text matches the on-screen chronicle and names the file", () => {
+  const city = storyCity();
+  const now = new Date("2026-12-03T18:08:00-06:00");
+  const book = writeChronicle(city);
+  const file = formatChronicleExport(city, { now, book });
+  assert.equal(file.filename, "terkerder-chronicle-terkerder-year10.md");
+  assert.equal(file.filename, chronicleFilename(city.year));
+  assert.equal(file.title, "The Chronicle of Terkerder — as told by Professor Emilio Calderón");
+  assert.ok(file.text.startsWith(`# ${file.title}\n`));
+  assert.match(file.text, new RegExp(`^Exported ${formatExportDate(now)} · Year 10$`, "m"));
+  assert.ok(file.text.includes(book.preface));
+  let cursor = 0;
+  for (const section of book.sections) {
+    const heading = `## ${section.title}`;
+    const at = file.text.indexOf(heading, cursor);
+    assert.ok(at >= cursor, `missing chapter ${section.title}`);
+    cursor = at + heading.length;
+    for (const paragraph of section.paragraphs) {
+      const found = file.text.indexOf(paragraph, cursor);
+      assert.ok(found >= cursor, `missing paragraph in ${section.title}`);
+      cursor = found + paragraph.length;
+    }
+  }
+  assert.deepEqual(formatChronicleExport(city, { now }), file);
+});
+
+test("an old save still exports a chronicle", () => {
+  const raw = JSON.parse(JSON.stringify(openingState())) as Record<string, unknown>;
+  delete raw.events;
+  const revived = reviveLedger(raw);
+  assert.ok(revived);
+  const file = formatChronicleExport(revived, { now: new Date("2026-12-03T12:00:00-06:00") });
+  assert.equal(file.filename, "terkerder-chronicle-terkerder-year1.md");
+  assert.match(file.text, /The Chronicle of Terkerder/);
+  assert.match(file.text, /Year 1/);
+  assert.ok(file.text.includes(writeChronicle(revived).sections[0]!.title));
 });
