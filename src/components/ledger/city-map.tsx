@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Building2, Grid2x2 } from "lucide-react";
+import { IsoCity } from "./iso-city";
 import { formatInt, formatPct } from "@/lib/sim/format";
 import { buildCityMap, type BuildingKind, type MapTile, type Zone } from "@/lib/sim/city-map";
 import { asPolice, waveDamage, type Ledger } from "@/lib/sim/engine";
@@ -331,17 +333,52 @@ export function UnrestBanner({ ledger }: { ledger: Ledger }) {
   );
 }
 
+type MapView = "city" | "grid";
+const VIEW_KEY = "terkerder-map-view";
+
 export function CityMap({ ledger }: { ledger: Ledger }) {
   const map = useMemo(() => buildCityMap(ledger), [ledger]);
   const [picked, setPicked] = useState<{ x: number; y: number } | null>(null);
+  const [view, setView] = useState<MapView>("city");
   const selected = picked ? map.tiles[picked.y * map.width + picked.x] : null;
-  const size = map.width * CELL;
 
-  function onSelect(tile: MapTile) {
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(VIEW_KEY) === "grid") setView("grid");
+    } catch {
+      // Storage blocked: stay on the city view.
+    }
+  }, []);
+
+  function choose(next: MapView) {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // Storage blocked: the choice lasts for this visit.
+    }
+  }
+
+  const onPick = useCallback((tile: { x: number; y: number }) => {
     setPicked((current) =>
       current && current.x === tile.x && current.y === tile.y ? null : { x: tile.x, y: tile.y },
     );
-  }
+  }, []);
+
+  const toggle = (id: MapView, label: string, Icon: typeof Building2) => (
+    <button
+      type="button"
+      aria-pressed={view === id}
+      onClick={() => choose(id)}
+      data-testid={`map-view-${id}`}
+      className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${
+        view === id ? "bg-white/15 text-foreground" : "text-muted-foreground"
+      }`}
+    >
+      <Icon className="size-4" aria-hidden="true" />
+      {label}
+    </button>
+  );
 
   return (
     <section className="mb-16 flex flex-col gap-3" aria-label="City map" data-testid="city-map">
@@ -350,89 +387,46 @@ export function CityMap({ ledger }: { ledger: Ledger }) {
         as you build and automate.
       </p>
       <UnrestBanner ledger={ledger} />
+      <div
+        className="flex gap-1 self-start rounded-lg border border-border bg-[#10141c]/70 p-1"
+        data-testid="map-view-toggle"
+      >
+        {toggle("city", "City", Building2)}
+        {toggle("grid", "Grid", Grid2x2)}
+      </div>
       <div className="overflow-hidden rounded-xl border border-border bg-[#10141c]/70 p-2">
-        <svg
-          viewBox={`0 0 ${size} ${size}`}
-          role="img"
-          aria-label={summaryText(ledger, map)}
-          data-testid="map-grid"
-          className="block h-auto w-full"
-        >
-          {map.tiles.map((tile) => {
-            const active = selected?.x === tile.x && selected?.y === tile.y;
-            const stroke = tile.automated
-              ? "#3ecfb2"
-              : tile.staged
-                ? "#f0c14a"
-                : active
-                  ? "#f4f1ea"
-                  : "#0c1218";
-            return (
-              <g
-                key={`${tile.x},${tile.y}`}
-                transform={`translate(${tile.x * CELL} ${tile.y * CELL})`}
-                data-cell={`${tile.x},${tile.y}`}
-                data-kind={tile.kind}
-                data-zone={tile.zone}
-                data-terrain={tile.terrain}
-                data-automated={tile.automated ? "true" : "false"}
-                data-protest={tile.protest ? "true" : undefined}
-                onClick={() => onSelect(tile)}
-                className="cursor-pointer"
+        {view === "city" ? (
+          <IsoCity ledger={ledger} map={map} picked={picked} onPick={onPick} />
+        ) : (
+          <GridMap ledger={ledger} map={map} selected={selected ?? null} onSelect={onPick} />
+        )}
+        {view === "grid" ? (
+          <ul
+            className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 px-0.5 pb-0.5"
+            aria-label="Map legend"
+          >
+            {LEGEND.map((item) => (
+              <li
+                key={item.label}
+                className="flex items-center gap-1 text-sm text-muted-foreground"
               >
-                <title>{tile.label}</title>
-                <rect
-                  x={GAP}
-                  y={GAP}
-                  width={CELL - GAP * 2}
-                  height={CELL - GAP * 2}
-                  rx={1.15}
-                  fill={fillOf(tile)}
-                  stroke={stroke}
-                  strokeWidth={tile.automated || tile.staged || active ? 0.7 : 0.35}
-                  strokeDasharray={tile.staged ? "0.9 0.7" : undefined}
+                <span
+                  className="inline-block size-2.5 shrink-0 rounded-[2px]"
+                  style={{
+                    background: item.mark === "auto" ? "transparent" : item.color,
+                    boxShadow: item.mark === "auto" ? `inset 0 0 0 2px ${item.color}` : undefined,
+                  }}
+                  aria-hidden="true"
                 />
-                <Icon tile={tile} />
-                {tile.protest ? (
-                  <rect
-                    x={GAP}
-                    y={GAP}
-                    width={CELL - GAP * 2}
-                    height={CELL - GAP * 2}
-                    rx={1.15}
-                    fill="#e5484d"
-                    fillOpacity={0.5}
-                    stroke="#ff6b6b"
-                    strokeWidth={0.6}
-                    className="motion-safe:animate-pulse"
-                    pointerEvents="none"
-                  />
-                ) : null}
-                {tile.automated ? (
-                  <circle cx={CELL - 1.8} cy={1.8} r={0.85} fill="#3ecfb2" />
-                ) : null}
-              </g>
-            );
-          })}
-        </svg>
-        <ul className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 px-0.5 pb-0.5" aria-label="Map legend">
-          {LEGEND.map((item) => (
-            <li key={item.label} className="flex items-center gap-1 text-sm text-muted-foreground">
-              <span
-                className="inline-block size-2.5 shrink-0 rounded-[2px]"
-                style={{
-                  background: item.mark === "auto" ? "transparent" : item.color,
-                  boxShadow: item.mark === "auto" ? `inset 0 0 0 2px ${item.color}` : undefined,
-                }}
-                aria-hidden="true"
-              />
-              {item.label}
-            </li>
-          ))}
-        </ul>
-        <p className="px-0.5 pt-1 text-sm text-muted-foreground" data-testid="map-summary">
+                {item.label}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p className="px-0.5 pt-2 text-sm text-muted-foreground" data-testid="map-summary">
           {formatInt(map.counts.homes)} homes · {formatInt(map.counts.shops)} shops ·{" "}
-          {formatInt(map.counts.offices + map.counts.emptyOffices)} offices{map.counts.emptyOffices > 0 ? ` (${formatInt(map.counts.emptyOffices)} empty)` : ""} ·{" "}
+          {formatInt(map.counts.offices + map.counts.emptyOffices)} offices
+          {map.counts.emptyOffices > 0 ? ` (${formatInt(map.counts.emptyOffices)} empty)` : ""} ·{" "}
           {formatInt(map.counts.power + map.counts.water + map.counts.waste)} plants ·{" "}
           {formatInt(map.counts.data)} data centers
         </p>
@@ -447,9 +441,93 @@ export function CityMap({ ledger }: { ledger: Ledger }) {
             {selected.label}
           </p>
         ) : (
-          <p className="px-0.5 text-sm text-subtle">Tap a square to see what it is.</p>
+          <p className="px-0.5 text-sm text-subtle">
+            {view === "city"
+              ? "Drag to look around, pinch to zoom, tap a block to see what it is."
+              : "Tap a square to see what it is."}
+          </p>
         )}
       </div>
     </section>
+  );
+}
+
+function GridMap({
+  ledger,
+  map,
+  selected,
+  onSelect,
+}: {
+  ledger: Ledger;
+  map: ReturnType<typeof buildCityMap>;
+  selected: MapTile | null;
+  onSelect: (tile: { x: number; y: number }) => void;
+}) {
+  const size = map.width * CELL;
+  return (
+    <svg
+      viewBox={`0 0 ${size} ${size}`}
+      role="img"
+      aria-label={summaryText(ledger, map)}
+      data-testid="map-grid"
+      className="block h-auto w-full"
+    >
+      {map.tiles.map((tile) => {
+        const active = selected?.x === tile.x && selected?.y === tile.y;
+        const stroke = tile.automated
+          ? "#3ecfb2"
+          : tile.staged
+            ? "#f0c14a"
+            : active
+              ? "#f4f1ea"
+              : "#0c1218";
+        return (
+          <g
+            key={`${tile.x},${tile.y}`}
+            transform={`translate(${tile.x * CELL} ${tile.y * CELL})`}
+            data-cell={`${tile.x},${tile.y}`}
+            data-kind={tile.kind}
+            data-zone={tile.zone}
+            data-terrain={tile.terrain}
+            data-automated={tile.automated ? "true" : "false"}
+            data-protest={tile.protest ? "true" : undefined}
+            onClick={() => onSelect(tile)}
+            className="cursor-pointer"
+          >
+            <title>{tile.label}</title>
+            <rect
+              x={GAP}
+              y={GAP}
+              width={CELL - GAP * 2}
+              height={CELL - GAP * 2}
+              rx={1.15}
+              fill={fillOf(tile)}
+              stroke={stroke}
+              strokeWidth={tile.automated || tile.staged || active ? 0.7 : 0.35}
+              strokeDasharray={tile.staged ? "0.9 0.7" : undefined}
+            />
+            <Icon tile={tile} />
+            {tile.protest ? (
+              <rect
+                x={GAP}
+                y={GAP}
+                width={CELL - GAP * 2}
+                height={CELL - GAP * 2}
+                rx={1.15}
+                fill="#e5484d"
+                fillOpacity={0.5}
+                stroke="#ff6b6b"
+                strokeWidth={0.6}
+                className="motion-safe:animate-pulse"
+                pointerEvents="none"
+              />
+            ) : null}
+            {tile.automated ? (
+              <circle cx={CELL - 1.8} cy={1.8} r={0.85} fill="#3ecfb2" />
+            ) : null}
+          </g>
+        );
+      })}
+    </svg>
   );
 }

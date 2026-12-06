@@ -1,0 +1,1395 @@
+/**
+ * Canvas drawing for the isometric city. Everything is drawn in "world screen" space
+ * (zoom 1, see project() in iso.ts); the caller sets the canvas transform.
+ */
+import type { CityMapModel, MapTile, Zone } from "@/lib/sim/city-map";
+import {
+  BLOCK,
+  TILE_H,
+  TILE_W,
+  darkness,
+  moverAt,
+  project,
+  rand01,
+  type IsoState,
+  type IsoWorld,
+  type Mover,
+  type Spot,
+  type Structure,
+} from "@/lib/sim/iso";
+
+export type Rect = { x0: number; y0: number; x1: number; y1: number };
+
+const HW = TILE_W / 2;
+const HH = TILE_H / 2;
+
+// ---------- colour helpers ----------
+const rgbCache = new Map<string, [number, number, number]>();
+function rgb(hex: string): [number, number, number] {
+  let v = rgbCache.get(hex);
+  if (!v) {
+    const n = parseInt(hex.slice(1), 16);
+    v = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    rgbCache.set(hex, v);
+  }
+  return v;
+}
+const shadeCache = new Map<string, string>();
+export function shade(hex: string, f: number): string {
+  const key = `${hex}${f}`;
+  let out = shadeCache.get(key);
+  if (!out) {
+    const [r, g, b] = rgb(hex);
+    const m = (c: number) =>
+      Math.max(0, Math.min(255, Math.round(f >= 1 ? c + (255 - c) * (f - 1) : c * f)));
+    out = `rgb(${m(r)},${m(g)},${m(b)})`;
+    shadeCache.set(key, out);
+  }
+  return out;
+}
+function pick<T>(list: readonly T[], n: number): T {
+  return list[Math.abs(n) % list.length]!;
+}
+
+// ---------- geometry ----------
+function diamond(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number) {
+  const n = project(x0, y0);
+  const e = project(x1, y0);
+  const s = project(x1, y1);
+  const w = project(x0, y1);
+  ctx.beginPath();
+  ctx.moveTo(n.x, n.y);
+  ctx.lineTo(e.x, e.y);
+  ctx.lineTo(s.x, s.y);
+  ctx.lineTo(w.x, w.y);
+  ctx.closePath();
+}
+
+type BoxColors = { top: string; left: string; right: string };
+export function boxColors(base: string, top?: string): BoxColors {
+  return { top: top ?? shade(base, 1.18), left: shade(base, 0.92), right: shade(base, 0.68) };
+}
+
+/** Box over world rect [x0,x1]x[y0,y1] rising h px from ground level `lift`. */
+function box(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  h: number,
+  c: BoxColors,
+  lift = 0,
+) {
+  const e = project(x1, y0);
+  const s = project(x1, y1);
+  const w = project(x0, y1);
+  const n = project(x0, y0);
+  const b = -lift;
+  ctx.fillStyle = c.left;
+  ctx.beginPath();
+  ctx.moveTo(w.x, w.y + b);
+  ctx.lineTo(s.x, s.y + b);
+  ctx.lineTo(s.x, s.y + b - h);
+  ctx.lineTo(w.x, w.y + b - h);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = c.right;
+  ctx.beginPath();
+  ctx.moveTo(s.x, s.y + b);
+  ctx.lineTo(e.x, e.y + b);
+  ctx.lineTo(e.x, e.y + b - h);
+  ctx.lineTo(s.x, s.y + b - h);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = c.top;
+  ctx.beginPath();
+  ctx.moveTo(n.x, n.y + b - h);
+  ctx.lineTo(e.x, e.y + b - h);
+  ctx.lineTo(s.x, s.y + b - h);
+  ctx.lineTo(w.x, w.y + b - h);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** Point on the left (south-west) face: u 0..1 along W->S, v px up. */
+function leftFace(x0: number, y1: number, x1: number, u: number, v: number) {
+  const w = project(x0, y1);
+  const s = project(x1, y1);
+  return { x: w.x + (s.x - w.x) * u, y: w.y + (s.y - w.y) * u - v };
+}
+/** Point on the right (south-east) face: u 0..1 along S->E. */
+function rightFace(x1: number, y0: number, y1: number, u: number, v: number) {
+  const s = project(x1, y1);
+  const e = project(x1, y0);
+  return { x: s.x + (e.x - s.x) * u, y: s.y + (e.y - s.y) * u - v };
+}
+
+/** Rows of windows on both visible faces. */
+function windows(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  h: number,
+  rows: number,
+  cols: number,
+  color: string,
+  bottom = 3,
+) {
+  const spacing = (h - bottom - 2) / rows;
+  if (spacing < 2.2) return;
+  ctx.fillStyle = color;
+  const ww = Math.max(0.9, Math.min(2.2, 9 / cols));
+  for (let r = 0; r < rows; r += 1) {
+    const v = bottom + r * spacing + spacing * 0.25;
+    for (let c = 0; c < cols; c += 1) {
+      const u = (c + 0.5) / cols;
+      const a = leftFace(x0, y1, x1, u, v);
+      ctx.fillRect(a.x - ww / 2, a.y - spacing * 0.5, ww, spacing * 0.45);
+      const b = rightFace(x1, y0, y1, u, v);
+      ctx.fillRect(b.x - ww / 2, b.y - spacing * 0.5, ww, spacing * 0.45);
+    }
+  }
+}
+
+/** Glowing window positions for night lights. */
+export type Light = { x: number; y: number; kind: "window" | "street" | "beacon"; seed: number };
+
+function windowLights(
+  out: Light[],
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  h: number,
+  rows: number,
+  cols: number,
+  seed: number,
+  share: number,
+  bottom = 3,
+) {
+  const spacing = (h - bottom - 2) / rows;
+  if (spacing < 2.2) return;
+  for (let r = 0; r < rows; r += 1) {
+    const v = bottom + r * spacing + spacing * 0.5;
+    for (let c = 0; c < cols; c += 1) {
+      const u = (c + 0.5) / cols;
+      if (rand01(seed, r, c, "l") < share) {
+        const a = leftFace(x0, y1, x1, u, v);
+        out.push({ x: a.x, y: a.y, kind: "window", seed: seed + r * 31 + c });
+      }
+      if (rand01(seed, r, c, "r") < share) {
+        const b = rightFace(x1, y0, y1, u, v);
+        out.push({ x: b.x, y: b.y, kind: "window", seed: seed + r * 37 + c * 3 });
+      }
+    }
+  }
+}
+
+// ---------- ground ----------
+const ZONE_GROUND: Record<Zone, readonly string[]> = {
+  residential: ["#6b9a50", "#679650", "#71a056"],
+  commercial: ["#a3a6a8", "#9b9fa3", "#a8a9a6"],
+  industrial: ["#968a62", "#8f845e", "#9a8f68"],
+  none: ["#5f9048", "#5a8a45", "#64944b"],
+};
+const KIND_GROUND: Partial<Record<MapTile["kind"], string>> = {
+  hall: "#c9c0ad",
+  park: "#74b257",
+  school: "#7fae5a",
+  clinic: "#b9bcbd",
+  dock: "#8b877d",
+  power: "#7d7a72",
+  water: "#8c9590",
+  waste: "#857a5c",
+  data: "#8a8f96",
+  solar: "#8e9a74",
+  battery: "#8e9a80",
+};
+
+const ROAD = "#474c55";
+const SEA = ["#2a6f97", "#2b7299", "#286b93"];
+const RIVER = "#3d93c4";
+
+export function cellBounds(wx: number, wy: number): Rect {
+  const n = project(wx, wy);
+  return { x0: n.x - HW, y0: n.y, x1: n.x + HW, y1: n.y + TILE_H };
+}
+
+function overlaps(a: Rect, b: Rect | null): boolean {
+  return !b || (a.x1 >= b.x0 && a.x0 <= b.x1 && a.y1 >= b.y0 && a.y0 <= b.y1);
+}
+
+export function drawGround(
+  ctx: CanvasRenderingContext2D,
+  world: IsoWorld,
+  map: CityMapModel,
+  state: IsoState,
+  trash: Spot[],
+  view: Rect | null,
+) {
+  const size = world.size;
+  for (const cell of world.cells) {
+    if (view && !overlaps(cellBounds(cell.wx, cell.wy), view)) continue;
+    const tile = map.tiles[cell.tile]!;
+    const { wx, wy } = cell;
+    const v = (wx * 7 + wy * 13) % 3;
+    let fill: string;
+    switch (cell.kind) {
+      case "sea":
+      case "pier":
+        fill = pick(SEA, v);
+        break;
+      case "river":
+      case "bridge":
+        fill = state.waterShort ? (cell.kind === "bridge" ? "#8a8a7a" : "#8f876c") : RIVER;
+        break;
+      case "road":
+        fill = ROAD;
+        break;
+      default:
+        fill = KIND_GROUND[tile.kind] ?? pick(ZONE_GROUND[tile.zone], v);
+    }
+    diamond(ctx, wx, wy, wx + 1, wy + 1);
+    ctx.fillStyle = fill;
+    ctx.fill();
+
+    const sx = wx % BLOCK;
+    const sy = wy % BLOCK;
+    if (cell.kind === "river" && state.waterShort) {
+      // Rationing: the river runs low, leaving a cracked bed and a few puddles.
+      const r = rand01(wx, wy, "puddle");
+      if (r < 0.55) {
+        const c = project(wx + 0.3 + rand01(wx, wy, "px") * 0.4, wy + 0.3 + rand01(wx, wy, "py") * 0.4);
+        ctx.fillStyle = "#4f8aa6";
+        ctx.beginPath();
+        ctx.ellipse(c.x, c.y, 3 + r * 9, 1.5 + r * 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = "rgba(70,60,45,0.45)";
+      ctx.lineWidth = 0.4;
+      const a = project(wx + 0.2, wy + 0.5);
+      const b = project(wx + 0.5, wy + 0.35);
+      const d = project(wx + 0.75, wy + 0.7);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(d.x, d.y);
+      ctx.stroke();
+    } else if (cell.kind === "pier") {
+      diamond(ctx, wx + 0.1, wy + 0.1, wx + 0.9, wy + 0.9);
+      ctx.fillStyle = "#8a6a42";
+      ctx.fill();
+      ctx.strokeStyle = "#6d5232";
+      ctx.lineWidth = 0.5;
+      for (let i = 1; i < 4; i += 1) {
+        const a = project(wx + 0.1, wy + 0.1 + i * 0.2);
+        const b = project(wx + 0.9, wy + 0.1 + i * 0.2);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    } else if (cell.kind === "bridge") {
+      diamond(ctx, wx + 0.12, wy, wx + 0.88, wy + 1);
+      ctx.fillStyle = "#8d9096";
+      ctx.fill();
+      diamond(ctx, wx + 0.2, wy, wx + 0.8, wy + 1);
+      ctx.fillStyle = ROAD;
+      ctx.fill();
+      ctx.strokeStyle = "#d9d4c7";
+      ctx.lineWidth = 0.6;
+      for (const edge of [0.12, 0.88]) {
+        const a = project(wx + edge, wy);
+        const b = project(wx + edge, wy + 1);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y - 1.5);
+        ctx.lineTo(b.x, b.y - 1.5);
+        ctx.stroke();
+      }
+    } else if (cell.kind === "road") {
+      const along =
+        sx === BLOCK - 1 && sy !== BLOCK - 1
+          ? "y"
+          : sy === BLOCK - 1 && sx !== BLOCK - 1
+            ? "x"
+            : null;
+      // Curbs where the street meets lots.
+      ctx.strokeStyle = "#8f949b";
+      ctx.lineWidth = 0.5;
+      if (along) {
+        ctx.setLineDash([2.5, 2.5]);
+        ctx.strokeStyle = "#e3d27a";
+        ctx.beginPath();
+        const a = along === "x" ? project(wx, wy + 0.5) : project(wx + 0.5, wy);
+        const b = along === "x" ? project(wx + 1, wy + 0.5) : project(wx + 0.5, wy + 1);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (sx === BLOCK - 1 && sy === BLOCK - 1) {
+        // Crosswalk stripes at the junction.
+        ctx.strokeStyle = "rgba(235,235,230,0.55)";
+        ctx.lineWidth = 0.7;
+        for (let i = 0; i < 4; i += 1) {
+          const t = 0.2 + i * 0.2;
+          const a = project(wx + t, wy + 0.04);
+          const b = project(wx + t, wy + 0.2);
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
+    } else if (cell.kind === "lot") {
+      // Shoreline: sand where land meets the sea.
+      const east = world.cells[wy * size + wx + 1];
+      if (east && (east.kind === "sea" || east.kind === "pier") && tile.kind !== "dock") {
+        diamond(ctx, wx + 0.75, wy, wx + 1, wy + 1);
+        ctx.fillStyle = "#d8c690";
+        ctx.fill();
+      }
+      if (tile.kind === "school" && sx === 1 && sy === 1) {
+        // Sports field.
+        diamond(ctx, wx + 0.12, wy + 0.12, wx + 0.88, wy + 0.88);
+        ctx.fillStyle = "#4f9a46";
+        ctx.fill();
+        ctx.strokeStyle = "#e9eee4";
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+      }
+    }
+  }
+  // Streetlight poles at junctions.
+  for (const p of streetlights(world)) {
+    if (view && (p.x < view.x0 || p.x > view.x1 || p.y < view.y0 || p.y > view.y1)) continue;
+    ctx.fillStyle = "#2b2f36";
+    ctx.fillRect(p.x - 0.35, p.y - 1, 0.7, 7);
+  }
+  // Trash at the curb while collection falls short.
+  for (const t of trash) {
+    const p = project(t.wx, t.wy);
+    if (view && (p.x < view.x0 || p.x > view.x1 || p.y < view.y0 || p.y > view.y1)) continue;
+    const r = 1.6 + (t.seed % 3) * 0.5;
+    ctx.fillStyle = pick(["#5b5f3a", "#3d4a36", "#6b5a3b", "#2f2f33"], t.seed);
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, r * 1.5, r * 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = pick(["#c9c4a8", "#8fb3c9", "#c98f6b"], t.seed >> 3);
+    ctx.fillRect(p.x - 0.6, p.y - r * 0.9, 1.4, 1.1);
+  }
+}
+
+const lightCache = new WeakMap<IsoWorld, { x: number; y: number }[]>();
+/** Lamp posts: one per land junction (screen point of the lamp head). */
+export function streetlights(world: IsoWorld): { x: number; y: number }[] {
+  let out = lightCache.get(world);
+  if (!out) {
+    out = [];
+    for (const cell of world.cells) {
+      if (cell.kind !== "road" || cell.wx % BLOCK !== BLOCK - 1 || cell.wy % BLOCK !== BLOCK - 1)
+        continue;
+      const p = project(cell.wx + 0.12, cell.wy + 0.12);
+      out.push({ x: p.x, y: p.y - 6 });
+    }
+    lightCache.set(world, out);
+  }
+  return out;
+}
+
+/** Animated glints on water. Cheap: a few short strokes per visible water cell. */
+export function drawWater(
+  ctx: CanvasRenderingContext2D,
+  world: IsoWorld,
+  t: number,
+  view: Rect | null,
+  waterShort: boolean,
+) {
+  ctx.lineWidth = 0.8;
+  for (const cell of world.cells) {
+    const sea = cell.kind === "sea";
+    const river = cell.kind === "river";
+    if (!sea && !river) continue;
+    if (view && !overlaps(cellBounds(cell.wx, cell.wy), view)) continue;
+    if (river && waterShort) continue;
+    const phase = rand01(cell.wx, cell.wy, "w");
+    // River flows west to east (toward the sea); the sea swells north-south.
+    const k = river ? (t * 0.35 + phase) % 1 : (t * 0.12 + phase) % 1;
+    const alpha = river ? 0.5 : 0.35 * Math.sin(k * Math.PI);
+    if (alpha <= 0.03) continue;
+    ctx.strokeStyle = river ? `rgba(200,235,255,${alpha})` : `rgba(210,240,255,${alpha})`;
+    const fx = river ? cell.wx + k : cell.wx + 0.2 + phase * 0.5;
+    const fy = river ? cell.wy + 0.3 + phase * 0.4 : cell.wy + k;
+    const a = project(fx, fy);
+    const b = river
+      ? project(Math.min(cell.wx + 1, fx + 0.3), fy)
+      : project(fx, Math.min(cell.wy + 1, fy + 0.25));
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+}
+
+// ---------- structures ----------
+export function structureBounds(s: Structure): Rect {
+  const n = project(s.wx, s.wy);
+  const w = project(s.wx, s.wy + s.size);
+  const e = project(s.wx + s.size, s.wy);
+  const so = project(s.wx + s.size, s.wy + s.size);
+  return { x0: w.x - 2, y0: n.y - s.height - 26, x1: e.x + 2, y1: so.y + 2 };
+}
+
+const ROOFS = ["#a8473a", "#8c3f35", "#5b6f8a", "#7a5a3c", "#9a6b3c", "#4f6b4c"];
+const WALLS = ["#e8dcc0", "#d9cbb0", "#f0e6d2", "#cfd7d9", "#e3c9a8"];
+const MID = ["#c9b79c", "#b8a48a", "#d0c4b0", "#a8b4bc", "#c4a68a"];
+const TOWER = ["#7f98b0", "#6f8aa6", "#8aa0b2", "#5f7f9a", "#9aa8b4"];
+const AWNING = ["#d9534f", "#2e86c1", "#27ae60", "#f39c12", "#8e44ad", "#16a085"];
+
+type Ctx = CanvasRenderingContext2D;
+
+function drawTree(ctx: Ctx, s: Structure, cx: number, cy: number, scale = 1) {
+  const h = s.height * scale;
+  ctx.fillStyle = "#5b4030";
+  ctx.fillRect(cx - 0.6, cy - h * 0.45, 1.2, h * 0.45);
+  const green = pick(["#2f7d3a", "#3b8a3f", "#2a6f35", "#47924a"], s.variant);
+  ctx.fillStyle = shade(green, 0.85);
+  ctx.beginPath();
+  ctx.ellipse(cx + 0.8, cy - h * 0.62, h * 0.36, h * 0.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = green;
+  ctx.beginPath();
+  ctx.ellipse(cx - 0.4, cy - h * 0.72, h * 0.3, h * 0.27, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function pyramidRoof(
+  ctx: Ctx,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  base: number,
+  rise: number,
+  color: string,
+) {
+  const e = project(x1, y0);
+  const s = project(x1, y1);
+  const w = project(x0, y1);
+  const c = project((x0 + x1) / 2, (y0 + y1) / 2);
+  ctx.fillStyle = shade(color, 1.05);
+  ctx.beginPath();
+  ctx.moveTo(w.x, w.y - base);
+  ctx.lineTo(s.x, s.y - base);
+  ctx.lineTo(c.x, c.y - base - rise);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = shade(color, 0.75);
+  ctx.beginPath();
+  ctx.moveTo(s.x, s.y - base);
+  ctx.lineTo(e.x, e.y - base);
+  ctx.lineTo(c.x, c.y - base - rise);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function stack(ctx: Ctx, wx: number, wy: number, h: number, base: number) {
+  box(ctx, wx - 0.09, wy - 0.09, wx + 0.09, wy + 0.09, h, boxColors("#8a8580"), base);
+  box(ctx, wx - 0.1, wy - 0.1, wx + 0.1, wy + 0.1, 2, boxColors("#b03a2e"), base + h - 5);
+}
+
+/** Smoke emitters (world-screen points at the stack top). */
+export type Emitter = { x: number; y: number; seed: number; kind: "stack" | "fire" };
+
+export type Decor = { lights: Light[]; emitters: Emitter[] };
+
+export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Decor | null, powerOut = false) {
+  const x0 = s.wx;
+  const y0 = s.wy;
+  const x1 = s.wx + s.size;
+  const y1 = s.wy + s.size;
+  const center = project(s.wx + s.size / 2, s.wy + s.size / 2);
+  const lights = decor?.lights;
+  const v = s.variant;
+  switch (s.kind) {
+    case "tree":
+      drawTree(ctx, s, center.x, center.y + 2);
+      break;
+    case "fountain": {
+      ctx.fillStyle = "#b9b3a6";
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y, 9, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = tile.kind === "park" && s.staged ? "#9a9a9a" : "#4fa3d1";
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y, 7, 3.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case "house": {
+      const m = 0.18;
+      const wall = pick(WALLS, v);
+      const h = s.height;
+      box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(wall));
+      // Door and a window.
+      ctx.fillStyle = "#5a4a3a";
+      const d = leftFace(x0 + m, y1 - m, x1 - m, 0.3, 0);
+      ctx.fillRect(d.x - 0.8, d.y - 3.2, 1.6, 3.2);
+      ctx.fillStyle = "#6f8ea6";
+      const wnd = rightFace(x1 - m, y0 + m, y1 - m, 0.5, h * 0.55);
+      ctx.fillRect(wnd.x - 1, wnd.y - 1, 2, 2);
+      pyramidRoof(
+        ctx,
+        x0 + m - 0.04,
+        y0 + m - 0.04,
+        x1 - m + 0.04,
+        y1 - m + 0.04,
+        h,
+        5,
+        pick(ROOFS, v >> 2),
+      );
+      if (lights) {
+        if (rand01(v, "h") < 0.6) lights.push({ x: wnd.x, y: wnd.y, kind: "window", seed: v });
+      }
+      break;
+    }
+    case "midrise": {
+      const m = 0.1;
+      const h = s.height;
+      box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(pick(MID, v)));
+      windows(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, 3, "#4d6478");
+      box(ctx, x0 + 0.35, y0 + 0.35, x0 + 0.6, y0 + 0.6, 2.5, boxColors("#9a9a9a"), h);
+      if (lights) windowLights(lights, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, 3, v, 0.45);
+      break;
+    }
+    case "tower": {
+      const m = 0.14;
+      const h = s.height;
+      box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(pick(TOWER, v)));
+      windows(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, 3, "#2f4256");
+      if (v % 3 === 0) {
+        ctx.fillStyle = "#555";
+        ctx.fillRect(center.x - 0.3, center.y - h - 9, 0.6, 9);
+        lights?.push({ x: center.x, y: center.y - h - 9, kind: "beacon", seed: v });
+      }
+      if (lights) windowLights(lights, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, 3, v, 0.5);
+      break;
+    }
+    case "shop": {
+      const m = 0.12;
+      const h = s.height;
+      const open = s.lit;
+      const wall = open ? pick(["#efe3c8", "#e6d3b3", "#dcd6cc", "#f2d8c0"], v) : "#9b958c";
+      box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(wall));
+      // Shop windows.
+      ctx.fillStyle = open ? "#8fc1dc" : "#5b4a3a";
+      for (const u of [0.25, 0.7]) {
+        const a = leftFace(x0 + m, y1 - m, x1 - m, u, 1.2);
+        ctx.fillRect(a.x - 2, a.y - 3.2, 4, 3.2);
+        const b = rightFace(x1 - m, y0 + m, y1 - m, u, 1.2);
+        ctx.fillRect(b.x - 2, b.y - 3.2, 4, 3.2);
+      }
+      // Awning: a striped band sticking out over the windows.
+      const colour = open ? pick(AWNING, v >> 1) : "#6b665f";
+      const top = 5.6;
+      const a0 = leftFace(x0 + m, y1 - m + 0.08, x1 - m, 0, top);
+      const a1 = leftFace(x0 + m, y1 - m + 0.08, x1 - m + 0.08, 1, top);
+      const b1 = rightFace(x1 - m + 0.08, y0 + m, y1 - m, 1, top);
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.moveTo(a0.x, a0.y);
+      ctx.lineTo(a1.x, a1.y);
+      ctx.lineTo(b1.x, b1.y);
+      ctx.lineTo(b1.x, b1.y + 2.4);
+      ctx.lineTo(a1.x, a1.y + 2.4);
+      ctx.lineTo(a0.x, a0.y + 2.4);
+      ctx.closePath();
+      ctx.fill();
+      if (open) {
+        ctx.strokeStyle = "rgba(255,255,255,0.75)";
+        ctx.lineWidth = 0.7;
+        for (let i = 1; i < 6; i += 1) {
+          const p = leftFace(x0 + m, y1 - m + 0.08, x1 - m + 0.08, i / 6, top);
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x, p.y + 2.4);
+          ctx.stroke();
+          const q = rightFace(x1 - m + 0.08, y0 + m, y1 - m, i / 6, top);
+          ctx.beginPath();
+          ctx.moveTo(q.x, q.y);
+          ctx.lineTo(q.x, q.y + 2.4);
+          ctx.stroke();
+        }
+        if (lights) {
+          const a = leftFace(x0 + m, y1 - m, x1 - m, 0.5, 2.5);
+          lights.push({ x: a.x, y: a.y, kind: "window", seed: v });
+        }
+      } else {
+        // Looted and boarded up.
+        ctx.strokeStyle = "#c8a46a";
+        ctx.lineWidth = 0.8;
+        const a = leftFace(x0 + m, y1 - m, x1 - m, 0.25, 1.2);
+        ctx.beginPath();
+        ctx.moveTo(a.x - 2, a.y - 3);
+        ctx.lineTo(a.x + 2, a.y);
+        ctx.moveTo(a.x + 2, a.y - 3);
+        ctx.lineTo(a.x - 2, a.y);
+        ctx.stroke();
+      }
+      break;
+    }
+    case "office": {
+      const m = 0.42;
+      const h = s.height;
+      const busy = s.lit && !powerOut;
+      box(ctx, x0 + 0.2, y0 + 0.2, x1 - 0.2, y1 - 0.2, 4, boxColors("#8c9299"));
+      box(
+        ctx,
+        x0 + m,
+        y0 + m,
+        x1 - m,
+        y1 - m,
+        h,
+        boxColors(pick(["#5d86ad", "#4f7aa3", "#6a8fb0"], v), "#a9c3d9"),
+        4,
+      );
+      ctx.save();
+      ctx.translate(0, -4);
+      windows(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, 4, busy ? "#cfe4f2" : "#2b3a48");
+      ctx.restore();
+      if (lights && s.lit) {
+        const local: Light[] = [];
+        windowLights(local, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, 4, v, 0.65);
+        for (const l of local) lights.push({ ...l, y: l.y - 4 });
+      }
+      ctx.fillStyle = "#cc3333";
+      ctx.fillRect(center.x - 0.4, center.y - h - 4 - 6, 0.8, 6);
+      lights?.push({ x: center.x, y: center.y - h - 10, kind: "beacon", seed: v });
+      break;
+    }
+    case "factory": {
+      box(ctx, x0 + 0.15, y0 + 0.2, x1 - 0.5, y1 - 0.15, 14, boxColors("#9c8f7a"));
+      // Saw-tooth roof.
+      for (let i = 0; i < 3; i += 1) {
+        const a = x0 + 0.2 + i * 0.42;
+        box(ctx, a, y0 + 0.2, a + 0.3, y1 - 0.15, 4, boxColors("#7c7466", "#b9b0a0"), 14);
+      }
+      box(ctx, x1 - 0.5, y0 + 0.5, x1 - 0.15, y1 - 0.4, 8, boxColors("#857a69"));
+      const stacks = [
+        { x: x1 - 0.32, y: y0 + 0.28 },
+        { x: x1 - 0.32, y: y1 - 0.25 },
+      ];
+      for (const st of stacks) {
+        stack(ctx, st.x, st.y, 38, 0);
+        const p = project(st.x, st.y);
+        decor?.emitters.push({ x: p.x, y: p.y - 38, seed: v + st.y * 100, kind: "stack" });
+      }
+      if (lights) windowLights(lights, x0 + 0.15, y0 + 0.2, x1 - 0.5, y1 - 0.15, 14, 2, 5, v, 0.5);
+      break;
+    }
+    case "solar": {
+      ctx.fillStyle = "#1f3a68";
+      for (let i = 0; i < 3; i += 1) {
+        const a = y0 + 0.1 + i * 0.28;
+        const n = project(x0 + 0.1, a);
+        const e = project(x1 - 0.1, a);
+        const so = project(x1 - 0.1, a + 0.2);
+        const w = project(x0 + 0.1, a + 0.2);
+        ctx.beginPath();
+        ctx.moveTo(n.x, n.y - 3);
+        ctx.lineTo(e.x, e.y - 3);
+        ctx.lineTo(so.x, so.y - 1);
+        ctx.lineTo(w.x, w.y - 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#6f8fc0";
+        ctx.lineWidth = 0.3;
+        ctx.stroke();
+      }
+      break;
+    }
+    case "battery": {
+      box(ctx, x0 + 0.15, y0 + 0.15, x1 - 0.15, y1 - 0.15, 7, boxColors("#e5e7e3"));
+      box(ctx, x0 + 0.15, y0 + 0.15, x1 - 0.15, y1 - 0.15, 1.5, boxColors("#3fae5a"), 3);
+      break;
+    }
+    case "waterworks": {
+      box(ctx, x0 + 0.2, y0 + 1.1, x1 - 0.2, y1 - 0.2, 8, boxColors("#b6bcc0"));
+      const water = "#4fa3d1";
+      for (const [tx, ty] of [
+        [x0 + 0.55, y0 + 0.55],
+        [x1 - 0.5, y0 + 0.5],
+      ] as const) {
+        const p = project(tx, ty);
+        ctx.fillStyle = "#9aa4aa";
+        ctx.fillRect(p.x - 9, p.y - 9, 18, 9);
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, 9, 4.5, 0, 0, Math.PI);
+        ctx.fill();
+        ctx.fillStyle = "#c4ccd0";
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y - 9, 9, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = s.staged ? "#8b8f88" : water;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y - 9, 7, 3.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case "wasteplant": {
+      box(ctx, x0 + 0.2, y0 + 0.2, x1 - 0.6, y1 - 0.3, 12, boxColors("#7d8a6a"));
+      stack(ctx, x1 - 0.35, y0 + 0.4, 30, 0);
+      const p = project(x1 - 0.35, y0 + 0.4);
+      decor?.emitters.push({ x: p.x, y: p.y - 30, seed: v, kind: "stack" });
+      for (let i = 0; i < 3; i += 1) {
+        const q = project(x1 - 0.4, y0 + 1.0 + i * 0.25);
+        ctx.fillStyle = pick(["#6b5a3b", "#5b5f3a", "#4a4a40"], i + v);
+        ctx.beginPath();
+        ctx.ellipse(q.x, q.y, 6, 3, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+    case "data": {
+      box(ctx, x0 + 0.2, y0 + 0.2, x1 - 0.2, y1 - 0.2, 12, boxColors("#6d727c", "#9aa0aa"));
+      for (let i = 0; i < 3; i += 1) {
+        const a = x0 + 0.4 + i * 0.4;
+        box(ctx, a, y0 + 0.5, a + 0.25, y0 + 0.75, 3, boxColors("#b9bdc4"), 12);
+      }
+      ctx.fillStyle = "#4fd1c5";
+      for (let i = 0; i < 6; i += 1) {
+        const a = leftFace(x0 + 0.2, y1 - 0.2, x1 - 0.2, (i + 0.5) / 6, 6);
+        ctx.fillRect(a.x - 0.5, a.y - 0.5, 1, 1);
+      }
+      break;
+    }
+    case "hall": {
+      // Steps, columns, pediment and a dome.
+      box(ctx, x0 + 0.15, y0 + 0.15, x1 - 0.15, y1 - 0.15, 3, boxColors("#d8d2c4"));
+      const m = 0.35;
+      box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, 18, boxColors("#ece6d8"), 3);
+      ctx.fillStyle = "#b9b1a0";
+      for (let i = 0; i < 7; i += 1) {
+        const a = leftFace(x0 + m, y1 - m, x1 - m, (i + 0.5) / 7, 3);
+        ctx.fillRect(a.x - 0.6, a.y - 15, 1.2, 15);
+        const b = rightFace(x1 - m, y0 + m, y1 - m, (i + 0.5) / 7, 3);
+        ctx.fillRect(b.x - 0.6, b.y - 15, 1.2, 15);
+      }
+      const top = 21;
+      ctx.fillStyle = "#d9d2c2";
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y - top - 2, 12, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#e9e3d5";
+      ctx.fillRect(center.x - 8, center.y - top - 10, 16, 8);
+      ctx.fillStyle = "#6f9fb0";
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y - top - 10, 8, 9, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#4f7f90";
+      ctx.beginPath();
+      ctx.ellipse(center.x + 2, center.y - top - 10, 5, 8, 0, Math.PI * 1.5, Math.PI * 2);
+      ctx.lineTo(center.x + 2, center.y - top - 10);
+      ctx.fill();
+      // Flag.
+      ctx.fillStyle = "#3a3a3a";
+      ctx.fillRect(center.x - 0.3, center.y - top - 28, 0.6, 10);
+      ctx.fillStyle = "#2f8f6f";
+      ctx.fillRect(center.x + 0.3, center.y - top - 28, 6, 3.5);
+      if (lights) {
+        windowLights(lights, x0 + m, y0 + m, x1 - m, y1 - m, 21, 2, 6, v, 0.4, 6);
+      }
+      break;
+    }
+    case "school": {
+      box(ctx, x0 + 0.15, y0 + 0.15, x1 - 0.15, y0 + 0.85, 12, boxColors("#b5563f"));
+      box(ctx, x0 + 0.15, y0 + 0.85, x0 + 0.85, y1 - 0.15, 9, boxColors("#c0654c"));
+      windows(ctx, x0 + 0.15, y0 + 0.15, x1 - 0.15, y0 + 0.85, 12, 2, 6, "#e9e1c8");
+      ctx.fillStyle = "#e0b43a";
+      const p = project(x1 - 0.4, y1 - 0.3);
+      ctx.fillRect(p.x - 4, p.y - 3, 8, 3);
+      if (lights)
+        windowLights(lights, x0 + 0.15, y0 + 0.15, x1 - 0.15, y0 + 0.85, 12, 2, 6, v, 0.3);
+      break;
+    }
+    case "clinic": {
+      box(ctx, x0 + 0.3, y0 + 0.3, x1 - 0.3, y1 - 0.3, 16, boxColors("#eef0ee", "#ffffff"));
+      windows(ctx, x0 + 0.3, y0 + 0.3, x1 - 0.3, y1 - 0.3, 16, 3, 5, "#7aa6c2");
+      const c = project(s.wx + 1, s.wy + 1);
+      ctx.fillStyle = "#d63b3b";
+      ctx.fillRect(c.x - 5, c.y - 16 - 1.5, 10, 3);
+      ctx.fillRect(c.x - 1.5, c.y - 16 - 5, 3, 10);
+      if (lights) windowLights(lights, x0 + 0.3, y0 + 0.3, x1 - 0.3, y1 - 0.3, 16, 3, 5, v, 0.7);
+      break;
+    }
+    case "crane": {
+      // Gantry crane: a truss mast, a short jib over the quay, a hook and its load.
+      const base = project(s.wx + 0.45, s.wy + 0.45);
+      const h = s.height;
+      box(ctx, s.wx + 0.25, s.wy + 0.25, s.wx + 0.65, s.wy + 0.65, 3, boxColors("#6d6d6d"));
+      ctx.strokeStyle = "#e0a526";
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(base.x - 1.4, base.y - 3);
+      ctx.lineTo(base.x - 1.4, base.y - h);
+      ctx.moveTo(base.x + 1.4, base.y - 3);
+      ctx.lineTo(base.x + 1.4, base.y - h);
+      for (let y = base.y - 3; y > base.y - h + 3; y -= 4) {
+        ctx.moveTo(base.x - 1.4, y);
+        ctx.lineTo(base.x + 1.4, y - 4);
+      }
+      ctx.stroke();
+      const tip = project(s.wx + 1.35, s.wy + 0.45);
+      const back = project(s.wx + 0.1, s.wy + 0.45);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(back.x, back.y - h);
+      ctx.lineTo(tip.x, tip.y - h);
+      ctx.stroke();
+      ctx.fillStyle = "#555";
+      ctx.fillRect(back.x - 1.5, back.y - h, 3, 2.5);
+      ctx.strokeStyle = "#333";
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      ctx.moveTo(tip.x - 1.5, tip.y - h);
+      ctx.lineTo(tip.x - 1.5, tip.y - h + 12);
+      ctx.stroke();
+      ctx.fillStyle = "#c0392b";
+      ctx.fillRect(tip.x - 3.5, tip.y - h + 12, 4, 2.5);
+      break;
+    }
+    case "containers": {
+      const colours = ["#c0392b", "#2e86c1", "#27ae60", "#d68910", "#7d3c98"];
+      const layers = Math.max(1, Math.round(s.height / 3) - 1);
+      for (let l = 0; l < layers; l += 1) {
+        for (let i = 0; i < 2; i += 1) {
+          const a = y0 + 0.12 + i * 0.4;
+          box(
+            ctx,
+            x0 + 0.1,
+            a,
+            x1 - 0.1,
+            a + 0.32,
+            3,
+            boxColors(pick(colours, v + i * 3 + l * 7)),
+            l * 3,
+          );
+        }
+      }
+      break;
+    }
+    case "warehouse": {
+      box(ctx, x0 + 0.1, y0 + 0.1, x1 - 0.1, y1 - 0.1, 9, boxColors("#a49a86", "#c2baa8"));
+      ctx.fillStyle = "#6d675c";
+      const d = rightFace(x1 - 0.1, y0 + 0.1, y1 - 0.1, 0.5, 0);
+      ctx.fillRect(d.x - 2.5, d.y - 5, 5, 5);
+      break;
+    }
+    case "ship": {
+      // A freighter berthed along the pier, bow to the north.
+      const hx0 = s.wx + 0.55;
+      const hx1 = s.wx + 1.35;
+      const hy0 = s.wy + 0.1;
+      const hy1 = s.wy + 1.9;
+      box(
+        ctx,
+        hx0,
+        hy0 + 0.2,
+        hx1,
+        hy1,
+        5,
+        boxColors(pick(["#7a2b2b", "#2b4a7a", "#2b6a4a"], v)),
+        -1,
+      );
+      const bow = project((hx0 + hx1) / 2, hy0 - 0.15);
+      const nl = project(hx0, hy0 + 0.2);
+      const ne = project(hx1, hy0 + 0.2);
+      ctx.fillStyle = shade(pick(["#7a2b2b", "#2b4a7a", "#2b6a4a"], v), 1.1);
+      ctx.beginPath();
+      ctx.moveTo(nl.x, nl.y - 4 + 1);
+      ctx.lineTo(bow.x, bow.y - 4 + 1);
+      ctx.lineTo(ne.x, ne.y - 4 + 1);
+      ctx.closePath();
+      ctx.fill();
+      const colours = ["#c0392b", "#2e86c1", "#d68910", "#27ae60"];
+      for (let i = 0; i < 3; i += 1) {
+        const a = hy0 + 0.4 + i * 0.35;
+        box(ctx, hx0 + 0.1, a, hx1 - 0.1, a + 0.28, 3, boxColors(pick(colours, v + i)), 4);
+      }
+      box(ctx, hx0 + 0.15, hy1 - 0.4, hx1 - 0.15, hy1 - 0.1, 9, boxColors("#e8e8e4"), 4);
+      if (lights) {
+        const p = project(hx1 - 0.15, hy1 - 0.25);
+        lights.push({ x: p.x, y: p.y - 10, kind: "window", seed: v });
+      }
+      break;
+    }
+    case "tidal": {
+      // Base platform; the rotor is drawn live.
+      for (const [px, py] of [
+        [s.wx + 0.6, s.wy + 0.6],
+        [s.wx + 1.4, s.wy + 1.4],
+      ] as const) {
+        box(ctx, px - 0.2, py - 0.2, px + 0.2, py + 0.2, 4, boxColors("#c9ced2"));
+        ctx.fillStyle = "#e9ecee";
+        const p = project(px, py);
+        ctx.fillRect(p.x - 0.8, p.y - 22, 1.6, 18);
+      }
+      break;
+    }
+  }
+
+  // Robots at work: a teal beacon on the roof.
+  if (s.automated && s.kind !== "tree" && s.kind !== "fountain") {
+    const top = project(s.wx + s.size / 2, s.wy + s.size / 2);
+    ctx.fillStyle = "#3ecfb2";
+    ctx.beginPath();
+    ctx.arc(top.x, top.y - s.height - 3, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Under construction: scaffolding.
+  if (s.staged && s.size === 2) {
+    ctx.strokeStyle = "#f0c14a";
+    ctx.lineWidth = 0.7;
+    ctx.setLineDash([2, 1.5]);
+    const w = project(x0 + 0.1, y1 - 0.1);
+    const so = project(x1 - 0.1, y1 - 0.1);
+    const e = project(x1 - 0.1, y0 + 0.1);
+    ctx.beginPath();
+    ctx.moveTo(w.x, w.y);
+    ctx.lineTo(so.x, so.y);
+    ctx.lineTo(e.x, e.y);
+    ctx.moveTo(w.x, w.y - 10);
+    ctx.lineTo(so.x, so.y - 10);
+    ctx.lineTo(e.x, e.y - 10);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+export function drawStructures(
+  ctx: Ctx,
+  world: IsoWorld,
+  map: CityMapModel,
+  view: Rect | null,
+  decor: Decor | null,
+  powerOut = false,
+) {
+  for (const s of world.structures) {
+    if (view && !overlaps(structureBounds(s), view)) continue;
+    drawStructure(ctx, s, map.tiles[s.tile]!, decor, powerOut);
+  }
+}
+
+// ---------- live layers ----------
+const CAR_COLOURS = [
+  "#d64541",
+  "#f2f1ec",
+  "#2e86c1",
+  "#1f1f24",
+  "#f4d03f",
+  "#7f8c8d",
+  "#27ae60",
+  "#e67e22",
+];
+
+export function drawCars(
+  ctx: Ctx,
+  world: IsoWorld,
+  cars: Mover[],
+  t: number,
+  view: Rect | null,
+  heads: Light[] | null,
+) {
+  for (const car of cars) {
+    const run = world.runs[car.run]!;
+    const p = moverAt(run, car, t);
+    const c = project(p.wx, p.wy);
+    if (
+      view &&
+      (c.x < view.x0 - 10 || c.x > view.x1 + 10 || c.y < view.y0 - 10 || c.y > view.y1 + 10)
+    )
+      continue;
+    const L = 0.22;
+    const W = 0.1;
+    const x0 = run.axis === "x" ? p.wx - L : p.wx - W;
+    const x1 = run.axis === "x" ? p.wx + L : p.wx + W;
+    const y0 = run.axis === "y" ? p.wy - L : p.wy - W;
+    const y1 = run.axis === "y" ? p.wy + L : p.wy + W;
+    const colour = CAR_COLOURS[car.color]!;
+    box(ctx, x0, y0, x1, y1, 2.2, boxColors(colour));
+    const inset = 0.05;
+    box(
+      ctx,
+      x0 + inset + (run.axis === "x" ? 0.06 : 0),
+      y0 + inset + (run.axis === "y" ? 0.06 : 0),
+      x1 - inset - (run.axis === "x" ? 0.06 : 0),
+      y1 - inset - (run.axis === "y" ? 0.06 : 0),
+      1.3,
+      boxColors("#2d3b48"),
+      2.2,
+    );
+    if (heads) {
+      const f =
+        run.axis === "x" ? project(p.wx + L * car.dir, p.wy) : project(p.wx, p.wy + L * car.dir);
+      heads.push({ x: f.x, y: f.y - 1.4, kind: "window", seed: car.color });
+    }
+  }
+}
+
+const SHIRTS = [
+  "#d64541",
+  "#2e86c1",
+  "#f4d03f",
+  "#27ae60",
+  "#e67e22",
+  "#8e44ad",
+  "#ecf0f1",
+  "#34495e",
+];
+
+function figure(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  seed: number,
+  bob: number,
+  sign: boolean,
+  armsUp: boolean,
+  scale = 1,
+) {
+  if (scale !== 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    figure(ctx, 0, 0, seed, bob, sign, armsUp, 1);
+    ctx.restore();
+    return;
+  }
+  ctx.fillStyle = "#2c2c34";
+  ctx.fillRect(x - 0.7, y - 2.6, 1.4, 2.6);
+  ctx.fillStyle = pick(SHIRTS, seed);
+  ctx.fillRect(x - 0.9, y - 5.2 - bob, 1.8, 2.8);
+  ctx.fillStyle = pick(["#f1c9a5", "#c68e63", "#8d5a3b", "#e0ac7e"], seed >> 3);
+  ctx.beginPath();
+  ctx.arc(x, y - 6.3 - bob, 0.95, 0, Math.PI * 2);
+  ctx.fill();
+  if (sign) {
+    ctx.fillStyle = "#6b4f2f";
+    ctx.fillRect(x + 0.6, y - 10.5 - bob, 0.4, 6);
+    ctx.fillStyle = pick(["#ffffff", "#f7e27a", "#ffd2c2"], seed >> 5);
+    ctx.fillRect(x - 1.4, y - 13 - bob, 4.6, 3);
+    ctx.fillStyle = "#c0392b";
+    ctx.fillRect(x - 0.9, y - 12 - bob, 3.4, 0.6);
+  } else if (armsUp) {
+    ctx.fillStyle = pick(SHIRTS, seed);
+    ctx.fillRect(x - 1.5, y - 7.8 - bob, 0.6, 2.8);
+    ctx.fillRect(x + 0.9, y - 7.8 - bob, 0.6, 2.8);
+  }
+}
+
+export function drawWalkers(
+  ctx: Ctx,
+  world: IsoWorld,
+  walkers: Mover[],
+  t: number,
+  view: Rect | null,
+) {
+  for (const w of walkers) {
+    const run = world.runs[w.run]!;
+    const p = moverAt(run, w, t, true);
+    const c = project(p.wx, p.wy);
+    if (view && (c.x < view.x0 || c.x > view.x1 || c.y < view.y0 || c.y > view.y1 + 8)) continue;
+    const step = Math.abs(Math.sin(t * 8 + w.offset * 20)) * 0.5;
+    figure(ctx, c.x, c.y, w.color * 7 + Math.round(w.offset * 50), step, false, false);
+  }
+}
+
+export function drawProtest(
+  ctx: Ctx,
+  crowd: Spot[],
+  barricades: Spot[],
+  fires: Spot[],
+  t: number,
+  tier: number,
+  view: Rect | null,
+) {
+  for (const b of barricades) {
+    const p = project(b.wx, b.wy);
+    if (view && (p.x < view.x0 || p.x > view.x1 || p.y < view.y0 || p.y > view.y1 + 10)) continue;
+    const along = b.seed % 2 === 0;
+    const x0 = b.wx - (along ? 0.4 : 0.12);
+    const x1 = b.wx + (along ? 0.4 : 0.12);
+    const y0 = b.wy - (along ? 0.12 : 0.4);
+    const y1 = b.wy + (along ? 0.12 : 0.4);
+    box(ctx, x0, y0, x1, y1, 3, boxColors("#7a5a3a"));
+    box(
+      ctx,
+      x0 + 0.05,
+      y0 + 0.05,
+      x1 - 0.05,
+      y1 - 0.05,
+      1.4,
+      boxColors(b.seed % 3 === 0 ? "#e74c3c" : "#ecf0f1"),
+      3,
+    );
+    if (tier >= 4) {
+      // Tyres.
+      ctx.fillStyle = "#1c1c1c";
+      ctx.beginPath();
+      ctx.ellipse(p.x + 4, p.y + 1, 2.4, 1.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // Sort the crowd by depth so figures overlap properly.
+  const sorted = [...crowd].sort((a, b) => a.wx + a.wy - (b.wx + b.wy));
+  for (const [i, s] of sorted.entries()) {
+    const sway = Math.sin(t * 2 + s.seed) * 0.12;
+    const p = project(s.wx + sway, s.wy - sway);
+    if (view && (p.x < view.x0 || p.x > view.x1 || p.y < view.y0 || p.y > view.y1 + 14)) continue;
+    const bob = Math.max(0, Math.sin(t * (4 + (s.seed % 4)) + s.seed)) * (tier >= 3 ? 1.6 : 0.9);
+    figure(ctx, p.x, p.y, s.seed, bob, s.seed % 5 < 2, tier >= 2 && i % 3 === 0, 1.3);
+  }
+  for (const f of fires) {
+    const p = project(f.wx, f.wy);
+    if (view && (p.x < view.x0 || p.x > view.x1 || p.y < view.y0 - 20 || p.y > view.y1 + 10))
+      continue;
+    ctx.fillStyle = "#1c1c1c";
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, 4, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (let k = 0; k < 3; k += 1) {
+      const flick = Math.sin(t * 13 + f.seed + k * 2.1) * 1.5;
+      const h = 9 + flick + (2 - k) * 2;
+      ctx.fillStyle = ["#f39c12", "#e74c3c", "#f9e79f"][k]!;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 3.4 + k, p.y);
+      ctx.quadraticCurveTo(
+        p.x - 2 + k * 0.4 + flick * 0.3,
+        p.y - h * 0.6,
+        p.x + flick * 0.4,
+        p.y - h,
+      );
+      ctx.quadraticCurveTo(p.x + 2 - k * 0.4, p.y - h * 0.5, p.x + 3.4 - k, p.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
+/** Smoke from stacks and fires: deterministic puffs by time. */
+export function drawSmoke(
+  ctx: Ctx,
+  emitters: Emitter[],
+  t: number,
+  pollution: number,
+  view: Rect | null,
+) {
+  const heavy = Math.min(1, Math.max(0.25, (pollution - 40) / 160));
+  const puffs = Math.round(4 + heavy * 6);
+  for (const em of emitters) {
+    if (
+      view &&
+      (em.x < view.x0 - 60 || em.x > view.x1 + 60 || em.y < view.y0 - 80 || em.y > view.y1 + 20)
+    )
+      continue;
+    const fire = em.kind === "fire";
+    for (let i = 0; i < puffs; i += 1) {
+      const age = (t * (fire ? 0.35 : 0.18) + i / puffs + (em.seed % 97) / 97) % 1;
+      const r = (fire ? 2.5 : 2) + age * (fire ? 9 : 10);
+      const x = em.x + age * 26 + Math.sin(age * 6 + em.seed) * 3;
+      const y = em.y - age * (fire ? 34 : 40);
+      const alpha = (1 - age) * (fire ? 0.55 : 0.42 * heavy + 0.08);
+      const g = fire ? 40 : Math.round(150 - heavy * 60);
+      ctx.fillStyle = `rgba(${g},${g},${g + 5},${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+/** Tidal rotors turning under the surface, and buoys. */
+export function drawTidal(ctx: Ctx, world: IsoWorld, t: number, view: Rect | null) {
+  for (const s of world.structures) {
+    if (s.kind !== "tidal") continue;
+    for (const [px, py] of [
+      [s.wx + 0.6, s.wy + 0.6],
+      [s.wx + 1.4, s.wy + 1.4],
+    ] as const) {
+      const p = project(px, py);
+      if (
+        view &&
+        (p.x < view.x0 - 20 || p.x > view.x1 + 20 || p.y < view.y0 - 30 || p.y > view.y1 + 10)
+      )
+        continue;
+      const hub = { x: p.x + 1.5, y: p.y - 18 };
+      ctx.strokeStyle = "#f4f6f7";
+      ctx.lineWidth = 1.2;
+      for (let k = 0; k < 3; k += 1) {
+        const a = t * 1.6 + (k * Math.PI * 2) / 3 + s.variant;
+        ctx.beginPath();
+        ctx.moveTo(hub.x, hub.y);
+        ctx.lineTo(hub.x + Math.cos(a) * 3, hub.y + Math.sin(a) * 9);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#16a085";
+      ctx.beginPath();
+      ctx.arc(hub.x, hub.y, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+/** Fountains spray unless water is rationed. */
+export function drawFountains(
+  ctx: Ctx,
+  world: IsoWorld,
+  t: number,
+  view: Rect | null,
+  dry: boolean,
+) {
+  for (const s of world.structures) {
+    if (s.kind !== "fountain") continue;
+    const c = project(s.wx + 0.5, s.wy + 0.5);
+    if (view && (c.x < view.x0 || c.x > view.x1 || c.y < view.y0 - 20 || c.y > view.y1)) continue;
+    if (dry) {
+      ctx.fillStyle = "#a9a49a";
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, 7, 3.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#8a8478";
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      ctx.moveTo(c.x - 4, c.y - 1);
+      ctx.lineTo(c.x - 1, c.y + 0.5);
+      ctx.lineTo(c.x + 3, c.y - 0.8);
+      ctx.stroke();
+      continue;
+    }
+    for (let k = 0; k < 7; k += 1) {
+      const age = (t * 0.9 + k / 7) % 1;
+      const a = (k / 7) * Math.PI * 2;
+      const x = c.x + Math.cos(a) * age * 6;
+      const y = c.y - 9 * Math.sin(age * Math.PI) + Math.sin(a) * age * 2;
+      ctx.fillStyle = `rgba(210,240,255,${(0.9 - age * 0.6).toFixed(2)})`;
+      ctx.fillRect(x - 0.5, y - 0.5, 1, 1);
+    }
+  }
+}
+
+/** Boats crossing the bay. */
+export function drawBoats(ctx: Ctx, world: IsoWorld, t: number, view: Rect | null) {
+  const lanes = [world.size - 1.6, world.size - 3.2, world.size - 4.6];
+  for (const [i, lane] of lanes.entries()) {
+    const span = world.size + 6;
+    const wy = ((t * (0.35 + i * 0.12) + i * 17) % span) - 3;
+    const dir = i % 2 === 0 ? 1 : -1;
+    const y = dir > 0 ? wy : world.size - wy;
+    const cell =
+      world.cells[
+        Math.max(0, Math.min(world.size - 1, Math.floor(y))) * world.size + Math.floor(lane)
+      ];
+    if (!cell || cell.kind !== "sea") continue;
+    const p = project(lane, y);
+    if (
+      view &&
+      (p.x < view.x0 - 10 || p.x > view.x1 + 10 || p.y < view.y0 - 10 || p.y > view.y1 + 10)
+    )
+      continue;
+    box(
+      ctx,
+      lane - 0.15,
+      y - 0.4,
+      lane + 0.15,
+      y + 0.4,
+      2.5,
+      boxColors(i === 1 ? "#f2f1ec" : "#c0392b"),
+      -0.5,
+    );
+    box(ctx, lane - 0.1, y - 0.05, lane + 0.1, y + 0.2, 2.5, boxColors("#ecf0f1"), 2);
+    ctx.strokeStyle = "rgba(255,255,255,0.5)";
+    ctx.lineWidth = 0.6;
+    const w = project(lane, y - 0.6 * dir);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(w.x, w.y);
+    ctx.stroke();
+  }
+}
+
+/** Night tint, smog, then glowing lights on top. */
+export function drawAtmosphere(
+  ctx: Ctx,
+  rect: Rect,
+  state: IsoState,
+  phase: number,
+  t: number,
+  lights: Light[],
+  heads: Light[],
+  street: { x: number; y: number }[],
+) {
+  const dark = darkness(phase, 0.55);
+  const w = rect.x1 - rect.x0;
+  const h = rect.y1 - rect.y0;
+  if (state.haze > 0) {
+    const g = ctx.createLinearGradient(0, rect.y0, 0, rect.y1);
+    g.addColorStop(0, `rgba(120,104,72,${(state.haze * 1.15).toFixed(3)})`);
+    g.addColorStop(1, `rgba(150,130,90,${(state.haze * 0.75).toFixed(3)})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(rect.x0, rect.y0, w, h);
+  }
+  const blackoutTint = state.blackout * 0.12;
+  const tint = Math.min(0.75, dark + blackoutTint * (dark > 0.05 ? 1 : 0.5));
+  if (tint > 0.01) {
+    ctx.fillStyle = `rgba(8,14,38,${tint.toFixed(3)})`;
+    ctx.fillRect(rect.x0, rect.y0, w, h);
+  }
+  const glow = Math.min(1, dark / 0.35);
+  if (glow <= 0.02) return;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  // During a blackout most windows go dark; a few run on generators.
+  const windowShare = state.blackout > 0 ? Math.max(0.03, 0.18 - state.blackout * 0.15) : 1;
+  for (const l of lights) {
+    if (l.x < rect.x0 || l.x > rect.x1 || l.y < rect.y0 || l.y > rect.y1) continue;
+    if (l.kind === "beacon") {
+      if (state.blackout > 0) continue;
+      const on = Math.sin(t * 3 + l.seed) > 0.3;
+      if (!on) continue;
+      ctx.fillStyle = `rgba(255,70,60,${(0.9 * glow).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(l.x, l.y, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    if (state.blackout > 0 && rand01(l.seed, "gen") > windowShare) continue;
+    ctx.fillStyle = `rgba(255,214,120,${(0.85 * glow).toFixed(2)})`;
+    ctx.fillRect(l.x - 0.9, l.y - 0.9, 1.8, 1.8);
+  }
+  if (state.blackout === 0) {
+    for (const p of street) {
+      if (p.x < rect.x0 - 10 || p.x > rect.x1 + 10 || p.y < rect.y0 - 10 || p.y > rect.y1 + 10)
+        continue;
+      ctx.fillStyle = `rgba(255,200,110,${(0.1 * glow).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + 6, 8, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255,236,180,${(0.95 * glow).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  for (const l of heads) {
+    ctx.fillStyle = `rgba(255,250,220,${(0.8 * glow).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(l.x, l.y, 0.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export const DIAMOND_HALF = { w: HW, h: HH };
