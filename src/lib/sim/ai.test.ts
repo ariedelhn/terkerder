@@ -299,3 +299,46 @@ test("the off-ramp keeps full adoption pace and pays retraining without the rese
   assert.ok(at(ramp, 8).stability > at(hands, 8).stability, `stab ramp ${at(ramp, 8).stability} hands ${at(hands, 8).stability}`);
   assert.ok(r.events.some((event) => event.label === "Firms fund the off-ramp"));
 });
+
+test("the year note tells what firms paid under the off-ramp, and says nothing when they paid nothing", () => {
+  const set = (deal: "handsOff" | "levy" | "offramp") => (s: Ledger) =>
+    withPolicies(s, { aiLevy: deal === "levy", firmDeal: deal });
+  let ramp = advance(openingState());
+  for (let i = 0; i < 4; i += 1) {
+    ramp = advance(set("offramp")(ramp));
+    const paid = (ramp.firmPaid?.retrain ?? 0) + (ramp.firmPaid?.dividend ?? 0);
+    assert.ok(paid > 0, `year ${ramp.year} paid ${paid}`);
+    assert.ok(ramp.bulletin.includes("Firms paid "), `year ${ramp.year}: ${ramp.bulletin}`);
+    assert.ok(ramp.bulletin.includes("of machine profit into retraining and a dividend. Their adoption did not slow."));
+    // Told right after the AI jobs line, before prices.
+    const at = ramp.bulletin.indexOf("Firms paid ");
+    const prices = ramp.bulletin.search(/Prices (rose|fell|held)/);
+    if (prices >= 0) assert.ok(at < prices, ramp.bulletin);
+  }
+  let levy = openingState();
+  for (let i = 0; i < 5; i += 1) {
+    levy = advance(levy);
+    assert.ok(!levy.bulletin.includes("Firms paid "), levy.bulletin);
+  }
+});
+
+test("firm deal changes log clean events: no misleading AI levy line between the levy and the off-ramp", () => {
+  const set = (deal: "handsOff" | "levy" | "offramp") => (s: Ledger) =>
+    withPolicies(s, { aiLevy: deal === "levy", firmDeal: deal });
+  const labelsAt = (s: Ledger) => s.events.filter((e) => e.year === s.year).map((e) => e.label);
+  const step = (s: Ledger, deal: "handsOff" | "levy" | "offramp") => advance(set(deal)(s));
+
+  // New games open on the levy.
+  const levy = advance(openingState());
+  assert.deepEqual(labelsAt(step(levy, "offramp")), ["Firms fund the off-ramp"]);
+  assert.deepEqual(labelsAt(step(levy, "handsOff")), ["AI levy ended"]);
+
+  const ramp = step(levy, "offramp");
+  assert.deepEqual(labelsAt(step(ramp, "levy")), ["Firms stopped funding the off-ramp", "AI levy began"]);
+  assert.deepEqual(labelsAt(step(ramp, "handsOff")), ["Firms stopped funding the off-ramp"]);
+  assert.deepEqual(labelsAt(step(ramp, "offramp")), []);
+
+  const hands = step(levy, "handsOff");
+  assert.deepEqual(labelsAt(step(hands, "levy")), ["AI levy began"]);
+  assert.deepEqual(labelsAt(step(hands, "offramp")), ["Firms fund the off-ramp"]);
+});

@@ -170,6 +170,7 @@ type Kind =
   | "homes"
   | "automation"
   | "levy"
+  | "offramp"
   | "ownership"
   | "hiring"
   | "works"
@@ -194,6 +195,7 @@ function kindOf(label: string): Kind {
   if (label.startsWith("Home building") || label.startsWith("Big home building")) return "homes";
   if (label.startsWith("Automation began")) return "automation";
   if (label.startsWith("AI levy")) return "levy";
+  if (label.startsWith("Firms fund the off-ramp") || label.startsWith("Firms stopped funding the off-ramp")) return "offramp";
   if (label.startsWith("Machine profits")) return "ownership";
   if (label.startsWith("Public hiring") || label.startsWith("Big public hiring")) return "hiring";
   if (label.startsWith("Public works")) return "works";
@@ -368,6 +370,12 @@ function narrateLabel(year: number, label: string, seed: string): string | null 
   }
   if (label === "AI levy began") {
     return `Year ${year} put the AI levy on, slowing how fast firms handed work to machines.`;
+  }
+  if (label === "Firms fund the off-ramp") {
+    return `In year ${year}, firms began funding the off-ramp: they kept adopting machines at full pace, and paid part of the machine profit into retraining and a dividend themselves.`;
+  }
+  if (label === "Firms stopped funding the off-ramp") {
+    return `In year ${year}, firms stopped funding the off-ramp.`;
   }
   if (label === "AI levy ended") {
     return pick(seed, [
@@ -603,7 +611,14 @@ function writeEra(
     const shortfall = facts.covers ? narrateShortfall(facts.year, facts.covers, `${seed}:${facts.year}:short`, prior?.covers ?? null) : null;
     if (shortfall) lines.push(shortfall);
     const taxes = facts.labels.filter((label) => kindOf(label) === "tax");
-    const otherLabels = facts.labels.filter((label) => kindOf(label) !== "tax" && !(label === "Protest" && facts.labels.some((item) => item.startsWith("Protest wave"))));
+    // Older books logged "AI levy ended" beside the off-ramp, which reads as if firms kept more profit.
+    const fundedOfframp = facts.labels.includes("Firms fund the off-ramp");
+    const otherLabels = facts.labels.filter(
+      (label) =>
+        kindOf(label) !== "tax" &&
+        !(label === "Protest" && facts.labels.some((item) => item.startsWith("Protest wave"))) &&
+        !(label === "AI levy ended" && fundedOfframp),
+    );
     if (taxes.length > 1) {
       const combined = narrateTaxes(facts.year, taxes, `${seed}:${facts.year}:taxes`);
       if (combined) lines.push(combined);

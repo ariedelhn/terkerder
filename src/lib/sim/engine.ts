@@ -2922,6 +2922,10 @@ function statuteLabels(state: Ledger, nextTechs: Record<TechId, TechState>): str
     if (nextDeal === "offramp") labels.push("Firms fund the off-ramp");
     else if (prevDeal === "offramp") labels.push("Firms stopped funding the off-ramp");
   }
+  // Moving between the levy and the off-ramp flips aiLevy as a side effect. The off-ramp line
+  // already tells that story, and "AI levy ended" would wrongly say firms kept more of the profit.
+  // Going back to the levy still logs "AI levy began", which is accurate.
+  const levySideEffect = prevDeal === "levy" && nextDeal === "offramp";
   const toggles: readonly [keyof Policies, string][] = [
     ["stipend", "Jobless stipend"],
     ["dividend", "Citizen dividend"],
@@ -2931,6 +2935,7 @@ function statuteLabels(state: Ledger, nextTechs: Record<TechId, TechState>): str
     ["aiLevy", "AI levy"],
   ];
   for (const [key, name] of toggles) {
+    if (key === "aiLevy" && levySideEffect) continue;
     if (Boolean(prev[key]) === Boolean(next[key])) continue;
     labels.push(`${name} ${next[key] ? "began" : "ended"}`);
   }
@@ -3531,12 +3536,6 @@ function writeBulletin(
   } else {
     sentences.push(`Unemployment held near ${formatPct(next.unemployment)}. ${cause}`.trim());
   }
-  const paid = (next.firmPaid?.retrain ?? 0) + (next.firmPaid?.dividend ?? 0);
-  if (paid > 0) {
-    sentences.push(
-      `Firms paid ${formatMarks(paid)} of machine profit into retraining and a dividend. Their adoption did not slow.`,
-    );
-  }
 
   const revRatio = prev.taxRevenue > 0 ? next.taxRevenue / prev.taxRevenue : 1;
   if (next.spending > next.taxRevenue + 1_500_000) {
@@ -3664,7 +3663,13 @@ function writeBulletin(
       gapLine = `Output growth says the city should have ${formatInt(gap.gap)} more jobs than it does.`;
     }
   }
-  const picked = [...cityLines, lead, jobless, aiLine, priceLine, money, loanLine, gapLine, stable].filter(
+  // Firms' own payments under the off-ramp, told right after the AI jobs line.
+  const paid = (next.firmPaid?.retrain ?? 0) + (next.firmPaid?.dividend ?? 0);
+  const firmLine =
+    paid > 0
+      ? `Firms paid ${formatMarks(paid)} of machine profit into retraining and a dividend. Their adoption did not slow.`
+      : "";
+  const picked = [...cityLines, lead, jobless, aiLine, firmLine, priceLine, money, loanLine, gapLine, stable].filter(
     (line, index, all) => line && all.indexOf(line) === index,
   );
   return picked.slice(0, 7).join(" ");

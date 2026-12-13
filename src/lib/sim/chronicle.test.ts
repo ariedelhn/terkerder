@@ -186,3 +186,30 @@ test("an old save still exports a chronicle", () => {
   assert.match(file.text, /Year 1/);
   assert.ok(file.text.includes(writeChronicle(revived).sections[0]!.title));
 });
+
+test("the chronicle tells the off-ramp plainly and drops the misleading levy-ended line from older books", () => {
+  const withPolicies = (state: Ledger, patch: Partial<Ledger["policies"]>): Ledger => ({
+    ...state,
+    policies: { ...state.policies, ...patch },
+  });
+  let city = advance(openingState());
+  city = advance(withPolicies(city, { firmDeal: "offramp", aiLevy: false }));
+  city = advance(withPolicies(city, { firmDeal: "levy", aiLevy: true }));
+  const text = told(city);
+  assert.ok(
+    text.includes("firms began funding the off-ramp: they kept adopting machines at full pace"),
+    text,
+  );
+  assert.ok(text.includes("firms stopped funding the off-ramp."));
+  assert.ok(text.includes("put the AI levy on"));
+  assert.ok(!text.includes("keep more of what those machines earned"), text);
+  assert.ok(!text.includes("ended the AI levy"), text);
+
+  // A book saved before the fix still has "AI levy ended" next to the off-ramp line.
+  const year = city.events.find((e) => e.label === "Firms fund the off-ramp")!.year;
+  const old: Ledger = { ...city, events: [...city.events, { year, label: "AI levy ended" }] };
+  const oldText = told(old);
+  assert.ok(oldText.includes("firms began funding the off-ramp"));
+  assert.ok(!oldText.includes("keep more of what those machines earned"), oldText);
+  assert.ok(!oldText.includes("ended the AI levy"), oldText);
+});
