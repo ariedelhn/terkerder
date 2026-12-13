@@ -209,6 +209,7 @@ test("an old save without the office sector or new policies loads without NaN", 
   const policies = { ...(raw.policies as Record<string, unknown>) };
   delete policies.publicHiring;
   delete policies.aiLevy;
+  delete policies.firmDeal;
   raw.policies = policies;
   delete raw.ai;
   delete raw.jobs;
@@ -266,11 +267,35 @@ test("saves keep their levy setting; saves from before the levy load with it off
   const old = JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
   const policies = { ...(old.policies as Record<string, unknown>) };
   delete policies.aiLevy;
+  delete policies.firmDeal;
   old.policies = policies;
   const enacted = { ...(old.enacted as Record<string, unknown>) };
   delete enacted.aiLevy;
+  delete enacted.firmDeal;
   old.enacted = enacted;
   const revived = reviveLedger(old);
   assert.equal(revived?.policies.aiLevy, false);
+  assert.equal(revived?.policies.firmDeal, "handsOff");
   assert.equal(revived?.enacted.aiLevy, false);
+  assert.equal(revived?.enacted.firmDeal, "handsOff");
+});
+
+test("the off-ramp keeps full adoption pace and pays retraining without the reserve", () => {
+  const patch = (deal: "handsOff" | "levy" | "offramp") => (s: Ledger) =>
+    withPolicies(s, { aiLevy: deal === "levy", firmDeal: deal });
+  const hands = years(openingState(), 16, patch("handsOff"));
+  const ramp = years(openingState(), 16, patch("offramp"));
+  const levy = years(openingState(), 16, patch("levy"));
+  const at = (run: Ledger[], year: number) => run.find((state) => state.year === year)!;
+  const h = at(hands, 16);
+  const r = at(ramp, 16);
+  const l = at(levy, 16);
+  assert.ok(r.ai.adoption.office > l.ai.adoption.office * 1.15, `pace ramp ${r.ai.adoption.office} levy ${l.ai.adoption.office}`);
+  assert.ok(r.ai.adoption.office >= h.ai.adoption.office * 0.9, `pace ramp ${r.ai.adoption.office} hands ${h.ai.adoption.office}`);
+  const paid = (r.firmPaid?.retrain ?? 0) + (r.firmPaid?.dividend ?? 0);
+  assert.ok(paid > 0, `paid ${paid}`);
+  assert.equal(r.spend.retrain, 0);
+  assert.ok(r.unemployment < h.unemployment, `u ramp ${r.unemployment} hands ${h.unemployment}`);
+  assert.ok(at(ramp, 8).stability > at(hands, 8).stability, `stab ramp ${at(ramp, 8).stability} hands ${at(hands, 8).stability}`);
+  assert.ok(r.events.some((event) => event.label === "Firms fund the off-ramp"));
 });

@@ -5,6 +5,8 @@
 import {
   FIRM_AI,
   LEVY_TAKE,
+  OFFRAMP_TAKE,
+  dealOf,
   POLICE,
   SECTORS,
   TECHS,
@@ -195,14 +197,13 @@ export function robotAdvice(ledger: Ledger): Advisor {
   const tips: string[] = [];
   let status: AdvisorStatus = "calm";
   const adoption = ledger.ai?.adoption ?? ({} as Record<SectorId, number>);
-  const levy = ledger.policies.aiLevy === true;
 
-  // Firm AI: the sector furthest along.
+  const aiJobs = ledger.jobs?.aiJobs ?? 0;
+  const frozen = ledger.jobs?.frozen ?? 0;
+  const deal = dealOf(ledger.policies);
   const furthest = SECTORS.map((sector) => ({ sector, share: adoption[sector.id] ?? 0 }))
     .filter((row) => row.share > 0.001)
     .sort((a, b) => b.share - a.share)[0];
-  const aiJobs = ledger.jobs?.aiJobs ?? 0;
-  const frozen = ledger.jobs?.frozen ?? 0;
 
   if (furthest) {
     const ceiling = FIRM_AI[furthest.sector.id].ceiling;
@@ -213,13 +214,17 @@ export function robotAdvice(ledger: Ledger): Advisor {
     else if (furthest.share > 0.1 || frozen > ledger.laborForce * 0.01) status = "watch";
   }
 
-  if (levy) {
+  if (deal === "levy") {
     tips.push(
       `AI levy: ON. Firms adopt at half speed and the city takes ${pct0(LEVY_TAKE)} more of machine profit${ledger.profit > 0 ? ` (machine profit ${formatMarks(ledger.profit)})` : ""}. Calculated: slower, safer.`,
     );
+  } else if (deal === "offramp") {
+    tips.push(
+      `Off-ramp: ON. Firms keep full speed and pay ${pct0(OFFRAMP_TAKE)} of machine profit into retraining and a dividend. Not from the reserve.`,
+    );
   } else {
     tips.push(
-      `AI levy: OFF. Switching it on halves how fast firms hand work to AI and taxes ${pct0(LEVY_TAKE)} more of machine profit. My circuits recommend it while jobs are scarce.`,
+      `AI levy: OFF. Hands off: firms adopt at full speed and keep the profit. The levy halves that pace. The off-ramp makes them pay ${pct0(OFFRAMP_TAKE)} of the profit instead.`,
     );
     if (furthest && furthest.share > 0.05) status = worst(status, "watch");
   }

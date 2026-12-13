@@ -370,6 +370,11 @@ export type Policies = {
   publicHiring: PublicHiring;
   /** A levy on AI that firms adopt on their own. Halves their pace. Missing on older saves. */
   aiLevy: boolean;
+  /**
+   * What firms are asked to do about the jobs their own AI takes.
+   * Missing on older saves: the levy if `aiLevy` is on, otherwise hands off.
+   */
+  firmDeal: FirmDeal;
   /** Police budget. Strong police shorten protest waves but cost money and a little goodwill. Missing on older saves. */
   police: Police;
 };
@@ -867,6 +872,31 @@ export const OWNER_AI_PACE: Record<Ownership, number> = { firms: 1, city: 0.75, 
 /** The AI levy halves firm adoption and taxes a further slice of machine profit. */
 export const LEVY_PACE = 0.5;
 export const LEVY_TAKE = 0.06;
+/**
+ * Firms fund the off-ramp: they keep full adoption speed, and this share of
+ * machine profit is paid out as retraining and a dividend. It never hits the reserve.
+ */
+export const OFFRAMP_TAKE = 0.4;
+const OFFRAMP_TRAIN_SPLIT = 0.55;
+
+export type FirmDeal = "handsOff" | "levy" | "offramp";
+
+export type FirmPaid = { retrain: number; dividend: number };
+
+/** Hands off if the save never chose. An explicit off-ramp wins unless a levy was forced back on. */
+export function dealOf(raw: { firmDeal?: unknown; aiLevy?: unknown } | null | undefined): FirmDeal {
+  const firmDeal = raw?.firmDeal;
+  const aiLevy = raw?.aiLevy;
+  if (firmDeal === "offramp" && aiLevy !== true) return "offramp";
+  if (aiLevy === true) return "levy";
+  if (aiLevy === false) return "handsOff";
+  if (firmDeal === "levy" || firmDeal === "handsOff" || firmDeal === "offramp") return firmDeal;
+  return "handsOff";
+}
+
+function trainsNow(policies: Policies): boolean {
+  return policies.retrain || dealOf(policies) === "offramp";
+}
 /** Share of unfilled positions that would have gone to young entrants. */
 export const ENTRY_SHARE = 0.55;
 /** Share of last year's shut-out youth who are still young and still shut out. */
@@ -946,7 +976,7 @@ export function nextAdoption(
   const owner = OWNER_AI_PACE[asOwnership(policies.ownership)];
   // A heavy tech tax stacks with the levy: firms invest in AI more slowly. A light one speeds them up.
   const tech = asTaxBand(policies.taxTech);
-  const levy = (policies.aiLevy ? LEVY_PACE : 1) * (tech === "high" ? 0.8 : tech === "low" ? 1.15 : 1);
+  const levy = (dealOf(policies) === "levy" ? LEVY_PACE : 1) * (tech === "high" ? 0.8 : tech === "low" ? 1.15 : 1);
   const u = Number.isFinite(prevUnemployment) ? prevUnemployment : 0.06;
   const labor = 1 + clampNum((0.06 - u) * 5, -0.35, 0.25);
   const pace = aiMaturity(year) * owner * levy * labor;
@@ -1102,6 +1132,8 @@ export type Ledger = {
   wageScale: number;
   /** Profit left after wages. Taxed, or paid out, depending on ownership. */
   profit: number;
+  /** Machine profit firms spent on retraining and a dividend. Not city spending. */
+  firmPaid?: FirmPaid;
   /** Nominal wage divided by the price index / 100. What a paycheck buys. */
   realWage: number;
   transition: Transition;
@@ -1346,6 +1378,7 @@ const NEUTRAL: Policies = {
   ownership: "firms",
   publicHiring: "off",
   aiLevy: false,
+  firmDeal: "handsOff",
   police: "normal",
 };
 
@@ -1353,7 +1386,7 @@ const NEUTRAL: Policies = {
  * Rules a new game opens with: the neutral rules plus the AI levy, which players switch off to opt out.
  * NEUTRAL stays levy-free because older saves that never had the field fall back to it.
  */
-const OPENING_POLICIES: Policies = { ...NEUTRAL, aiLevy: true };
+const OPENING_POLICIES: Policies = { ...NEUTRAL, aiLevy: true, firmDeal: "levy" };
 
 const OPEN_EMPLOYED = SECTORS.reduce((sum, sector) => sum + sector.baseSlots, 0);
 const OPEN_LF = Math.round(BASE_POP * PARTICIPATION);
@@ -1561,6 +1594,7 @@ type Project = {
   goodsRatio: number;
   profit: number;
   realWage: number;
+  firmPaid: FirmPaid;
   transition: Transition;
   jobs: JobsView;
   youthGap: number;
@@ -1617,6 +1651,25 @@ export function retrainTenure(
   return 99;
 }
 
+/** Years firms have been paying the off-ramp, including the first year it takes effect. */
+function offrampTenure(state: Pick<Ledger, "events" | "enacted">, year: number): number {
+  if (dealOf(state.enacted) !== "offramp") return 1;
+  let began = 0;
+  let ended = 0;
+  for (const event of state.events ?? []) {
+    if (event.label === "Firms fund the off-ramp") began = event.year;
+    if (event.label === "Firms stopped funding the off-ramp") ended = event.year;
+  }
+  if (began > ended) return Math.max(1, year - began + 1);
+  return 99;
+}
+
+function trainingTenure(state: Pick<Ledger, "events" | "enacted">, policies: Policies, year: number): number {
+  const city = policies.retrain ? retrainTenure(state, policies, year) : 0;
+  const firm = dealOf(policies) === "offramp" ? offrampTenure(state, year) : 0;
+  return Math.max(city, firm);
+}
+
 /**
  * Years the wealthy have been taxed at the high band, counting the first year. Older saves and charters
  * without a "raised" event count as three years in.
@@ -1638,9 +1691,9 @@ export function retrainRamp(years: number): number {
   return clamp(years / 3, 0, 1);
 }
 
-/** Share of displaced workers who have a new job. Grows over several years, only if retraining is on. */
+/** Share of displaced workers who have a new job. Grows over several years of retraining or a firm off-ramp. */
 function absorption(techs: Record<TechId, TechState>, policies: Policies, tenure = 99): number {
-  if (!policies.retrain) return 0;
+  if (!trainsNow(policies)) return 0;
   let years = 0;
   let weight = 0;
   for (const sector of SECTORS) {
@@ -1649,7 +1702,8 @@ function absorption(techs: Record<TechId, TechState>, policies: Policies, tenure
     years += tech.activeYears * sector.baseSlots;
     weight += sector.baseSlots;
   }
-  if (weight <= 0) return 0;
+  // Firms' own AI never flips a city technology. The off-ramp still places those people.
+  if (weight <= 0) return dealOf(policies) === "offramp" ? 0.5 * retrainRamp(tenure) : 0;
   const avgYears = years / weight;
   return (1 - Math.pow(0.7, avgYears)) * 0.55 * retrainRamp(tenure);
 }
@@ -1850,12 +1904,12 @@ function desiredSlots(
     if (sector.id === "housing" && program !== "off") slots += HOMEBUILD[program].jobs * people * (techs.housing?.on ? 0.4 : 1);
     if (sector.id === "health" && policies.works) slots += 400 * people;
     if (sector.id === "education" && policies.works) slots += 300 * people;
-    if (sector.id === "government" && policies.retrain) slots += 420 * people * trainRamp;
+    if (sector.id === "government" && trainsNow(policies)) slots += 420 * people * trainRamp;
     if (PRIVATE_SECTORS.has(sector.id) && crowdOut > 0) slots *= 1 - crowdOut;
     if (PRIVATE_SECTORS.has(sector.id)) slots *= investorFlight;
     slots += (ownMachines[index] ?? 0) * 0.02;
     if (sector.id === "services") slots += machineTotal * 0.05 + downshift * 0.5;
-    if (policies.aiLevy && PRIVATE_SECTORS.has(sector.id)) slots *= 0.99;
+    if (dealOf(policies) === "levy" && PRIVATE_SECTORS.has(sector.id)) slots *= 0.99;
     slots += sponge[index] ?? 0;
     if (
       absorb > 0 &&
@@ -1951,7 +2005,7 @@ function project(args: {
   participation += gateRamp > 0 ? 0.004 * gateRamp : 0.006 * gateRamp;
   const shock = priceRatio(args.techs, args.adoption);
   if (shock < 0.97) participation -= (0.97 - shock) * 0.03;
-  if (args.policies.retrain && shock < 0.98) participation += 0.006 * retrainRamp(args.extra?.retrainYears ?? 99);
+  if (trainsNow(args.policies) && shock < 0.98) participation += 0.006 * retrainRamp(args.extra?.retrainYears ?? 99);
   participation = clamp(participation, 0.55, 0.68);
 
   const ages = cityAges(args.pop, participation);
@@ -2040,7 +2094,7 @@ function project(args: {
     wageSectors: SectorSnap[],
     wageScale: number,
     priceIndex: number,
-  ): { avgWage: number; profit: number; taxRevenue: number; spend: SpendParts; spending: number } {
+  ): { avgWage: number; profit: number; taxRevenue: number; spend: SpendParts; spending: number; firmPaid: FirmPaid } {
     const wageBill = wageSectors.reduce((sum, sector) => sum + sector.employed * sector.wage, 0);
     const avgWage = employed > 0 ? wageBill / employed : 0;
     const goods =
@@ -2066,9 +2120,12 @@ function project(args: {
     // Most machine profit lands with the wealthy, so their bracket sets how hard it is taxed.
     const band = bands.rich === "high" ? 1.12 : bands.rich === "low" ? 0.88 : 1;
     const ownership = asOwnership(args.policies.ownership);
-    const levy = args.policies.aiLevy ? LEVY_TAKE : 0;
+    const deal = dealOf(args.policies);
+    const levy = deal === "levy" ? LEVY_TAKE : 0;
+    const offrampFund = deal === "offramp" ? Math.round(profit * OFFRAMP_TAKE) : 0;
+    const taxableProfit = Math.max(0, profit - offrampFund);
     const techTake = TECH_TAKE[asTaxBand(args.policies.taxTech)];
-    const profitTax = Math.max(0, Math.round(profit * (PROFIT_TAKE[ownership] + levy + techTake) * band));
+    const profitTax = Math.max(0, Math.round(taxableProfit * (PROFIT_TAKE[ownership] + levy + techTake) * band));
     let taxRevenue =
       Math.round(humanBase * incomeRate(args.policies)) +
       Math.round(heavyBase * INDUSTRY_RATE[asTaxBand(args.policies.taxHeavy)]) +
@@ -2083,7 +2140,9 @@ function project(args: {
     const cola = priceIndex / PRICE_CENSUS;
     const costs = programCosts(args.pop, unemployed);
     let dividend = args.policies.dividend ? Math.round(costs.dividend * cola) : 0;
-    if (ownership === "citizens") dividend += Math.round(profit * CITIZEN_PAYOUT);
+    if (ownership === "citizens") dividend += Math.round(taxableProfit * CITIZEN_PAYOUT);
+    const trainPay = Math.round(offrampFund * OFFRAMP_TRAIN_SPLIT);
+    const firmPaid: FirmPaid = { retrain: trainPay, dividend: offrampFund - trainPay };
     const spend: SpendParts = {
       // Standing services are mostly public pay, so they rise with wages rather than with every price.
       standing: Math.round(costs.standing * Math.max(wageScale, 0.2)),
@@ -2104,7 +2163,7 @@ function project(args: {
       homes: Math.round(homebuildCost(args.policies, args.pop, args.techs) * cola),
     };
     const spending = spendTotal(spend);
-    return { avgWage, profit, taxRevenue, spend, spending };
+    return { avgWage, profit, taxRevenue, spend, spending, firmPaid };
   }
 
   const first = booksFor(sectors, prevWageScale, priceLevel0);
@@ -2207,9 +2266,12 @@ function project(args: {
     goodsRatio,
     profit: priced.profit,
     realWage: priceIndex > 0 ? priced.avgWage / (priceIndex / PRICE_CENSUS) : priced.avgWage,
+    firmPaid: priced.firmPaid,
     transition: {
-      laidOff: Math.round(automatons * (args.policies.retrain ? 0.45 : 0.82)),
-      retraining: args.policies.retrain ? Math.round(automatons * absorption(args.techs, args.policies, args.extra?.retrainYears ?? 99)) : 0,
+      laidOff: Math.round(automatons * (trainsNow(args.policies) ? 0.45 : 0.82)),
+      retraining: trainsNow(args.policies)
+        ? Math.round(automatons * absorption(args.techs, args.policies, args.extra?.retrainYears ?? 99))
+        : 0,
       tenders: Math.round(automatons * 0.08),
     },
   };
@@ -2460,7 +2522,8 @@ export function cleanPolicies(raw: Policies): Policies {
     homebuild: asHomebuild(raw.homebuild),
     ownership: asOwnership(raw.ownership),
     publicHiring: asPublicHiring(raw.publicHiring),
-    aiLevy: raw.aiLevy === true,
+    aiLevy: dealOf(raw) === "levy",
+    firmDeal: dealOf(raw),
     police: asPolice(raw.police),
   };
 }
@@ -2853,6 +2916,12 @@ function statuteLabels(state: Ledger, nextTechs: Record<TechId, TechState>): str
     const mode = asPublicHiring(next.publicHiring);
     labels.push(mode === "off" ? "Public hiring ended" : mode === "big" ? "Big public hiring began" : "Public hiring began");
   }
+  const prevDeal = dealOf(prev);
+  const nextDeal = dealOf(next);
+  if (prevDeal !== nextDeal) {
+    if (nextDeal === "offramp") labels.push("Firms fund the off-ramp");
+    else if (prevDeal === "offramp") labels.push("Firms stopped funding the off-ramp");
+  }
   const toggles: readonly [keyof Policies, string][] = [
     ["stipend", "Jobless stipend"],
     ["dividend", "Citizen dividend"],
@@ -3135,7 +3204,8 @@ function settle(
   const billed = serviceLoans(state.loans ?? []);
   const machines = machineCount(state) + stagedMachines({ techs });
   const covers = coverOf(population, jobsForDemand, builtWorks, state.year + 1, machines, priced);
-  const needsMet = policies.stipend || policies.dividend || policies.ownership === "citizens";
+  const needsMet =
+    policies.stipend || policies.dividend || policies.ownership === "citizens" || dealOf(policies) === "offramp";
   const protest = willProtest(covers, state.unemployment, state.stability, needsMet);
   const unrest0 = asUnrest(state.unrest, state.stability);
   const damage = waveDamage(unrest0.wave, asPolice(policies.police));
@@ -3191,7 +3261,7 @@ function settle(
       demandPop,
       cut: damage.cut,
       closed: damage.closed,
-      retrainYears: retrainTenure(state, policies, state.year + 1),
+      retrainYears: trainingTenure(state, policies, state.year + 1),
       jobRamp: policies.gates === "open" ? clamp((migration.openYears ?? 3) - 2, 0, 1) : 1,
       richYears: richTenure(state, policies, state.year + 1),
       unhired: earlyGates ? migration.newcomers * 0.6 : 0,
@@ -3300,6 +3370,7 @@ function settle(
     inflation: withCrews.inflation,
     wageScale: withCrews.wageScale,
     profit: withCrews.profit,
+    firmPaid: withCrews.firmPaid,
     realWage: Math.round(withCrews.realWage),
     transition: withCrews.transition,
     loans,
@@ -3460,6 +3531,12 @@ function writeBulletin(
   } else {
     sentences.push(`Unemployment held near ${formatPct(next.unemployment)}. ${cause}`.trim());
   }
+  const paid = (next.firmPaid?.retrain ?? 0) + (next.firmPaid?.dividend ?? 0);
+  if (paid > 0) {
+    sentences.push(
+      `Firms paid ${formatMarks(paid)} of machine profit into retraining and a dividend. Their adoption did not slow.`,
+    );
+  }
 
   const revRatio = prev.taxRevenue > 0 ? next.taxRevenue / prev.taxRevenue : 1;
   if (next.spending > next.taxRevenue + 1_500_000) {
@@ -3590,7 +3667,7 @@ function writeBulletin(
   const picked = [...cityLines, lead, jobless, aiLine, priceLine, money, loanLine, gapLine, stable].filter(
     (line, index, all) => line && all.indexOf(line) === index,
   );
-  return picked.slice(0, 6).join(" ");
+  return picked.slice(0, 7).join(" ");
 }
 
 function nextStability(
@@ -3608,7 +3685,9 @@ function nextStability(
   const u = econ.unemployment;
   const price = econ.goodsRatio;
   let delta = 0;
-  const needs = prev.policies.stipend || prev.policies.dividend || prev.policies.ownership === "citizens";
+  const deal = dealOf(prev.policies);
+  const needs =
+    prev.policies.stipend || prev.policies.dividend || prev.policies.ownership === "citizens" || deal === "offramp";
   if (u > 0.09) delta += (0.09 - u) * (needs ? 28 : 64);
   else if (u < 0.045) delta += 0.4;
 
@@ -3632,10 +3711,15 @@ function nextStability(
   }
   if (prev.policies.stipend) delta += 4.2 + (u > 0.08 ? Math.min(3.2, (u - 0.08) * 24) : 0);
   if (prev.policies.dividend) delta += 3.6;
+  if (deal === "offramp" && !prev.policies.dividend && (econ.firmPaid?.dividend ?? 0) > 0) {
+    const full = Math.max(1, programCosts(prev.population, econ.unemployed).dividend);
+    delta += 3.6 * clamp((econ.firmPaid?.dividend ?? 0) / full, 0, 1);
+  }
   if (prev.policies.ownership === "citizens" && econ.profit > 0) delta += 2.4;
   if (prev.policies.works) delta += 1.1;
   const anyLive = TECHS.some((tech) => techs[tech.id].activeYears > 0);
   if (prev.policies.retrain && anyLive) delta += 1.6;
+  if (deal === "offramp" && !prev.policies.retrain) delta += 1.2;
   if (prev.policies.wageFloor && u < 0.1) delta += 0.6;
   if (prev.policies.wageFloor && u > 0.16) delta -= 1.2;
   // Stacked social programs overlap: the first ones are felt, extras add less.
@@ -3646,6 +3730,7 @@ function nextStability(
     prev.policies.retrain,
     asPublicHiring(prev.policies.publicHiring) !== "off",
     prev.policies.ownership === "citizens",
+    deal === "offramp" && !prev.policies.dividend && !prev.policies.retrain,
   ].filter(Boolean).length;
   if (stack >= 5) delta -= 3.5;
   else if (stack >= 4) delta -= 2.4;

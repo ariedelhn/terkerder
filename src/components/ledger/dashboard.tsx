@@ -22,6 +22,9 @@ import {
   CHARTERS,
   FIRM_AI,
   LEVY_TAKE,
+  OFFRAMP_TAKE,
+  dealOf,
+  cleanPolicies,
   PUBLIC_JOB_OVERHEAD,
   DIVIDEND_PER,
   LOAN_SIZE,
@@ -73,6 +76,7 @@ import {
   POLICE,
   type Ledger,
   type Policies,
+  type FirmDeal,
   type PublicHiring,
   type SectorId,
   type ServiceId,
@@ -290,7 +294,14 @@ export function Dashboard() {
   }
 
   function setPolicy<K extends keyof Policies>(key: K, value: Policies[K]) {
-    setLedger((current) => ({ ...current, policies: { ...current.policies, [key]: value } }));
+    setLedger((current) => {
+      const policies: Policies = { ...current.policies, [key]: value };
+      if (key === "firmDeal") policies.aiLevy = value === "levy";
+      if (key === "aiLevy") {
+        policies.firmDeal = value === true ? "levy" : policies.firmDeal === "offramp" ? "offramp" : "handsOff";
+      }
+      return { ...current, policies: cleanPolicies(policies) };
+    });
   }
 
   return (
@@ -326,6 +337,8 @@ export function Dashboard() {
                 </span>
               ) : null}
             </p>
+            {menuOpen ? null : (
+              <>
             <p className="text-sm tabular-nums">
               {ledger.hasClosedYear ? (
                 <>
@@ -373,6 +386,8 @@ export function Dashboard() {
                 Prices {Math.round(ledger.priceIndex)} · {formatSignedPct(ledger.inflation)}
               </span>
             </p>
+              </>
+            )}
           </div>
           <button
             type="button"
@@ -385,8 +400,15 @@ export function Dashboard() {
             <Menu className="size-6" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
-        {menuOpen ? (
-          <nav id="city-menu" className="mt-3 flex max-h-[62vh] flex-col gap-2 overflow-y-auto" aria-label="City menu">
+      </header>
+
+      {menuOpen ? (
+        <nav
+          id="city-menu"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-6"
+          aria-label="City menu"
+        >
+          <div className="flex flex-col gap-2">
             <button
               type="button"
               className="min-h-12 rounded-xl bg-accent px-4 text-left text-base font-semibold text-accent-foreground"
@@ -422,11 +444,11 @@ export function Dashboard() {
               <TabButton id="map" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Map" />
               <TabButton id="expenses" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Expenses" />
             </div>
-          </nav>
-        ) : null}
-      </header>
+          </div>
+        </nav>
+      ) : null}
 
-      <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-4">
+      <main className={`min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-4 ${menuOpen ? "hidden" : "flex"}`}>
         <p
           className="rise text-base text-foreground"
           data-testid="bulletin"
@@ -1730,8 +1752,13 @@ function PolicyList({
         <p className="text-sm text-muted-foreground" data-testid="industry-note">
           A high polluter tax cleans the air (pollution {Math.round(pollution)}), which lifts health and stability
           and brings in green revenue, but some factories close or leave. Commerce taxed high closes shops. Tech
-          taxed high slows AI investment and automation; it stacks with the AI levy
-          {ledger.policies.aiLevy ? ", which is on" : ", which is off"}.
+          taxed high slows AI investment and automation; it stacks with the firm deal
+          {dealOf(ledger.policies) === "levy"
+            ? ", and the AI levy is on"
+            : dealOf(ledger.policies) === "offramp"
+              ? ". Firms are funding the off-ramp, so adoption is not slowed"
+              : ", and the AI levy is off"}
+          .
         </p>
       </section>
 
@@ -1856,15 +1883,27 @@ function PolicyList({
           ? ` About ${formatMarks(hiringCost)} a year at today's pay.`
           : ` Some would cost about ${formatMarks(someCost)} a year.`}
       </p>
-      <div className="overflow-hidden rounded-xl border border-border bg-card">
-        <ToggleRow
-          title="AI levy"
-          detail={`On from the start; switch off to opt out. Firms adopt AI on their own at half the pace, and pay ${Math.round(LEVY_TAKE * 100)}% more of machine profit in tax. Private hiring dips about 1%.`}
-          on={ledger.policies.aiLevy}
-          onToggle={() => onPolicy("aiLevy", !ledger.policies.aiLevy)}
-          last
-        />
-      </div>
+      <ChoiceGroup label="What firms do about the jobs their AI takes">
+        {(
+          [
+            ["handsOff", "Hands off", "Full pace. Firms keep the profit. The jobs cliff is yours."],
+            ["levy", "Levy", `Half pace. They pay ${Math.round(LEVY_TAKE * 100)}% more tax on machine profit.`],
+            [
+              "offramp",
+              "They pay the off-ramp",
+              `${Math.round(OFFRAMP_TAKE * 100)}% of machine profit goes to retraining and a dividend. Pace stays full. Not from the reserve.`,
+            ],
+          ] as const
+        ).map(([id, title, detail]) => (
+          <Choice
+            key={id}
+            pressed={dealOf(ledger.policies) === id}
+            title={title}
+            detail={detail}
+            onClick={() => onPolicy("firmDeal", id as FirmDeal)}
+          />
+        ))}
+      </ChoiceGroup>
       <fieldset className="mt-4">
         <legend className="mb-2 text-sm font-medium text-muted-foreground">Who owns the machine profits</legend>
         <div className="flex flex-col gap-2">
@@ -1902,6 +1941,8 @@ function Outlay({ ledger }: { ledger: Ledger }) {
     ["Citizen dividend", ledger.spend.dividend],
     ["Public works", ledger.spend.works],
     ["Retraining", ledger.spend.retrain],
+    ["Firms paid · retraining", ledger.firmPaid?.retrain ?? 0],
+    ["Firms paid · dividend", ledger.firmPaid?.dividend ?? 0],
     ["Home building", ledger.spend.homes ?? 0],
     ["Public hiring", ledger.spend.publicJobs ?? 0],
     ["Loan interest", ledger.spend.interest],
@@ -1925,6 +1966,9 @@ function Outlay({ ledger }: { ledger: Ledger }) {
           </dd>
         </div>
       </dl>
+      {(ledger.firmPaid?.retrain ?? 0) + (ledger.firmPaid?.dividend ?? 0) > 0 ? (
+        <p className="mt-3 text-sm text-muted-foreground">Firm payments come out of machine profit, not the reserve.</p>
+      ) : null}
     </section>
   );
 }
@@ -2015,20 +2059,22 @@ function AiFigures({ ledger }: { ledger: Ledger }) {
         return sum + (snap?.employed ?? 0) + (snap?.automatons ?? 0);
       }, 0),
     );
+  const deal = dealOf(ledger.policies);
   const owner =
-    ledger.policies.ownership === "firms"
-      ? ledger.policies.aiLevy
-        ? "Firms keep the profit."
-        : "Firms keep the profit, so they adopt at full pace."
-      : ledger.policies.ownership === "city"
-        ? "The city takes much of the profit, so firms adopt a little slower."
-        : "Residents share the profit, so firms adopt slower.";
+    deal === "offramp"
+      ? "Firms keep full pace and pay 40% of machine profit into retraining and a dividend. That money does not come from the reserve."
+      : ledger.policies.ownership === "firms"
+        ? deal === "levy"
+          ? "The levy is on: firms adopt at half pace and pay extra tax on the profit."
+          : "Hands off: firms keep the profit and adopt at full pace."
+        : ledger.policies.ownership === "city"
+          ? "The city takes much of the profit, so firms adopt a little slower."
+          : "Residents share the profit, so firms adopt slower.";
   return (
     <section className="mt-4 rounded-xl border border-border bg-card px-4 py-4" aria-label="AI at work" data-testid="ai-figures">
       <h2 className="font-sans text-sm font-medium text-muted-foreground">AI at work</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         Firms hand work to AI on their own, desk jobs first. Few people are fired: firms just stop replacing the people who leave, and stop hiring new graduates. {owner}
-        {ledger.policies.aiLevy ? " The AI levy halves their pace; switch it off under Policy to let them run." : ""}
       </p>
       <dl className="mt-3 flex flex-col gap-2 text-base">
         <div className="flex items-baseline justify-between gap-3">

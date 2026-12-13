@@ -2,6 +2,7 @@ import {
   asOwnership,
   asPublicHiring,
   asPolice,
+  dealOf,
   ensureTrail,
   type Gates,
   type Ledger,
@@ -104,7 +105,8 @@ export function asPolicies(value: unknown): Policies | null {
     wageFloor: value.wageFloor,
     ownership: asOwnership(value.ownership),
     publicHiring: asPublicHiring(value.publicHiring),
-    aiLevy: value.aiLevy === true,
+    aiLevy: dealOf(value) === "levy",
+    firmDeal: dealOf(value),
     police: asPolice(value.police),
   };
 }
