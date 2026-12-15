@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { LocateFixed, Minus, Plus } from "lucide-react";
 import type { CityMapModel, MapTile } from "@/lib/sim/city-map";
 import type { Ledger } from "@/lib/sim/engine";
@@ -125,11 +125,17 @@ export function IsoCity({
   map,
   picked,
   onPick,
+  extraControls,
+  covered = false,
 }: {
   ledger: Ledger;
   map: CityMapModel;
   picked: { x: number; y: number } | null;
   onPick: (tile: { x: number; y: number }) => void;
+  /** Extra buttons added under the zoom buttons (the Grid toggle). */
+  extraControls?: ReactNode;
+  /** A menu or screen is open over the map: fade the map's own buttons and minimap out. */
+  covered?: boolean;
 }) {
   const scene = useMemo(() => makeScene(ledger, map), [ledger, map]);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -586,7 +592,7 @@ export function IsoCity({
   return (
     <div
       ref={wrapRef}
-      className="relative h-[clamp(320px,56vh,500px)] w-full touch-none overflow-hidden rounded-lg select-none"
+      className="absolute inset-0 touch-none overflow-hidden select-none"
       data-testid="iso-city"
     >
       <canvas
@@ -607,7 +613,8 @@ export function IsoCity({
       />
       {chips.length > 0 ? (
         <ul
-          className="pointer-events-none absolute top-2 left-2 flex max-w-[60%] flex-wrap gap-1"
+          className="pointer-events-none absolute left-2 flex max-w-[60%] flex-wrap gap-1"
+          style={{ top: "calc(var(--hud-top, 0px) + 8px)" }}
           data-testid="iso-status"
         >
           {chips.map((c) => (
@@ -620,7 +627,10 @@ export function IsoCity({
           ))}
         </ul>
       ) : null}
-      <div className="absolute top-2 right-2 flex flex-col gap-1.5">
+      <div
+        className={"absolute right-2 flex flex-col gap-1.5 transition-opacity " + (covered ? "pointer-events-none opacity-0" : "")}
+        style={{ top: "calc(var(--hud-top, 0px) + 8px)" }}
+      >
         <button
           type="button"
           className={button}
@@ -649,11 +659,17 @@ export function IsoCity({
         >
           <Minus className="size-5" aria-hidden="true" />
         </button>
+        {extraControls}
       </div>
       <canvas
         ref={miniRef}
-        className="absolute right-2 bottom-2 rounded-md border border-white/20 bg-[#0b1118]/85 shadow"
-        style={{ width: MINI_W, height: MINI_H, touchAction: "none" }}
+        className={"absolute right-2 rounded-md border border-white/20 bg-[#0b1118]/85 shadow transition-opacity " + (covered ? "pointer-events-none opacity-0" : "")}
+        style={{
+          width: MINI_W,
+          height: MINI_H,
+          touchAction: "none",
+          bottom: "calc(var(--hud-bottom, 0px) + 8px)",
+        }}
         aria-label="Minimap: tap to jump there"
         data-testid="iso-minimap"
       />

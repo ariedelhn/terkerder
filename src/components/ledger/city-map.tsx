@@ -336,7 +336,33 @@ export function UnrestBanner({ ledger }: { ledger: Ledger }) {
 type MapView = "city" | "grid";
 const VIEW_KEY = "terkerder-map-view";
 
-export function CityMap({ ledger }: { ledger: Ledger }) {
+/** Homes, shops, plants and power in two short lines. Lives in the status sheet. */
+export function MapSummary({ ledger }: { ledger: Ledger }) {
+  const map = useMemo(() => buildCityMap(ledger), [ledger]);
+  return (
+    <div className="text-sm text-muted-foreground">
+      <p data-testid="map-summary">
+        {formatInt(map.counts.homes)} homes · {formatInt(map.counts.shops)} shops ·{" "}
+        {formatInt(map.counts.offices + map.counts.emptyOffices)} offices
+        {map.counts.emptyOffices > 0 ? `(${formatInt(map.counts.emptyOffices)} empty)` : ""} ·{" "}
+        {formatInt(map.counts.power + map.counts.water + map.counts.waste)} plants ·{" "}
+        {formatInt(map.counts.data)} data centers
+      </p>
+      <p data-testid="map-energy">
+        Power: {formatInt(map.counts.oil)} oil
+        {map.counts.solar > 0 ? `· ${formatInt(map.counts.solar)} solar` : ""}
+        {map.counts.batteries > 0 ? `· ${formatInt(map.counts.batteries)} battery banks` : ""}
+        {map.counts.tidal > 0 ? `· ${formatInt(map.counts.tidal)} tidal` : ""}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The home view: the isometric city fills the whole screen behind the status bar and the menus.
+ * The Grid view is the same map as plain squares, reached from a small button in the map controls.
+ */
+export function CityMap({ ledger, covered = false }: { ledger: Ledger; covered?: boolean }) {
   const map = useMemo(() => buildCityMap(ledger), [ledger]);
   const [picked, setPicked] = useState<{ x: number; y: number } | null>(null);
   const [view, setView] = useState<MapView>("city");
@@ -365,90 +391,85 @@ export function CityMap({ ledger }: { ledger: Ledger }) {
     );
   }, []);
 
-  const toggle = (id: MapView, label: string, Icon: typeof Building2) => (
+  const toGrid = view === "city";
+  const viewButton = (
     <button
       type="button"
-      aria-pressed={view === id}
-      onClick={() => choose(id)}
-      data-testid={`map-view-${id}`}
-      className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${
-        view === id ? "bg-white/15 text-foreground" : "text-muted-foreground"
-      }`}
+      aria-label={toGrid ? "Switch to grid view" : "Switch to city view"}
+      title={toGrid ? "Grid view" : "City view"}
+      data-testid="map-view-toggle"
+      data-view={view}
+      onClick={() => choose(toGrid ? "grid" : "city")}
+      className="flex size-10 items-center justify-center rounded-lg border border-white/15 bg-[#10141c]/80 text-foreground shadow active:bg-white/20"
     >
-      <Icon className="size-4" aria-hidden="true" />
-      {label}
+      {toGrid ? (
+        <Grid2x2 className="size-5" aria-hidden="true" />
+      ) : (
+        <Building2 className="size-5" aria-hidden="true" />
+      )}
     </button>
   );
 
   return (
-    <section className="mb-16 flex flex-col gap-3" aria-label="City map" data-testid="city-map">
-      <p className="text-sm text-muted-foreground">
-        A dock town on the east shore. Houses fill as people arrive. Plants and data centers appear
-        as you build and automate.
-      </p>
-      <UnrestBanner ledger={ledger} />
-      <div
-        className="flex gap-1 self-start rounded-lg border border-border bg-[#10141c]/70 p-1"
-        data-testid="map-view-toggle"
-      >
-        {toggle("city", "City", Building2)}
-        {toggle("grid", "Grid", Grid2x2)}
-      </div>
-      <div className="overflow-hidden rounded-xl border border-border bg-[#10141c]/70 p-2">
-        {view === "city" ? (
-          <IsoCity ledger={ledger} map={map} picked={picked} onPick={onPick} />
-        ) : (
-          <GridMap ledger={ledger} map={map} selected={selected ?? null} onSelect={onPick} />
-        )}
-        {view === "grid" ? (
-          <ul
-            className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 px-0.5 pb-0.5"
-            aria-label="Map legend"
+    <div className="absolute inset-0 z-0" aria-label="City map" role="region" data-testid="city-map">
+      {view === "city" ? (
+        <IsoCity ledger={ledger} map={map} picked={picked} onPick={onPick} extraControls={viewButton} covered={covered} />
+      ) : (
+        <div
+          className="absolute inset-0 overflow-y-auto overscroll-contain bg-[#0c1218]"
+          style={{
+            paddingTop: "calc(var(--hud-top, 0px) + 8px)",
+            paddingBottom: "calc(var(--hud-bottom, 0px) + 48px)",
+          }}
+        >
+          <div className="mx-auto w-full max-w-md px-3">
+            <GridMap ledger={ledger} map={map} selected={selected ?? null} onSelect={onPick} />
+            <ul className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 px-0.5" aria-label="Map legend">
+              {LEGEND.map((item) => (
+                <li key={item.label} className="flex items-center gap-1 text-sm text-muted-foreground">
+                  <span
+                    className="inline-block size-2.5 shrink-0 rounded-[2px]"
+                    style={{
+                      background: item.mark === "auto" ? "transparent" : item.color,
+                      boxShadow: item.mark === "auto" ? `inset 0 0 0 2px ${item.color}` : undefined,
+                    }}
+                    aria-hidden="true"
+                  />
+                  {item.label}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div
+            className={"absolute right-2 transition-opacity " + (covered ? "pointer-events-none opacity-0" : "")}
+            style={{ top: "calc(var(--hud-top, 0px) + 8px)" }}
           >
-            {LEGEND.map((item) => (
-              <li
-                key={item.label}
-                className="flex items-center gap-1 text-sm text-muted-foreground"
-              >
-                <span
-                  className="inline-block size-2.5 shrink-0 rounded-[2px]"
-                  style={{
-                    background: item.mark === "auto" ? "transparent" : item.color,
-                    boxShadow: item.mark === "auto" ? `inset 0 0 0 2px ${item.color}` : undefined,
-                  }}
-                  aria-hidden="true"
-                />
-                {item.label}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <p className="px-0.5 pt-2 text-sm text-muted-foreground" data-testid="map-summary">
-          {formatInt(map.counts.homes)} homes · {formatInt(map.counts.shops)} shops ·{" "}
-          {formatInt(map.counts.offices + map.counts.emptyOffices)} offices
-          {map.counts.emptyOffices > 0 ? ` (${formatInt(map.counts.emptyOffices)} empty)` : ""} ·{" "}
-          {formatInt(map.counts.power + map.counts.water + map.counts.waste)} plants ·{" "}
-          {formatInt(map.counts.data)} data centers
-        </p>
-        <p className="px-0.5 text-sm text-muted-foreground" data-testid="map-energy">
-          Power: {formatInt(map.counts.oil)} oil
-          {map.counts.solar > 0 ? ` · ${formatInt(map.counts.solar)} solar` : ""}
-          {map.counts.batteries > 0 ? ` · ${formatInt(map.counts.batteries)} battery banks` : ""}
-          {map.counts.tidal > 0 ? ` · ${formatInt(map.counts.tidal)} tidal` : ""}
-        </p>
+            {viewButton}
+          </div>
+        </div>
+      )}
+      <div
+        className="pointer-events-none absolute left-3"
+        style={{ bottom: "calc(var(--hud-bottom, 0px) + 8px)", maxWidth: "calc(100% - 150px)" }}
+      >
         {selected ? (
-          <p className="px-0.5 text-base font-semibold" data-testid="map-inspect">
+          <p
+            className="rounded-md bg-black/65 px-2 py-1 text-sm font-semibold text-foreground"
+            data-testid="map-inspect"
+          >
             {selected.label}
           </p>
         ) : (
-          <p className="px-0.5 text-sm text-subtle">
+          <p
+            className={"rounded-md bg-black/45 px-2 py-1 text-xs text-white/80 transition-opacity " + (covered ? "opacity-0" : "")}
+          >
             {view === "city"
-              ? "Drag to look around, pinch to zoom, tap a block to see what it is."
+              ? "Drag to explore · pinch to zoom · tap a block"
               : "Tap a square to see what it is."}
           </p>
         )}
       </div>
-    </section>
+    </div>
   );
 }
 

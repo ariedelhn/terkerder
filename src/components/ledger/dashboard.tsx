@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   Briefcase,
+  ChevronDown,
   GraduationCap,
   HardHat,
   HeartPulse,
@@ -12,6 +13,7 @@ import {
   Store,
   Truck,
   Wheat,
+  X,
   Zap,
   Droplets,
   Trash2,
@@ -119,7 +121,7 @@ import {
 } from "@/lib/sim/format";
 import { loadLedger, loadSaves, rememberCity, forgetSave, saveLedger, type CitySave } from "@/lib/sim/storage";
 import { Trends } from "@/components/ledger/trends";
-import { CityMap } from "@/components/ledger/city-map";
+import { CityMap, MapSummary, UnrestBanner } from "@/components/ledger/city-map";
 import { Advisors, GameOverScreen, ProtestCutscene } from "@/components/ledger/story";
 import { Chronicle } from "@/components/ledger/chronicle";
 import { isGameOver, protestDispatch, type ProtestDispatch } from "@/lib/sim/events";
@@ -135,7 +137,6 @@ type Tab =
   | "people"
   | "figures"
   | "charts"
-  | "map"
   | "expenses";
 
 const SECTOR_TEXT: Record<SectorId, string> = {
@@ -179,10 +180,14 @@ const SECTOR_ICON: Record<SectorId, LucideIcon> = {
 
 export function Dashboard() {
   const [ledger, setLedger] = useState<Ledger>(() => openingState());
-  const [tab, setTab] = useState<Tab>("advisors");
+  const [tab, setTab] = useState<Tab | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [savesOpen, setSavesOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
   const [saves, setSaves] = useState<CitySave[]>([]);
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [namingSave, setNamingSave] = useState(false);
@@ -220,6 +225,34 @@ export function Dashboard() {
     };
   }, []);
 
+  // The map controls sit between the status bar and the Advance bar, so tell the map how tall they are.
+  useEffect(() => {
+    const root = rootRef.current;
+    const header = headerRef.current;
+    const footer = footerRef.current;
+    if (!root || !header || !footer) return;
+    const measure = () => {
+      root.style.setProperty("--hud-top", header.offsetHeight + "px");
+      root.style.setProperty("--hud-bottom", footer.offsetHeight + "px");
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(header);
+    ro.observe(footer);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (menuOpen) setMenuOpen(false);
+      else if (sheetOpen) setSheetOpen(false);
+      else if (tab) setTab(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen, sheetOpen, tab]);
+
   function dismissProtest() {
     setDispatch(null);
     setLedger((current) => {
@@ -254,15 +287,8 @@ export function Dashboard() {
   function selectTab(next: Tab) {
     setTab(next);
     requestAnimationFrame(() => {
-      const panel = document.getElementById("ledger-panel");
       const scroller = document.querySelector("main");
-      if (!panel || !(scroller instanceof HTMLElement)) return;
-      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const top =
-        panel.getBoundingClientRect().top -
-        scroller.getBoundingClientRect().top +
-        scroller.scrollTop;
-      scroller.scrollTo({ top, behavior: reduce ? "auto" : "smooth" });
+      if (scroller instanceof HTMLElement) scroller.scrollTo({ top: 0 });
     });
   }
 
@@ -304,156 +330,246 @@ export function Dashboard() {
     });
   }
 
+  const menuItems: { id: Tab; label: string }[] = [
+    { id: "advisors", label: "Advisors" },
+    { id: "chronicle", label: "Chronicle" },
+    { id: "sectors", label: "Jobs" },
+    { id: "city", label: "City" },
+    { id: "policy", label: "Policy" },
+    { id: "technology", label: "Auto" },
+    { id: "research", label: "Research" },
+    { id: "people", label: "People" },
+    { id: "figures", label: "Figures" },
+    { id: "charts", label: "Charts" },
+    { id: "expenses", label: "Expenses" },
+  ];
+  const panelTitle = menuItems.find((item) => item.id === tab)?.label ?? "";
+  const pickScreen = (next: Tab) => {
+    selectTab(next);
+    setMenuOpen(false);
+    setSheetOpen(false);
+  };
+
   return (
-    <div className="relative h-dvh">
-      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
-        <img
-          src={`${import.meta.env.BASE_URL}city-bg.jpg`}
-          alt=""
-          className="h-full w-full scale-110 object-cover blur-[10px]"
-        />
-        <div className="absolute inset-0 bg-[#0c1218]/25" />
-      </div>
-      <div className="relative z-10 mx-auto flex h-dvh w-full max-w-md flex-col">
-      <header className="safe-top shrink-0 border-b border-border bg-[#10141c]/40 px-4 pb-3 backdrop-blur-sm">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <p className="text-sm font-medium text-muted-foreground">City-state</p>
-            <h1 className="text-3xl font-medium tracking-tight text-gold">Terkerder</h1>
-            <p className="mt-1 text-sm text-muted-foreground tabular-nums">
-              <span className="font-display text-base font-medium text-water" data-testid="year">
-                Year {ledger.year}
-              </span>
-              {" · "}
-              {formatInt(ledger.population)} residents
-            </p>
-            <p className="mt-1 text-base font-semibold tabular-nums">
-              <span className={ledger.treasury < 0 ? "text-danger" : "text-accent"}>{formatMarks(ledger.treasury)}</span>
-              <span className="font-medium text-muted-foreground"> reserve</span>
-              {reserveChange != null ? (
-                <span className={reserveChange < 0 ? "text-danger" : "text-ok"}>
-                  {" "}
-                  {formatSignedMarks(reserveChange)} last year
-                </span>
-              ) : null}
-            </p>
-            {menuOpen ? null : (
-              <>
-            <p className="text-sm tabular-nums">
-              {ledger.hasClosedYear ? (
-                <>
-                  <span className="text-ok">Income {formatMarks(ledger.taxRevenue)}</span>
-                  <span className="text-muted-foreground"> · </span>
-                  <span className={ledger.spending > ledger.taxRevenue ? "text-danger" : "text-foreground"}>
-                    Expenses {formatMarks(ledger.spending)}
-                  </span>
-                </>
-              ) : (
-                <span className="text-muted-foreground">Income and expenses close with the year</span>
-              )}
-            </p>
-            <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-sm tabular-nums">
-              {SERVICES.map((def) => {
-                const nextCover = serviceOutlook(ledger, def.id).nextCover;
-                const pct = Math.round(nextCover * 100);
-                const Icon = SERVICE_ICON[def.id];
-                return (
-                  <span key={def.id} className={`inline-flex items-center gap-1 ${nextCover < 1 ? "text-warn" : "text-ok"}`}>
-                    <Icon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                    {def.name} {pct}% next
-                  </span>
-                );
-              })}
-            </p>
-            <p className="text-sm tabular-nums">
-              <span className={stability < 35 ? "text-danger" : "text-foreground"}>Stability {stability}</span>
-              <span className="text-muted-foreground"> · {word}</span>
-            </p>
-            <p className="text-sm tabular-nums">
-              <span className={ledger.unemployment > 0.12 ? "text-warn" : "text-foreground"}>
-                Unemployment {formatPct(ledger.unemployment)}
-              </span>
-              <span className="text-muted-foreground"> · </span>
-              <span
-                className={
-                  ledger.inflation > 0.04 || ledger.priceIndex > 110
-                    ? "text-warn"
-                    : ledger.inflation < -0.01
-                      ? "text-ok"
-                      : "text-foreground"
-                }
-              >
-                Prices {Math.round(ledger.priceIndex)} · {formatSignedPct(ledger.inflation)}
-              </span>
-            </p>
-              </>
-            )}
-          </div>
+    <div ref={rootRef} className="fixed inset-0 overflow-hidden bg-[#0c1218]" data-testid="game-root">
+      <CityMap ledger={ledger} covered={menuOpen || sheetOpen || tab !== null} />
+      <div className="pointer-events-none relative z-10 mx-auto flex h-dvh w-full flex-col">
+      <header
+        ref={headerRef}
+        className="safe-top pointer-events-auto relative z-20 shrink-0 border-b border-white/10 bg-[#0c1218]/70 px-3 pb-2"
+        data-testid="status-bar"
+      >
+        <div className="mx-auto flex w-full max-w-md items-center gap-2">
           <button
             type="button"
-            className="mt-1 flex size-12 shrink-0 items-center justify-center rounded-xl border border-border bg-[#10141c]/50"
+            className="min-h-12 min-w-0 flex-1 rounded-xl px-1 text-left"
+            aria-expanded={sheetOpen}
+            aria-controls="status-sheet"
+            aria-label="City status details"
+            data-testid="status-toggle"
+            onClick={() => {
+              setSheetOpen((open) => !open);
+              setMenuOpen(false);
+            }}
+          >
+            <span className="flex items-baseline gap-2 tabular-nums">
+              <span className="font-display text-lg font-medium text-gold">Terkerder</span>
+              <span className="text-sm font-medium text-water" data-testid="year">
+                Year {ledger.year}
+              </span>
+              <ChevronDown
+                className={"ml-auto size-4 shrink-0 self-center text-muted-foreground transition-transform " + (sheetOpen ? "rotate-180" : "")}
+                aria-hidden="true"
+              />
+            </span>
+            <span className="flex items-baseline gap-x-3 text-sm tabular-nums" data-testid="status-line">
+              <span className={ledger.treasury < 0 ? "text-danger" : "text-accent"}>
+                {formatMarks(ledger.treasury)}
+                <span className="text-muted-foreground"> reserve</span>
+              </span>
+              <span className={stability < 35 ? "text-danger" : "text-foreground"}>
+                Stability {stability}
+                <span className="text-muted-foreground"> · {word}</span>
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#10141c]/60"
             aria-expanded={menuOpen}
             aria-controls="city-menu"
             aria-label={menuOpen ? "Close menu" : "Open menu"}
-            onClick={() => setMenuOpen((open) => !open)}
+            data-testid="menu-toggle"
+            onClick={() => {
+              setMenuOpen((open) => !open);
+              setSheetOpen(false);
+            }}
           >
-            <Menu className="size-6" strokeWidth={1.75} aria-hidden="true" />
+            {menuOpen ? (
+              <X className="size-6" strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <Menu className="size-6" strokeWidth={1.75} aria-hidden="true" />
+            )}
           </button>
         </div>
       </header>
 
-      {menuOpen ? (
-        <nav
-          id="city-menu"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-6"
-          aria-label="City menu"
-        >
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              className="min-h-12 rounded-xl bg-accent px-4 text-left text-base font-semibold text-accent-foreground"
-              onClick={() => {
-                setMenuOpen(false);
-                setSaveLabel("");
-                setNamingSave(true);
-              }}
+      <div className="relative z-10 min-h-0 flex-1">
+        {sheetOpen ? (
+          <div
+            className="pointer-events-auto absolute inset-0 overflow-y-auto overscroll-contain bg-black/45"
+            data-testid="status-sheet-scrim"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setSheetOpen(false);
+            }}
+          >
+            <section
+              id="status-sheet"
+              aria-label="City status"
+              className="mx-auto flex w-full max-w-md flex-col gap-2 border-b border-white/10 bg-[#0c1218]/85 px-4 py-3"
+              data-testid="status-sheet"
             >
-              Save game
-            </button>
-            <button
-              type="button"
-              className="min-h-12 rounded-xl border border-border bg-[#10141c]/55 px-4 text-left text-base font-semibold"
-              onClick={() => {
-                setMenuOpen(false);
-                openSaves();
-              }}
-            >
-              Load game
-            </button>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <TabButton id="advisors" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Advisors" />
-              <TabButton id="chronicle" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Chronicle" />
-              <TabButton id="sectors" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Jobs" />
-              <TabButton id="city" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="City" />
-              <TabButton id="policy" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Policy" />
-              <TabButton id="technology" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Auto" />
-              <TabButton id="research" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Research" />
-              <TabButton id="people" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="People" />
-              <TabButton id="figures" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Figures" />
-              <TabButton id="charts" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Charts" />
-              <TabButton id="map" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Map" />
-              <TabButton id="expenses" current={tab} onSelect={(next) => { selectTab(next); setMenuOpen(false); }} label="Expenses" />
-            </div>
+              <p className="text-sm tabular-nums text-muted-foreground">
+                {formatInt(ledger.population)} residents
+                {reserveChange != null ? (
+                  <span className={reserveChange < 0 ? "text-danger" : "text-ok"}>
+                    {" · "}
+                    {formatSignedMarks(reserveChange)} last year
+                  </span>
+                ) : null}
+              </p>
+              <p className="text-sm tabular-nums">
+                {ledger.hasClosedYear ? (
+                  <>
+                    <span className="text-ok">Income {formatMarks(ledger.taxRevenue)}</span>
+                    <span className="text-muted-foreground"> · </span>
+                    <span className={ledger.spending > ledger.taxRevenue ? "text-danger" : "text-foreground"}>
+                      Expenses {formatMarks(ledger.spending)}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">Income and expenses close with the year</span>
+                )}
+              </p>
+              <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm tabular-nums">
+                {SERVICES.map((def) => {
+                  const nextCover = serviceOutlook(ledger, def.id).nextCover;
+                  const pct = Math.round(nextCover * 100);
+                  const Icon = SERVICE_ICON[def.id];
+                  return (
+                    <span key={def.id} className={"inline-flex items-center gap-1 " + (nextCover < 1 ? "text-warn" : "text-ok")}>
+                      <Icon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      {def.name} {pct}% next
+                    </span>
+                  );
+                })}
+              </p>
+              <p className="text-sm tabular-nums">
+                <span className={ledger.unemployment > 0.12 ? "text-warn" : "text-foreground"}>
+                  Unemployment {formatPct(ledger.unemployment)}
+                </span>
+                <span className="text-muted-foreground"> · </span>
+                <span
+                  className={
+                    ledger.inflation > 0.04 || ledger.priceIndex > 110
+                      ? "text-warn"
+                      : ledger.inflation < -0.01
+                        ? "text-ok"
+                        : "text-foreground"
+                  }
+                >
+                  Prices {Math.round(ledger.priceIndex)} · {formatSignedPct(ledger.inflation)}
+                </span>
+              </p>
+              <UnrestBanner ledger={ledger} />
+              <MapSummary ledger={ledger} />
+              <p className="text-sm text-foreground">{ledger.bulletin}</p>
+              <button
+                type="button"
+                className="min-h-10 self-end rounded-lg px-3 text-sm font-semibold text-muted-foreground"
+                onClick={() => setSheetOpen(false)}
+              >
+                Close details
+              </button>
+            </section>
           </div>
-        </nav>
-      ) : null}
+        ) : null}
 
-      <main className={`min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pt-4 pb-4 ${menuOpen ? "hidden" : "flex"}`}>
+        {menuOpen ? (
+          <nav
+            id="city-menu"
+            className="pointer-events-auto absolute inset-0 overflow-y-auto overscroll-contain bg-black/45"
+            aria-label="City menu"
+            data-testid="city-menu"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setMenuOpen(false);
+            }}
+          >
+            <div
+              className="mx-auto flex w-full max-w-md flex-col gap-2 px-4 pt-3 pb-6"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) setMenuOpen(false);
+              }}
+            >
+              <button
+                type="button"
+                className="min-h-12 rounded-xl border border-accent/40 bg-accent/55 px-4 text-left text-base font-semibold text-foreground/85"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setSaveLabel("");
+                  setNamingSave(true);
+                }}
+              >
+                Save game
+              </button>
+              <button
+                type="button"
+                className="min-h-12 rounded-xl border border-white/15 bg-[#10141c]/55 px-4 text-left text-base font-semibold text-foreground/85"
+                onClick={() => {
+                  setMenuOpen(false);
+                  openSaves();
+                }}
+              >
+                Load game
+              </button>
+              <div
+                className="grid grid-cols-2 gap-2 pt-1"
+                onClick={(event) => {
+                  if (event.target === event.currentTarget) setMenuOpen(false);
+                }}
+              >
+                {menuItems.map((item) => (
+                  <TabButton key={item.id} id={item.id} current={tab} onSelect={pickScreen} label={item.label} />
+                ))}
+              </div>
+            </div>
+          </nav>
+        ) : null}
+
+        {tab && !menuOpen ? (
+          <section
+            className="pointer-events-auto absolute inset-x-2 top-2 bottom-2 mx-auto flex max-w-md flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0c1218]/80 shadow-xl"
+            aria-label={panelTitle}
+            data-testid="screen-panel"
+          >
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-1.5">
+              <h2 className="text-lg font-semibold">{panelTitle}</h2>
+              <button
+                type="button"
+                className="flex size-11 items-center justify-center rounded-xl border border-white/15 bg-white/5"
+                aria-label={"Close " + panelTitle}
+                data-testid="panel-close"
+                onClick={() => setTab(null)}
+              >
+                <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+            <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-4 pb-4">
         <p
           className="rise text-base text-foreground"
           data-testid="bulletin"
           aria-live="polite"
-          key={`note-${ledger.year}`}
+          key={"note-" + ledger.year}
         >
           {ledger.bulletin}
         </p>
@@ -572,7 +688,6 @@ export function Dashboard() {
         {tab === "chronicle" ? <Chronicle ledger={ledger} /> : null}
         {tab === "people" ? <Ages ledger={ledger} /> : null}
         {tab === "charts" ? <Trends ledger={ledger} /> : null}
-        {tab === "map" ? <CityMap ledger={ledger} /> : null}
         {tab === "expenses" ? <Expenses ledger={ledger} /> : null}
         {tab === "sectors" ? <SectorList ledger={ledger} /> : null}
         {tab === "city" ? (
@@ -607,10 +722,16 @@ export function Dashboard() {
         <p className="text-sm text-subtle">
           Switches apply when the year advances. Power, water, and waste do not grow on their own.
         </p>
-      </main>
+            </main>
+          </section>
+        ) : null}
+      </div>
 
-      <footer className="safe-bottom shrink-0 border-t border-border bg-[#10141c]/45 backdrop-blur-sm">
-        <div className="flex flex-col gap-2 px-4 py-3">
+      <footer
+        ref={footerRef}
+        className="safe-bottom pointer-events-auto relative z-20 shrink-0 border-t border-white/10 bg-[#0c1218]/70"
+      >
+        <div className="mx-auto flex w-full max-w-md flex-col gap-2 px-4 py-2">
           <button
             type="button"
             className="flex min-h-16 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-accent-foreground"
@@ -634,6 +755,7 @@ export function Dashboard() {
           {saveNote ? <p className="text-center text-sm text-muted-foreground">{saveNote}</p> : null}
         </div>
       </footer>
+      </div>
 
       {confirming ? (
         <div
@@ -820,7 +942,7 @@ export function Dashboard() {
                             const story = protestDispatch(slot.ledger);
                             setDispatch(story ? { year: slot.ledger.year, story } : null);
                             setRuinsOpen(false);
-                            setTab("figures");
+                            setTab(null);
                             setPendingLoad(null);
                             setSavesOpen(false);
                             setSaveNote(`Loaded year ${slot.year}.`);
@@ -887,7 +1009,6 @@ export function Dashboard() {
           </div>
         </div>
       ) : null}
-    </div>
     </div>
   );
 }
@@ -1072,7 +1193,7 @@ function TabButton({
 }: {
   id: Tab;
   label: string;
-  current: Tab;
+  current: Tab | null;
   onSelect: (tab: Tab) => void;
 }) {
   const selected = current === id;
@@ -1081,7 +1202,10 @@ function TabButton({
       type="button"
       role="tab"
       aria-selected={selected}
-      className={`min-h-12 rounded-lg px-1 text-sm font-semibold ${selected ? "bg-accent text-accent-foreground" : "bg-card text-foreground"}`}
+      className={
+        "min-h-12 rounded-xl border px-1 text-sm font-semibold text-foreground/85 " +
+        (selected ? "border-accent/60 bg-accent/45" : "border-white/15 bg-[#10141c]/55")
+      }
       onClick={() => onSelect(id)}
     >
       {label}
