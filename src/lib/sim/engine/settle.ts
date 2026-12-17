@@ -1,0 +1,863 @@
+import {
+  asEnergy,
+  nextOilPrice,
+  oilInflation,
+  researchBill,
+  researchDef,
+  tickResearch,
+} from "../energy.ts";
+import { formatInt, formatMarks, formatPct, stabilityWord } from "../format.ts";
+import { programCosts, spendTotal, trimDiscretionary } from "./budget.ts";
+import {
+  AUTOMATON_OUTPUT,
+  BAND_RANK,
+  BASE_POP,
+  INFLATION_TARGET,
+  LOAN_SIZE,
+  NEWCOMER_DEMAND_GAP,
+  OPEN_STABILITY,
+  POLICE,
+  PRICE_CENSUS,
+  SECTORS,
+  SECTOR_SHORT,
+  TAX_ANGER_FADE,
+  TECHS,
+  UNREST_HIT,
+} from "./constants.ts";
+import {
+  homePrice,
+  newcomerStrain,
+  pollutionIndex,
+  pollutionMood,
+  rentPain,
+} from "./environment.ts";
+import { asMigration, crowdingPenalty, housingPressure, nextMigration } from "./housing.ts";
+import {
+  asAi,
+  enactedTechMap,
+  freshTechs,
+  jobsGap,
+  nextAdoption,
+  richTenure,
+  tickTechs,
+  trainingTenure,
+  yearForces,
+} from "./jobs.ts";
+import { coverOverdraft, debtOf, serviceLoans } from "./loans.ts";
+import { clamp, ramp } from "./math.ts";
+import { asHomebuild, asPolice, asPublicHiring, asTaxBand } from "./normalize.ts";
+import { ensureTrail, snapshot } from "./opening.ts";
+import { cleanPolicies, dealOf, incomeRate, taxBrackets, taxChange } from "./policies.ts";
+import { project } from "./projection.ts";
+import type {
+  Ledger,
+  Police,
+  Policies,
+  Project,
+  ServiceCover,
+  TaxBand,
+  TechId,
+  TechState,
+  UnrestWave,
+} from "./types.ts";
+import { asUnrest, crimeIndex, nextUnrest, waveDamage, willProtest } from "./unrest.ts";
+import {
+  asPlant,
+  asShortYears,
+  businessClimate,
+  clearStaged,
+  commitWorks,
+  coverOf,
+  machineCount,
+  nextShortYears,
+  plantLabels,
+  serviceCapex,
+  serviceOpex,
+  shortfallPain,
+  stagedMachines,
+  utilityShortPain,
+  worstCover,
+} from "./utilities.ts";
+
+export function nextPopulation(state: Ledger): number {
+  const u = state.unemployment;
+  let growth = 0.0035;
+  growth += (state.stability - OPEN_STABILITY) * 0.00009;
+  growth -= Math.max(0, u - 0.08) * 0.05;
+  if (u < 0.07) growth += 0.002;
+  // Open gates draw people looking for work; word of a jobless city travels and the flow dries up.
+  if (state.policies.gates === "open") growth += 0.008 * clamp(1 - (u - 0.08) / 0.1, 0, 1);
+  if (state.policies.gates === "tight") growth -= 0.005;
+  // A high tax on the wealthy pushes some firms and high earners out; open gates make leaving easy.
+  if (taxBrackets(state.policies).rich === "high") {
+    growth -= 0.003;
+    if (state.policies.gates === "open") growth -= 0.003;
+  }
+  if (state.realWage > 43_000) growth += 0.001;
+  growth += yearForces(state.year + 1).migration;
+  const water = state.covers?.water ?? 1;
+  if (water < 1) growth -= (1 - water) * 0.015;
+  // Crowded homes keep newcomers away and push some residents out.
+  growth -= Math.max(0, housingPressure(state) - 1) * 0.1;
+  growth = clamp(growth, -0.02, 0.022);
+  return clamp(Math.round(state.population * (1 + growth)), 12_000, 5_000_000);
+}
+
+function holdTechs(state: Ledger): Record<TechId, TechState> {
+  const next = freshTechs();
+  for (const tech of TECHS) {
+    if (!state.enactedTech[tech.id]) continue;
+    next[tech.id] = { on: true, activeYears: state.techs[tech.id].activeYears + 1 };
+  }
+  return next;
+}
+
+function statuteLabels(state: Ledger, nextTechs: Record<TechId, TechState>): string[] {
+  const prev = state.enacted;
+  const next = state.policies;
+  const labels: string[] = [];
+  const before = taxBrackets(prev);
+  const after = taxBrackets(next);
+  const taxRows: [string, TaxBand, TaxBand][] = [
+    ["Middle-class tax", before.middle, after.middle],
+    ["Tax on the wealthy", before.rich, after.rich],
+    ["Tax on the poor", before.poor, after.poor],
+    ["Heavy industry tax", asTaxBand(prev.taxHeavy), asTaxBand(next.taxHeavy)],
+    ["Commerce tax", asTaxBand(prev.taxCommerce), asTaxBand(next.taxCommerce)],
+    ["Tech tax", asTaxBand(prev.taxTech), asTaxBand(next.taxTech)],
+  ];
+  for (const [name, from, to] of taxRows) {
+    if (from === to) continue;
+    labels.push(`${name} ${BAND_RANK[to] > BAND_RANK[from] ? "raised" : "cut"} to ${to}`);
+  }
+  if (asHomebuild(prev.homebuild) !== asHomebuild(next.homebuild)) {
+    const mode = asHomebuild(next.homebuild);
+    labels.push(
+      mode === "off"
+        ? "Home building ended"
+        : mode === "big"
+          ? "Big home building began"
+          : "Home building began",
+    );
+  }
+  if (prev.gates !== next.gates) {
+    const word =
+      next.gates === "open" ? "opened" : next.gates === "tight" ? "tightened" : "steadied";
+    labels.push(`Gates ${word}`);
+  }
+  if (prev.ownership !== next.ownership) {
+    const who =
+      next.ownership === "city"
+        ? "the city"
+        : next.ownership === "citizens"
+          ? "residents"
+          : "firms";
+    labels.push(`Machine profits to ${who}`);
+  }
+  if (asPublicHiring(prev.publicHiring) !== asPublicHiring(next.publicHiring)) {
+    const mode = asPublicHiring(next.publicHiring);
+    labels.push(
+      mode === "off"
+        ? "Public hiring ended"
+        : mode === "big"
+          ? "Big public hiring began"
+          : "Public hiring began",
+    );
+  }
+  const prevDeal = dealOf(prev);
+  const nextDeal = dealOf(next);
+  if (prevDeal !== nextDeal) {
+    if (nextDeal === "offramp") labels.push("Firms fund the off-ramp");
+    else if (prevDeal === "offramp") labels.push("Firms stopped funding the off-ramp");
+  }
+  // Moving between the levy and the off-ramp flips aiLevy as a side effect. The off-ramp line
+  // already tells that story, and "AI levy ended" would wrongly say firms kept more of the profit.
+  // Going back to the levy still logs "AI levy began", which is accurate.
+  const levySideEffect = prevDeal === "levy" && nextDeal === "offramp";
+  const toggles: readonly [keyof Policies, string][] = [
+    ["stipend", "Jobless stipend"],
+    ["dividend", "Citizen dividend"],
+    ["works", "Public works"],
+    ["retrain", "Retraining"],
+    ["wageFloor", "Wage floor"],
+    ["aiLevy", "AI levy"],
+  ];
+  for (const [key, name] of toggles) {
+    if (key === "aiLevy" && levySideEffect) continue;
+    if (Boolean(prev[key]) === Boolean(next[key])) continue;
+    labels.push(`${name} ${next[key] ? "began" : "ended"}`);
+  }
+  for (const tech of TECHS) {
+    const now = nextTechs[tech.id].activeYears > 0;
+    if (!state.enactedTech[tech.id] && now) {
+      labels.push(`Automation began · ${SECTOR_SHORT[tech.sectorId]}`);
+    }
+  }
+  return labels;
+}
+
+function settle(
+  state: Ledger,
+  policies: Policies,
+  techs: Record<TechId, TechState>,
+  book: boolean,
+): Ledger {
+  const population = nextPopulation({ ...state, policies });
+  const newTechNames = TECHS.filter(
+    (tech) => state.techs[tech.id].activeYears === 0 && techs[tech.id].activeYears === 1,
+  ).map((tech) => tech.name);
+  const deepening = TECHS.some(
+    (tech) => ramp(techs[tech.id].activeYears) > ramp(state.techs[tech.id].activeYears),
+  );
+  const energy0 = asEnergy(state.energy, asPlant(state.works.power));
+  const committed = book
+    ? commitWorks(state.works, energy0)
+    : { works: state.works, energy: energy0 };
+  const builtWorks = committed.works;
+  const opened = book ? plantLabels(state.works, energy0) : [];
+  const oilPrice = nextOilPrice(energy0.oilPrice, state.year + 1);
+  const oilShock = oilInflation(committed.energy, oilPrice);
+  const researchCost = book ? researchBill(energy0) : 0;
+  // Research finishes at this close; its effects count from the new year.
+  const priced = { ...committed.energy, oilPrice };
+  const jobsForDemand = state.employed;
+  const billed = serviceLoans(state.loans ?? []);
+  const machines = machineCount(state) + stagedMachines({ techs });
+  const covers = coverOf(population, jobsForDemand, builtWorks, state.year + 1, machines, priced);
+  const needsMet =
+    policies.stipend ||
+    policies.dividend ||
+    policies.ownership === "citizens" ||
+    dealOf(policies) === "offramp";
+  const protest = willProtest(covers, state.unemployment, state.stability, needsMet);
+  const unrest0 = asUnrest(state.unrest, state.stability);
+  const damage = waveDamage(unrest0.wave, asPolice(policies.police));
+  const migration = nextMigration(
+    asMigration(state.migration, state.population, state.policies.gates),
+    state.population,
+    population,
+    policies,
+    techs,
+  );
+  // In the first two open years newcomers create no jobs at all yet: they only add to the people looking.
+  const earlyGates = policies.gates === "open" && (migration.openYears ?? 3) <= 2;
+  const demandPop = population - (earlyGates ? 1 : NEWCOMER_DEMAND_GAP) * migration.newcomers;
+  // Hiring stays capped unless new automation, a protest, or a utility short forces a jump.
+  // Retraining and other programs keep the cap: people cannot be placed all in one year.
+  // The year the newcomers' hiring arrives (third open year), firms take on the waiting arrivals at once.
+  const hiringWave = policies.gates === "open" && (migration.openYears ?? 0) === 3;
+  const gentle = !deepening && !protest && !hiringWave && worstCover(covers) >= 0.95;
+  const prevEmployed = new Map(state.sectors.map((sector) => [sector.id, sector.employed]));
+  const ai0 = asAi(state.ai);
+  const adoption = nextAdoption(ai0.adoption, state.year + 1, policies, state.unemployment);
+  const econ = project({
+    pop: population,
+    policies,
+    techs,
+    year: state.year + 1,
+    prevEmployed,
+    prevUnemployment: state.unemployment,
+    gentle,
+    climate: businessClimate(covers, protest),
+    serviceSpend: {
+      services: serviceOpex(builtWorks, priced),
+      interest: billed.interest,
+      principal: billed.principal,
+      construction: book ? serviceCapex(state.works, energy0) : 0,
+      research: researchCost,
+    },
+    works: builtWorks,
+    energy: priced,
+    oilShock,
+    priceLevel: state.priceIndex ?? PRICE_CENSUS,
+    wageScale: state.wageScale ?? 1,
+    prevInflation: state.inflation ?? INFLATION_TARGET,
+    prevTechs: state.techs,
+    covers,
+    treasury: state.treasury,
+    adoption,
+    prevAdoption: ai0.adoption,
+    prevYouthGap: ai0.youthGap,
+    extra: {
+      gateRamp: migration.gateRamp,
+      demandPop,
+      cut: damage.cut,
+      closed: damage.closed,
+      retrainYears: trainingTenure(state, policies, state.year + 1),
+      jobRamp: policies.gates === "open" ? clamp((migration.openYears ?? 3) - 2, 0, 1) : 1,
+      richYears: richTenure(state, policies, state.year + 1),
+      unhired: earlyGates ? migration.newcomers * 0.6 : 0,
+    },
+  });
+  let withCrews = econ;
+  let treasury = state.treasury + withCrews.taxRevenue - withCrews.spending;
+  let loans = billed.loans;
+  const rescue = coverOverdraft(treasury, loans);
+  treasury = rescue.treasury;
+  loans = rescue.loans;
+  let openedPlants = opened;
+  let finalWorks = builtWorks;
+  let finalEnergy = priced;
+  let researchFunded = researchCost > 0;
+  let austerity: string[] = [];
+  if (treasury < 0) {
+    const trimmed = trimDiscretionary(withCrews.spend, -treasury);
+    austerity = trimmed.cut;
+    const cancelledBuild =
+      withCrews.spend.construction > 0 && trimmed.spend.construction < withCrews.spend.construction;
+    if (cancelledBuild) {
+      finalWorks = state.works;
+      finalEnergy = { ...energy0, oilPrice, retire: 0 };
+      openedPlants = [];
+    }
+    if (withCrews.spend.research > 0 && trimmed.spend.research < withCrews.spend.research)
+      researchFunded = false;
+    withCrews = { ...withCrews, spend: trimmed.spend, spending: spendTotal(trimmed.spend) };
+    treasury =
+      state.treasury + withCrews.taxRevenue - withCrews.spending + rescue.taken.length * LOAN_SIZE;
+  }
+  const researched = book
+    ? tickResearch(finalEnergy, researchFunded)
+    : { energy: finalEnergy, finished: null };
+  finalEnergy = researched.energy;
+  const researchLabels = researched.finished
+    ? [`Research done · ${researchDef(researched.finished).name}`]
+    : [];
+  const police = POLICE[asPolice(policies.police)];
+  const crime = clamp(
+    Math.round(crimeIndex(withCrews.unemployment, worstCover(covers), needsMet) * police.crime),
+    0,
+    100,
+  );
+  const pressure = population / Math.max(1, migration.housing);
+  // Tax hikes sting in the year they bite and fade over two or three years; cuts earn a small bump.
+  const taxStep = taxChange(cleanPolicies(state.enacted ?? state.policies), policies);
+  const taxAnger = Math.round(((unrest0.taxAnger ?? 0) * TAX_ANGER_FADE + taxStep.anger) * 10) / 10;
+  const strain = newcomerStrain(migration, population, policies.gates === "open");
+  const rent = rentPain(homePrice({ migration }));
+  const shortYears = nextShortYears(covers, state.shortYears);
+  const air = pollutionMood(
+    pollutionIndex({ sectors: withCrews.sectors, energy: finalEnergy, policies, covers }),
+  );
+  const calmStability = nextStability(
+    { ...state, policies, crime, protest, covers, shortYears },
+    withCrews,
+    treasury,
+    newTechNames.length,
+    techs,
+    {
+      rescued: rescue.taken.length > 0,
+      taken: rescue.taken.length,
+      debt: debtOf(loans),
+      austerity: austerity.length > 0,
+      social:
+        police.stability - crowdingPenalty(pressure) - taxAnger + taxStep.cut - strain - rent + air,
+    },
+  );
+  const year = state.year + 1;
+  const unrestStep = nextUnrest(unrest0, calmStability, asPolice(policies.police), year);
+  const stability = unrestStep.started ? clamp(calmStability - UNREST_HIT, 0, 100) : calmStability;
+  const newlyCalmed = unrestStep.unrest.calmed.filter((line) => !unrest0.calmed.includes(line));
+  const nextView = { ...withCrews, stability, treasury };
+  const labels = book
+    ? [
+        ...statuteLabels(state, techs),
+        ...openedPlants,
+        ...researchLabels,
+        ...(protest ? ["Protest"] : []),
+        ...(unrestStep.started ? [`Protest wave · below ${unrestStep.started.line}`] : []),
+        // A police budget change is logged, but it is not a statute: it does not unsettle hiring.
+        ...(asPolice(state.enacted?.police) !== asPolice(policies.police)
+          ? [
+              asPolice(policies.police) === "strong"
+                ? "Police force strengthened"
+                : asPolice(policies.police) === "low"
+                  ? "Police budget cut"
+                  : "Police back to normal",
+            ]
+          : []),
+        ...(austerity.length > 0 ? ["Austerity"] : []),
+      ]
+    : [];
+  const built: Ledger = {
+    version: 1,
+    year,
+    population,
+    treasury,
+    stability,
+    unemployment: withCrews.unemployment,
+    avgWage: withCrews.avgWage,
+    taxRevenue: withCrews.taxRevenue,
+    spending: withCrews.spending,
+    spend: withCrews.spend,
+    employed: withCrews.employed,
+    laborForce: withCrews.laborForce,
+    ages: withCrews.ages,
+    sectors: withCrews.sectors,
+    policies,
+    techs,
+    works: clearStaged(finalWorks),
+    energy: finalEnergy,
+    ai: { adoption, youthGap: withCrews.youthGap },
+    jobs: withCrews.jobs,
+    unrest: { ...unrestStep.unrest, taxAnger },
+    migration,
+    priceIndex: withCrews.priceIndex,
+    inflation: withCrews.inflation,
+    wageScale: withCrews.wageScale,
+    profit: withCrews.profit,
+    firmPaid: withCrews.firmPaid,
+    realWage: Math.round(withCrews.realWage),
+    transition: withCrews.transition,
+    loans,
+    debt: debtOf(loans),
+    crime,
+    protest,
+    covers,
+    shortYears,
+    bulletin: book
+      ? writeBulletin(state, nextView, newTechNames, {
+          protest,
+          covers,
+          shorts: utilityShortPain(covers, shortYears),
+          opened: openedPlants,
+          loans: rescue.taken.map(
+            (loan) => `Loan ${loan.name} at ${(loan.rate * 100).toFixed(1)}%`,
+          ),
+          austerity,
+          research: researched.finished ? researchDef(researched.finished).name : null,
+          wave: unrestStep.started,
+          ongoing: unrest0.wave ? { ...unrest0.wave, cut: damage.share } : null,
+          police: asPolice(policies.police),
+          calmed: newlyCalmed.length > 0 ? Math.min(...newlyCalmed) : null,
+          crowded: Math.max(0, Math.round(population - migration.housing)),
+          newcomers: migration.newcomers,
+          oil: {
+            from: energy0.oilPrice,
+            to: oilPrice,
+            share: oilShock !== 0 || energy0.fleet.oil.crew + energy0.fleet.oil.auto > 0,
+          },
+        })
+      : "",
+    hasClosedYear: true,
+    deltas: {
+      unemployment: withCrews.unemployment - state.unemployment,
+      avgWage: withCrews.avgWage - state.avgWage,
+      taxRevenue: withCrews.taxRevenue - state.taxRevenue,
+      stability: stability - state.stability,
+    },
+    history: [],
+    events: [],
+    enacted: policies,
+    enactedTech: enactedTechMap(techs),
+    shadow: null,
+    pace: null,
+  };
+  if (!book) return built;
+  return {
+    ...built,
+    history: [...state.history, snapshot(built)],
+    events: [...state.events, ...labels.map((label) => ({ year, label }))],
+  };
+}
+
+export function advance(input: Ledger): Ledger {
+  const state = ensureTrail(input);
+  const techs = tickTechs(state.techs);
+  const labels = statuteLabels(state, techs);
+  const closed = settle(state, state.policies, techs, true);
+  if (labels.length > 0) {
+    const shadow = settle(state, state.enacted, holdTechs(state), false);
+    return { ...closed, shadow, pace: [snapshot(shadow)] };
+  }
+  if (state.shadow && state.pace) {
+    const shadowState = ensureTrail({ ...state.shadow, shadow: null, pace: null });
+    const shadow = settle(shadowState, shadowState.policies, tickTechs(shadowState.techs), false);
+    return { ...closed, shadow, pace: [...state.pace, snapshot(shadow)] };
+  }
+  return closed;
+}
+
+function listNames(names: string[]): string {
+  if (names.length === 1) return names[0]!;
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
+function yearCause(
+  prev: Ledger,
+  next: Project,
+  worst: { name: string; delta: number } | null,
+): string {
+  const du = next.unemployment - prev.unemployment;
+  const dJobs = next.employed - prev.employed;
+  const dSeekers = next.laborForce - prev.laborForce;
+  const forces = yearForces(prev.year + 1);
+
+  if (du >= 0.004) {
+    if (worst && worst.delta < 0) {
+      const explained = -worst.delta / Math.max(1, next.laborForce);
+      if (explained >= Math.max(0.004, du * 0.5)) {
+        return `${worst.name} cut ${formatInt(-worst.delta)} jobs.`;
+      }
+    }
+    if (dSeekers > dJobs + 60) return "More people came looking for work than firms hired.";
+    if (forces.slot.housing < 0.97) return "Construction slowed.";
+    if (forces.slot.transport < 0.985) return "Freight traffic was thin.";
+    if (forces.slot.food < 0.985) return "Food orders were light.";
+    if (forces.friction >= 0.042) return "More people were between jobs.";
+    if (prev.population > BASE_POP * 1.2) {
+      return "The city is not adding shifts as fast as it adds people.";
+    }
+    return "Hiring fell short of the people already looking for work.";
+  }
+  if (du <= -0.004) {
+    if (forces.slot.transport > 1.02) return "Freight traffic was heavy.";
+    if (forces.slot.housing > 1.035) return "Construction sites took on crews.";
+    if (forces.slot.food > 1.02) return "Food plants had a full order book.";
+    if (dSeekers < 40 && dJobs > dSeekers) return "Fewer new workers entered the labor force.";
+    if (forces.friction <= 0.032) return "People stayed in the jobs they had.";
+    if (dJobs > 80) return "Firms hired more people than joined the labor force.";
+    return "Openings were easier to fill than last year.";
+  }
+  return "Trade, hiring, and new workers roughly cancelled out.";
+}
+
+function writeBulletin(
+  prev: Ledger,
+  next: Project & { stability: number; treasury: number },
+  newTechNames: string[],
+  city?: {
+    protest: boolean;
+    covers: ServiceCover;
+    opened: string[];
+    loans?: string[];
+    austerity?: string[];
+    research?: string | null;
+    oil?: { from: number; to: number; share: boolean };
+    /** A protest wave that broke out at this close. */
+    wave?: UnrestWave | null;
+    /** The wave whose damage this year carried. */
+    ongoing?: UnrestWave | null;
+    police?: Police;
+    /** A stability line crossed during the cooldown, with no new wave. */
+    calmed?: number | null;
+    /** People without a home slot. */
+    crowded?: number;
+    newcomers?: number;
+    shorts?: { total: number; power: number; water: number; waste: number };
+  },
+): string {
+  let worst: { name: string; delta: number } | null = null;
+  for (const sector of next.sectors) {
+    if (sector.prevEmployed == null) continue;
+    const delta = sector.employed - sector.prevEmployed;
+    if (!worst || delta < worst.delta) {
+      const def = SECTORS.find((item) => item.id === sector.id);
+      worst = { name: def?.name ?? sector.id, delta };
+    }
+  }
+
+  const sentences: string[] = [];
+  const du = next.unemployment - prev.unemployment;
+  if (newTechNames.length > 0) {
+    sentences.push(`${listNames(newTechNames)} entered service.`);
+  }
+
+  const cause = newTechNames.length > 0 && du >= 0.004 ? "" : yearCause(prev, next, worst);
+  if (du >= 0.004) {
+    sentences.push(`Unemployment rose to ${formatPct(next.unemployment)}. ${cause}`.trim());
+  } else if (du <= -0.004) {
+    sentences.push(`Unemployment fell to ${formatPct(next.unemployment)}. ${cause}`.trim());
+  } else {
+    sentences.push(`Unemployment held near ${formatPct(next.unemployment)}. ${cause}`.trim());
+  }
+
+  const revRatio = prev.taxRevenue > 0 ? next.taxRevenue / prev.taxRevenue : 1;
+  if (next.spending > next.taxRevenue + 1_500_000) {
+    sentences.push("Spending ran ahead of the take.");
+  } else if (revRatio < 0.97) {
+    sentences.push("Tax revenue slipped.");
+  } else if (revRatio > 1.045) {
+    sentences.push("Tax revenue rose.");
+  } else if (newTechNames.length > 0) {
+    sentences.push("Tax revenue held as output per worker rose.");
+  }
+
+  if (next.treasury < 0 && prev.treasury >= 0) {
+    sentences.push("The reserve is overdrawn.");
+  }
+  if (city?.loans?.length) {
+    sentences.push(
+      city.loans.length === 1
+        ? `${city.loans[0]} was taken to cover the reserve.`
+        : `${listNames(city.loans)} were taken to cover the reserve.`,
+    );
+  }
+  const infl = next.inflation;
+  if (infl <= -0.003) sentences.push(`Prices fell ${formatPct(-infl)}.`);
+  else if (infl >= 0.003) sentences.push(`Prices rose ${formatPct(infl)}.`);
+  else sentences.push("Prices held nearly steady.");
+
+  const word = stabilityWord(next.stability);
+  const sd = next.stability - prev.stability;
+  if (sd <= -4) sentences.push(`Stability fell to ${next.stability}, ${word}.`);
+  else if (sd >= 3) sentences.push(`Stability rose to ${next.stability}, ${word}.`);
+  else sentences.push(`Stability is ${next.stability}, ${word}.`);
+
+  const lead = sentences[0] ?? "";
+  const jobless = sentences.find((line) => line.startsWith("Unemployment")) ?? "";
+  const money = sentences.find(
+    (line) =>
+      line.startsWith("Spending") || line.startsWith("Tax") || line.startsWith("The reserve"),
+  );
+  const stable = sentences.find((line) => line.startsWith("Stability")) ?? "";
+  const cityLines: string[] = [];
+  if (city?.wave) {
+    const fresh = waveDamage(city.wave, city.police ?? "normal");
+    const w = { ...city.wave, cut: fresh.share, closed: fresh.closed };
+    const years = w.length === 1 ? "next year" : `the next ${w.length} years`;
+    cityLines.push(
+      `Protests broke out as stability fell below ${w.line}. Road blockades will cut shop, office and freight business about ${formatPct(w.cut)} for ${years}, and looting shut ${formatPct(w.closed)} of shops.`,
+    );
+  } else if (city?.ongoing) {
+    const left = city.ongoing.yearsLeft - 1 - (city.police === "strong" ? 1 : 0);
+    cityLines.push(
+      left > 0
+        ? `Protesters blocked roads again: business lost about ${formatPct(city.ongoing.cut)}. One more year to go.`
+        : `Protesters blocked roads one last year: business lost about ${formatPct(city.ongoing.cut)}. Looted shops are reopening.`,
+    );
+  } else if (city?.calmed != null) {
+    cityLines.push(
+      `Stability slipped below ${city.calmed}, but people are waiting to see if the last protests changed anything.`,
+    );
+  }
+  if (city?.crowded && city.crowded > next.laborForce * 0.008) {
+    cityLines.push(
+      `Homes are short by about ${formatInt(city.crowded)} places. Rents are climbing and tempers with them.`,
+    );
+  }
+  if (city?.opened.length)
+    cityLines.push(`${listNames(city.opened.map((line) => line.replace(" opened", "")))} opened.`);
+  if (city?.research) cityLines.push(`${city.research} research is done.`);
+  if (city?.austerity?.length) cityLines.push(`${city.austerity[0]}.`);
+  if (city?.oil?.share && city.oil.from > 0) {
+    const move = city.oil.to / city.oil.from - 1;
+    if (move >= 0.07) cityLines.push(`Oil import prices jumped ${formatPct(move)}.`);
+    else if (move <= -0.07) cityLines.push(`Oil import prices fell ${formatPct(-move)}.`);
+  }
+  if (city?.protest) cityLines.push("A protest broke out. Some firms left.");
+  if (city) {
+    const bits: string[] = [];
+    const pct = (cover: number) => `${Math.round(cover * 100)}%`;
+    const hit = (n: number) => n.toFixed(1).replace(/\.0$/, "");
+    if ((city.covers.power ?? 1) < 1) {
+      bits.push(
+        `rolling blackouts (power ${pct(city.covers.power)}, about ${hit(city.shorts?.power ?? shortfallPain(city.covers.power))} stability)`,
+      );
+    }
+    if ((city.covers.water ?? 1) < 1) {
+      bits.push(
+        `water rationing and health strain (water ${pct(city.covers.water)}, about ${hit(city.shorts?.water ?? shortfallPain(city.covers.water))} stability)`,
+      );
+    }
+    if ((city.covers.waste ?? 1) < 1) {
+      bits.push(
+        `garbage piling up (waste ${pct(city.covers.waste)}, about ${hit(city.shorts?.waste ?? shortfallPain(city.covers.waste))} stability)`,
+      );
+    }
+    if (bits.length === 1) cityLines.push(`${bits[0]![0]!.toUpperCase()}${bits[0]!.slice(1)}.`);
+    else if (bits.length > 1) cityLines.push(`Utilities are short: ${bits.join("; ")}.`);
+  }
+  const loanLine = sentences.find((line) => line.includes("taken to cover")) ?? "";
+  const priceLine = sentences.find((line) => line.startsWith("Prices")) ?? "";
+  const jobsNow = next.jobs;
+  let aiLine = "";
+  if (jobsNow && jobsNow.frozen >= 40) {
+    aiLine = `Firms left ${formatInt(jobsNow.frozen)} openings unfilled as AI took the work.`;
+    if (jobsNow.youthUnemployment >= 0.2) {
+      aiLine = `${aiLine.slice(0, -1)}; ${formatPct(jobsNow.youthUnemployment)} of young people looking have no job.`;
+    }
+  }
+  let gapLine = "";
+  if (jobsNow) {
+    const gap = jobsGap([
+      ...prev.history,
+      {
+        year: prev.year + 1,
+        unemployment: next.unemployment,
+        avgWage: next.avgWage,
+        taxRevenue: next.taxRevenue,
+        spending: next.spending,
+        stability: next.stability,
+        population: prev.population,
+        treasury: next.treasury,
+        employed: next.employed,
+        laborForce: next.laborForce,
+        output: jobsNow.output,
+        aiJobs: jobsNow.aiJobs,
+      },
+    ]);
+    if (gap && gap.gap >= next.laborForce * 0.03) {
+      gapLine = `Output growth says the city should have ${formatInt(gap.gap)} more jobs than it does.`;
+    }
+  }
+  // Firms' own payments under the off-ramp, told right after the AI jobs line.
+  const paid = (next.firmPaid?.retrain ?? 0) + (next.firmPaid?.dividend ?? 0);
+  const firmLine =
+    paid > 0
+      ? `Firms paid ${formatMarks(paid)} of machine profit into retraining and a dividend. Their adoption did not slow.`
+      : "";
+  const picked = [
+    ...cityLines,
+    lead,
+    jobless,
+    aiLine,
+    firmLine,
+    priceLine,
+    money,
+    loanLine,
+    gapLine,
+    stable,
+  ].filter((line, index, all) => line && all.indexOf(line) === index);
+  return picked.slice(0, 7).join(" ");
+}
+
+function nextStability(
+  prev: Ledger,
+  econ: Project,
+  treasury: number,
+  newTechCount: number,
+  techs: Record<TechId, TechState>,
+  fiscal: {
+    rescued: boolean;
+    taken: number;
+    debt: number;
+    austerity?: boolean;
+    social?: number;
+  } = {
+    rescued: false,
+    taken: 0,
+    debt: 0,
+  },
+): number {
+  const u = econ.unemployment;
+  const price = econ.goodsRatio;
+  let delta = 0;
+  const deal = dealOf(prev.policies);
+  const needs =
+    prev.policies.stipend ||
+    prev.policies.dividend ||
+    prev.policies.ownership === "citizens" ||
+    deal === "offramp";
+  if (u > 0.09) delta += (0.09 - u) * (needs ? 28 : 64);
+  else if (u < 0.045) delta += 0.4;
+
+  // Cheaper goods help people who can still buy them. Without a stipend,
+  // dividend, or resident ownership, the unemployed do not get that bonus.
+  const priceGain = clamp(Math.max(0, 1 - price) * 26, 0, 11);
+  // A stipend pays the bills, not for a reason to get up. With many people idle, cheap goods count for less.
+  if (needs) delta += priceGain * (1 - clamp((u - 0.1) * 1.5, 0, 0.25));
+  else {
+    delta += priceGain * clamp(1 - u, 0, 1);
+    if (u > 0.08 && price < 0.98) delta -= (0.98 - price) * (u - 0.08) * 28;
+  }
+
+  // Young people shut out of first jobs, and displaced desk workers, are loud and organized.
+  const jobs = econ.jobs;
+  if (jobs) {
+    const yu = jobs.youthUnemployment;
+    if (yu > 0.18) delta -= Math.min(needs ? 2.5 : 5, (yu - 0.18) * (needs ? 6 : 14));
+    const desk = jobs.officeJobless / Math.max(1, econ.laborForce);
+    delta -= Math.min(needs ? 1.5 : 3.5, desk * (needs ? 24 : 45));
+  }
+  if (prev.policies.stipend) delta += 4.2 + (u > 0.08 ? Math.min(3.2, (u - 0.08) * 24) : 0);
+  if (prev.policies.dividend) delta += 3.6;
+  if (deal === "offramp" && !prev.policies.dividend && (econ.firmPaid?.dividend ?? 0) > 0) {
+    const full = Math.max(1, programCosts(prev.population, econ.unemployed).dividend);
+    delta += 3.6 * clamp((econ.firmPaid?.dividend ?? 0) / full, 0, 1);
+  }
+  if (prev.policies.ownership === "citizens" && econ.profit > 0) delta += 2.4;
+  if (prev.policies.works) delta += 1.1;
+  const anyLive = TECHS.some((tech) => techs[tech.id].activeYears > 0);
+  if (prev.policies.retrain && anyLive) delta += 1.6;
+  if (deal === "offramp" && !prev.policies.retrain) delta += 1.2;
+  if (prev.policies.wageFloor && u < 0.1) delta += 0.6;
+  if (prev.policies.wageFloor && u > 0.16) delta -= 1.2;
+  // Stacked social programs overlap: the first ones are felt, extras add less.
+  const stack = [
+    prev.policies.stipend,
+    prev.policies.dividend,
+    prev.policies.works,
+    prev.policies.retrain,
+    asPublicHiring(prev.policies.publicHiring) !== "off",
+    prev.policies.ownership === "citizens",
+    deal === "offramp" && !prev.policies.dividend && !prev.policies.retrain,
+  ].filter(Boolean).length;
+  if (stack >= 5) delta -= 3.5;
+  else if (stack >= 4) delta -= 2.4;
+  else if (stack >= 3) delta -= 0.4;
+  // Brackets: the middle class and the poor feel a high tax every year; the wealthy grumble but leave instead.
+  const bands = taxBrackets(prev.policies);
+  if (bands.middle === "high") delta -= 1.2;
+  if (bands.poor === "high") delta -= 1.6;
+  if (bands.poor === "low") delta += 0.4;
+  if (bands.rich === "high") delta -= 0.5;
+  // A heavy overall tax burden wears on everyone year after year once two or more brackets sit high.
+  const burden = incomeRate(prev.policies);
+  if (burden > 0.3) delta -= Math.min(2.5, (burden - 0.3) * 90);
+  if (bands.rich === "high" || bands.middle === "high" || bands.poor === "high") {
+    // Sitting on a huge surplus under a high tax looks like over-collection.
+    if (treasury > 400_000_000) delta -= 1.4;
+    if (treasury > 800_000_000) delta -= 1.2;
+  }
+  if (bands.middle === "low" && !prev.policies.works && !prev.policies.stipend) delta -= 0.4;
+  // Shops closing under a heavy commerce tax are noticed.
+  if (asTaxBand(prev.policies.taxCommerce) === "high") delta -= 0.4;
+  if (prev.policies.gates === "open" && u > 0.15) delta -= 1.7;
+  if (prev.policies.gates === "tight" && u > 0.11) delta += 0.8;
+  const goods = (econ.automatons * AUTOMATON_OUTPUT) / Math.max(1, econ.laborForce);
+  if (price >= 0.98) delta += clamp(goods * 1.2, 0, 2);
+  if (newTechCount > 0) {
+    if (needs) delta -= Math.min(2, newTechCount * 0.2);
+    else delta -= Math.min(7, newTechCount * 0.7 + Math.max(0, u - 0.07) * 20);
+  }
+  if (fiscal.rescued) delta -= 2 + Math.min(10, fiscal.taken * 2);
+  if (fiscal.austerity) delta -= 6;
+  if (fiscal.debt > LOAN_SIZE) {
+    delta -= Math.min(18, (fiscal.debt - LOAN_SIZE) / 50_000_000);
+  }
+  if (treasury < 0) delta -= 4 + Math.min(12, -treasury / 8_000_000);
+  const prevReal = prev.realWage || prev.avgWage;
+  if (econ.realWage < prevReal * 0.97) delta -= 1;
+  if (econ.realWage > prevReal * 1.04 && u < 0.12) delta += 0.4;
+  const infl = econ.inflation;
+  if (infl > 0.035) {
+    const excess = infl - 0.035;
+    delta -= excess * 70 + excess * excess * 350;
+  }
+  if (infl < -0.01) {
+    const gap = -0.01 - infl;
+    delta -= gap * 35 + (u > 0.08 ? gap * 25 : 0);
+  }
+  // Utilities under 100% mean outages, rationing, or garbage in the streets. The pain grows if it lasts.
+  const outages = utilityShortPain(
+    prev.covers ?? { power: 1, water: 1, waste: 1 },
+    asShortYears(prev.shortYears),
+  );
+  delta -= outages.total;
+  if (prev.crime > 22) delta -= (prev.crime - 22) * 0.09;
+  if (prev.protest) delta -= 5;
+  // Crowding and a heavy police hand.
+  delta += fiscal.social ?? 0;
+  const shock =
+    newTechCount >= 3 ||
+    fiscal.rescued ||
+    fiscal.taken >= 2 ||
+    fiscal.austerity ||
+    fiscal.debt > 400_000_000 ||
+    treasury < 0 ||
+    infl > 0.1;
+  delta = clamp(delta, shock ? -20 : -12, 8);
+  return clamp(Math.round(prev.stability + delta), 0, 100);
+}

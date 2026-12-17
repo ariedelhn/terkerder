@@ -1,0 +1,499 @@
+import type { EnergyState } from "../energy.ts";
+import { PROFIT_TAKE, TAX_RATES } from "./constants.ts";
+
+export type Ownership = keyof typeof PROFIT_TAKE;
+
+export type TaxBand = keyof typeof TAX_RATES;
+
+/** Income-tax brackets. `tax` is the middle class, kept under its old name so older saves read as before. */
+export type Bracket = "rich" | "middle" | "poor";
+
+export type Homebuild = "off" | "some" | "big";
+
+export type Gates = "open" | "steady" | "tight";
+
+export type CharterId = "census" | "safety" | "docks";
+
+export type SectorId =
+  | "housing"
+  | "transport"
+  | "food"
+  | "energy"
+  | "services"
+  | "government"
+  | "health"
+  | "education"
+  | "law"
+  | "office";
+
+export type TechId =
+  | "housing"
+  | "transport"
+  | "food"
+  | "energy"
+  | "services"
+  | "government"
+  | "health"
+  | "education"
+  | "law"
+  | "office";
+
+/** How hard the city hires into health, schools, and city hall to soak up displaced workers. */
+export type PublicHiring = "off" | "some" | "big";
+
+export type Police = "low" | "normal" | "strong";
+
+export type UnrestWave = {
+  /** Year the wave broke out. Its damage counts in the years after. */
+  started: number;
+  /** Years of damage still to come. */
+  yearsLeft: number;
+  length: number;
+  /** Share of shop, office, freight, and building output lost to blockades. */
+  cut: number;
+  /** Share of shop jobs closed by looting at the start. Shops reopen as the wave ends. */
+  closed: number;
+  /** The stability line that set it off. */
+  line: number;
+};
+
+export type UnrestState = {
+  /** Lines already crossed on the way down. A line re-arms once stability climbs back above it. */
+  fired: number[];
+  /** Years left before a new wave can start. */
+  cooldown: number;
+  wave: UnrestWave | null;
+  /** Lines crossed during a cooldown: no wave, so the player has time to react. */
+  calmed: number[];
+  /** Lingering anger at recent tax hikes, in stability points this year. Missing on older saves. */
+  taxAnger?: number;
+  /**
+   * Worst protest line crossed in the year just closed. Set even when the cooldown blocked a new wave,
+   * so the cutscene can show the city's mood without a second round of damage. Missing on older saves.
+   */
+  flare?: UnrestFlare | null;
+};
+
+/** A protest-line crossing in a closed year, for the cutscene. */
+export type UnrestFlare = {
+  year: number;
+  line: number;
+  /** False when the cooldown blocked a new wave: the scene is mood only. */
+  punished: boolean;
+  /** The player already dismissed this year's cutscene. */
+  seen?: boolean;
+};
+
+export type MigrationState = {
+  /** Recent arrivals still looking for work and a home. They count as job seekers but barely as customers yet. */
+  newcomers: number;
+  /** People the city's homes can hold. */
+  housing: number;
+  /** How far the open- or tight-gates effect on hiring has built up, from -1 (tight) to 1 (open). */
+  gateRamp: number;
+  /** Home price index, 100 at the census. Climbs when arrivals outrun the homes built. Missing on older saves. */
+  price?: number;
+  /** Years in a row the gates have been open. The jobs newcomers bring arrive from the third year. */
+  openYears?: number;
+};
+
+export type Policies = {
+  /** Middle-class income tax. Older saves had one band for everyone; it fills all three brackets. */
+  tax: TaxBand;
+  /** Income tax on the wealthiest. Missing on older saves: same as `tax`. */
+  taxRich: TaxBand;
+  /** Income tax on the poor. Missing on older saves: same as `tax`. */
+  taxPoor: TaxBand;
+  /** Industry taxes: heavy industry and polluters, shops and commerce, tech and AI firms. Missing on older saves: mid. */
+  taxHeavy: TaxBand;
+  taxCommerce: TaxBand;
+  taxTech: TaxBand;
+  /** City home building program. Missing on older saves: off. */
+  homebuild: Homebuild;
+  gates: Gates;
+  stipend: boolean;
+  dividend: boolean;
+  works: boolean;
+  retrain: boolean;
+  wageFloor: boolean;
+  /** Who receives the profit the machines create. */
+  ownership: Ownership;
+  /** Public jobs in health, education, and government for displaced workers. Missing on older saves. */
+  publicHiring: PublicHiring;
+  /** A levy on AI that firms adopt on their own. Halves their pace. Missing on older saves. */
+  aiLevy: boolean;
+  /**
+   * What firms are asked to do about the jobs their own AI takes.
+   * Missing on older saves: the levy if `aiLevy` is on, otherwise hands off.
+   */
+  firmDeal: FirmDeal;
+  /** Police budget. Strong police shorten protest waves but cost money and a little goodwill. Missing on older saves. */
+  police: Police;
+};
+
+export type TechState = { on: boolean; activeYears: number };
+
+export type SectorSnap = {
+  id: SectorId;
+  employed: number;
+  wage: number;
+  prevEmployed: number | null;
+  /** Machines that replaced workers. Each one makes ten times the goods. */
+  automatons: number;
+};
+
+export type Transition = {
+  /** Adults still out of the automated industries. */
+  laidOff: number;
+  /** People moving into the new jobs. Zero unless retraining is on. */
+  retraining: number;
+  /** Jobs that exist only because the machines exist. */
+  tenders: number;
+};
+
+export type SpendParts = {
+  standing: number;
+  stipend: number;
+  dividend: number;
+  works: number;
+  retrain: number;
+  services: number;
+  interest: number;
+  construction: number;
+  principal: number;
+  /** Energy research funded this year. Missing on older saves. */
+  research: number;
+  /** Wages of the extra public jobs hired to soak up displaced workers. Missing on older saves. */
+  publicJobs: number;
+  /** Police budget. Older saves had it inside standing services. */
+  police: number;
+  /** City home building. Missing on older saves. */
+  homes?: number;
+};
+
+export type ServiceId = "power" | "water" | "waste";
+
+export type ServicePlant = {
+  plants: number;
+  auto: number;
+  staged: number;
+  stagedAuto: boolean;
+};
+
+export type Works = Record<ServiceId, ServicePlant>;
+
+export type ServiceCover = Record<ServiceId, number>;
+
+export type CityLoan = {
+  id: string;
+  name: string;
+  rate: number;
+  original: number;
+  balance: number;
+  paid: number;
+  term: number;
+  payment: number;
+};
+
+export type ServiceOutlook = {
+  demand: number;
+  capacity: number;
+  cover: number;
+  nextDemand: number;
+  nextCover: number;
+};
+
+/** Years each utility has been under 100% cover, counting this short year. Missing on older saves. */
+export type ShortYears = Record<ServiceId, number>;
+
+export type YearMark = {
+  year: number;
+  unemployment: number;
+  avgWage: number;
+  taxRevenue: number;
+  spending: number;
+  stability: number;
+  population: number;
+  treasury: number;
+  employed: number;
+  /** People looking for work. Missing on cities saved before ages were counted. */
+  laborForce?: number;
+  /** Yearly running cost of each utility. Missing on years saved before the split. */
+  powerCost?: number;
+  waterCost?: number;
+  wasteCost?: number;
+  /** 100 is the opening census. Cumulative price level. */
+  priceIndex?: number;
+  profit?: number;
+  realWage?: number;
+  /** Yearly inflation rate, e.g. 0.02 for 2%. */
+  inflation?: number;
+  /** Real price of imported oil, 1 at the census. */
+  oilPrice?: number;
+  /** Real output in census coins. Drives the expected-jobs line. Missing on older years. */
+  output?: number;
+  /** Unemployment among teens and people in their early twenties. */
+  youthUnemployment?: number;
+  /** Home price index, 100 at the census. */
+  homePrice?: number;
+  /** Jobs firms have handed to AI on their own. */
+  aiJobs?: number;
+  /** Extra public jobs filled to soak up displaced workers. */
+  publicJobs?: number;
+  /** Booked utility cover this year. Missing on older saved years. */
+  covers?: ServiceCover;
+  /** True if a protest was running or broke out. Missing on older saved years. */
+  protest?: boolean;
+};
+
+export type AiState = {
+  /** Share of each sector's jobs firms have handed to AI on their own, 0 up to that sector's ceiling. */
+  adoption: Record<SectorId, number>;
+  /** Young entrants shut out because firms stopped refilling jobs. Fades as those cohorts age. */
+  youthGap: number;
+};
+
+export type JobsView = {
+  /** Teens and people in their early twenties who are looking for work. */
+  youthLooking: number;
+  youthUnemployed: number;
+  youthUnemployment: number;
+  /** Jobs firms have handed to AI on their own, at today's city size. */
+  aiJobs: number;
+  /** Positions that came open this year and were not refilled because AI took the work. */
+  frozen: number;
+  /** Extra public jobs filled in health, education, and government. */
+  publicJobs: number;
+  /** Displaced office workers who took lower-paid service and shop work. */
+  downshift: number;
+  /** Displaced office workers still without work. They are louder than most. */
+  officeJobless: number;
+  /** Real output in census coins. */
+  output: number;
+};
+
+export type FirmDeal = "handsOff" | "levy" | "offramp";
+
+export type FirmPaid = { retrain: number; dividend: number };
+
+export type JobsGap = { expected: number; actual: number; gap: number; elasticity: number };
+
+export type AgeId = "children" | "teens" | "adults" | "seniors";
+
+export type Ages = Record<AgeId, number> & {
+  looking: Record<AgeId, number>;
+};
+
+export type StatuteEvent = {
+  year: number;
+  label: string;
+};
+
+export type Ledger = {
+  version: 1;
+  year: number;
+  population: number;
+  treasury: number;
+  stability: number;
+  unemployment: number;
+  avgWage: number;
+  taxRevenue: number;
+  spending: number;
+  spend: SpendParts;
+  employed: number;
+  laborForce: number;
+  ages: Ages;
+  sectors: SectorSnap[];
+  policies: Policies;
+  techs: Record<TechId, TechState>;
+  works: Works;
+  /** Power plant mix, energy research, and the oil price. */
+  energy: EnergyState;
+  /** AI that firms adopt on their own, and the young people it shuts out. */
+  ai: AiState;
+  /** This year's AI and labor detail: youth jobless, frozen hiring, public jobs, downshift. */
+  jobs: JobsView;
+  /** Protest waves: lines crossed, the cooldown, and any wave still hurting business. */
+  unrest: UnrestState;
+  /** Newcomers still settling in, and how many people the city's homes hold. */
+  migration: MigrationState;
+  /** 100 at the opening census. Cumulative price level. */
+  priceIndex: number;
+  /** Yearly inflation rate, e.g. 0.02 for 2%. */
+  inflation: number;
+  /** Nominal wage scale vs the census. Lags the price level. */
+  wageScale: number;
+  /** Profit left after wages. Taxed, or paid out, depending on ownership. */
+  profit: number;
+  /** Machine profit firms spent on retraining and a dividend. Not city spending. */
+  firmPaid?: FirmPaid;
+  /** Nominal wage divided by the price index / 100. What a paycheck buys. */
+  realWage: number;
+  transition: Transition;
+  loans: CityLoan[];
+  debt: number;
+  crime: number;
+  protest: boolean;
+  covers: ServiceCover;
+  /** Years each utility has been under 100% cover. Missing on older saves. */
+  shortYears?: ShortYears;
+  bulletin: string;
+  hasClosedYear: boolean;
+  deltas: {
+    unemployment: number | null;
+    avgWage: number | null;
+    taxRevenue: number | null;
+    stability: number | null;
+  };
+  /** Closed years, including the opening census. */
+  history: YearMark[];
+  /** Statutes on the year they took effect, not the year they were switched. */
+  events: StatuteEvent[];
+  /** Rules that produced the current year's books. Edits stay on `policies` until the next close. */
+  enacted: Policies;
+  enactedTech: Record<TechId, boolean>;
+  /**
+   * City carried forward under the statutes from before the latest change.
+   * Null until a statute actually takes effect.
+   */
+  shadow: Ledger | null;
+  /** KPI path of `shadow`, one mark per year since the latest statute. */
+  pace: YearMark[] | null;
+};
+
+export type SectorDef = {
+  id: SectorId;
+  name: string;
+  detail: string;
+  baseSlots: number;
+  baseWage: number;
+  exposure: number;
+  tech: TechId;
+};
+
+export type YearForces = {
+  slot: Record<SectorId, number>;
+  participation: number;
+  friction: number;
+  migration: number;
+  trade: number;
+  pay: number;
+};
+
+export type Project = {
+  sectors: SectorSnap[];
+  employed: number;
+  laborForce: number;
+  ages: Ages;
+  unemployed: number;
+  unemployment: number;
+  avgWage: number;
+  taxRevenue: number;
+  spending: number;
+  spend: SpendParts;
+  wanted: number;
+  automatons: number;
+  priceIndex: number;
+  inflation: number;
+  wageScale: number;
+  /** Automation abundance, 1 at the census. Used as a disinflationary force, not the CPI. */
+  goodsRatio: number;
+  profit: number;
+  realWage: number;
+  firmPaid: FirmPaid;
+  transition: Transition;
+  jobs: JobsView;
+  youthGap: number;
+};
+
+export type PriceDrivers = {
+  prevInflation: number;
+  unemployment: number;
+  covers: ServiceCover;
+  goodsRatio: number;
+  prevGoodsRatio: number;
+  gdp: number;
+  deficit: number;
+  transfers: number;
+  moneyFinancing: number;
+  /** Inflation pushed by imported oil prices. */
+  oilShock?: number;
+};
+
+export type DemandExtra = {
+  /** Built-up gate effect, -1 to 1. Defaults to the full effect of the current gates. */
+  gateRamp?: number;
+  /** Residents who create jobs this year: settled people plus a part of the newcomers. */
+  demandPop?: number;
+  /** Protest blockades: share of output lost by sector. */
+  cut?: Partial<Record<SectorId, number>>;
+  /** Share of shop jobs closed by looting. */
+  closed?: number;
+  /** Years retraining has been in force, for the three-year ramp. */
+  retrainYears?: number;
+  /** Share of the open-gates hiring boost that has arrived: none in the first two open years. */
+  jobRamp?: number;
+  /** Years the wealthy have been taxed high: investors leave a little more each year. */
+  richYears?: number;
+  /** Newcomers in the first two open years: they look for work but no one hires them yet. */
+  unhired?: number;
+};
+
+export type Demand = {
+  slots: number[];
+  /** Public jobs added to each sector by the public hiring lever. */
+  sponge: number[];
+  displaced: number;
+  officeDisplaced: number;
+  downshift: number;
+  absorb: number;
+};
+
+export type TrailInput = Omit<
+  Ledger,
+  | "history"
+  | "events"
+  | "enacted"
+  | "enactedTech"
+  | "shadow"
+  | "pace"
+  | "ages"
+  | "works"
+  | "loans"
+  | "debt"
+  | "crime"
+  | "protest"
+  | "covers"
+  | "inflation"
+  | "wageScale"
+  | "energy"
+  | "ai"
+  | "jobs"
+  | "unrest"
+  | "migration"
+> &
+  Partial<
+    Pick<
+      Ledger,
+      | "history"
+      | "events"
+      | "enacted"
+      | "enactedTech"
+      | "shadow"
+      | "pace"
+      | "ages"
+      | "works"
+      | "loans"
+      | "debt"
+      | "crime"
+      | "protest"
+      | "covers"
+      | "inflation"
+      | "wageScale"
+      | "energy"
+      | "ai"
+      | "jobs"
+      | "unrest"
+      | "migration"
+    >
+  >;
