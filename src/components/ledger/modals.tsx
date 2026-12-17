@@ -15,12 +15,12 @@ export function Modals({ game, stability, word }: { game: Game; stability: numbe
           aria-modal="true"
           aria-labelledby="restart-title"
         >
-          <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
+          <div className="modal-col mx-auto flex w-full max-w-md flex-1 flex-col">
             <h2 id="restart-title" className="pt-6 text-3xl font-medium tracking-tight">
               New game
             </h2>
             <p className="mt-2 text-base text-muted-foreground">
-              This does not delete your game.saves. The city you are playing is replaced. Pick a
+              This does not delete your saves. The city you are playing is replaced. Pick a
               charter.
             </p>
             <div className="mt-6 flex flex-col gap-3">
@@ -96,7 +96,7 @@ export function Modals({ game, stability, word }: { game: Game; stability: numbe
           aria-modal="true"
           aria-labelledby="save-title"
         >
-          <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
+          <div className="modal-col mx-auto flex w-full max-w-md flex-1 flex-col">
             <h2 id="save-title" className="pt-6 text-3xl font-medium tracking-tight">
               Save game
             </h2>
@@ -162,7 +162,7 @@ export function Modals({ game, stability, word }: { game: Game; stability: numbe
           aria-labelledby="saves-title"
           data-testid="load-screen"
         >
-          <div className="mx-auto flex h-full min-h-0 w-full max-w-md flex-col">
+          <div className="modal-col mx-auto flex h-full min-h-0 w-full max-w-md flex-col">
             <div className="flex shrink-0 items-start justify-between gap-3 pt-4">
               <h2 id="saves-title" className="text-3xl font-medium tracking-tight">
                 Load game
@@ -186,7 +186,7 @@ export function Modals({ game, stability, word }: { game: Game; stability: numbe
             >
               {game.saves.length === 0 ? (
                 <p className="rounded-xl border border-border bg-card px-4 py-4 text-base text-muted-foreground">
-                  No game.saves yet. Use Save game before you try something risky.
+                  No saves yet. Use Save game before you try something risky.
                 </p>
               ) : (
                 game.saves.map((slot) => (

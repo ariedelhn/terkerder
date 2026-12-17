@@ -155,3 +155,92 @@
     transform: none;
   }
 }
+
+/* ---- Wider screens: tablets and desktop browsers ----
+   Phones (under 600px wide) keep the compact layout untouched. */
+
+/* Tablet portrait and other mid-size screens: roomier centered overlays. */
+@media (min-width: 600px) {
+  .hud-col {
+    max-width: 34rem;
+  }
+  .status-sheet,
+  .menu-col,
+  .modal-col {
+    max-width: 36rem;
+  }
+  .screen-panel {
+    max-width: 40rem;
+  }
+  .grid-col {
+    max-width: min(40rem, calc(100dvh - var(--hud-top, 0px) - var(--hud-bottom, 0px) - 4rem));
+  }
+}
+
+/* Landscape tablets and desktop: full-width top bar, side panels, city stays visible. */
+@media (min-width: 960px) and (orientation: landscape) {
+  .hud-col {
+    max-width: none;
+    padding-inline: 0.5rem;
+  }
+  .footer-col {
+    max-width: 26rem;
+    padding-inline: 0;
+  }
+
+  .sheet-scrim,
+  .menu-scrim {
+    background: transparent;
+  }
+  .status-sheet {
+    margin-left: 1rem;
+    margin-right: auto;
+    max-width: 30rem;
+    border: 1px solid rgb(255 255 255 / 0.12);
+    border-top: 0;
+    border-radius: 0 0 1rem 1rem;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  }
+  .menu-col {
+    margin-left: auto;
+    margin-right: 0.75rem;
+    margin-top: 0.5rem;
+    max-width: 24rem;
+    border: 1px solid rgb(255 255 255 / 0.15);
+    border-radius: 1rem;
+    background: rgb(12 18 24 / 0.88);
+    padding: 0.75rem;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  }
+
+  .screen-panel {
+    left: auto;
+    right: 0.75rem;
+    width: clamp(26rem, 38vw, 32rem);
+    max-width: none;
+    margin-inline: 0;
+    background: rgb(12 18 24 / 0.9);
+  }
+
+  /* Keep the map's own buttons and minimap clear of the side panel. */
+  /* The side panel leaves the map usable, so keep the map buttons and minimap
+     visible and move them (and the menu drawer) clear of it. */
+  [data-testid="game-root"]:has([data-testid="screen-panel"]) [data-testid="iso-city"] .transition-opacity,
+  [data-testid="game-root"]:has([data-testid="screen-panel"]) [data-testid="city-map"] .transition-opacity {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  [data-testid="game-root"]:has([data-testid="screen-panel"]) [data-testid="iso-city"] > div.absolute.right-2,
+  [data-testid="game-root"]:has([data-testid="screen-panel"]) [data-testid="iso-minimap"],
+  [data-testid="game-root"]:has([data-testid="screen-panel"]) [data-testid="city-map"] > div.absolute.right-2,
+  [data-testid="game-root"]:has([data-testid="screen-panel"]) .menu-col {
+    margin-right: calc(clamp(26rem, 38vw, 32rem) + 1.5rem);
+  }
+
+  .modal-col {
+    max-width: 34rem;
+  }
+  .grid-col {
+    max-width: min(44rem, calc(100dvh - var(--hud-top, 0px) - var(--hud-bottom, 0px) - 4rem));
+  }
+}

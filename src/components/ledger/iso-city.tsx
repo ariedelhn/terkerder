@@ -6,6 +6,7 @@ import {
   BLOCK,
   buildIsoWorld,
   clampView,
+  defaultZoom,
   crowdSpots,
   hallView,
   hotSpots,
@@ -432,11 +433,21 @@ export function IsoCity({
       const nh = Math.max(1, Math.round(rect.height));
       dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       if (nw === vw && nh === vh && canvas!.width === Math.round(nw * dpr)) return;
+      const ow = vw;
+      const oh = vh;
       vw = nw;
       vh = nh;
       canvas!.width = Math.round(vw * dpr);
       canvas!.height = Math.round(vh * dpr);
-      viewRef.current = viewRef.current ? clampView(viewRef.current, vw, vh) : hallView(vw, vh);
+      if (!viewRef.current) {
+        viewRef.current = hallView(vw, vh);
+      } else if (ow > 1 && oh > 1) {
+        // Window or orientation changed: rescale the zoom so the city keeps the same framing.
+        const k = defaultZoom(vw, vh) / defaultZoom(ow, oh);
+        viewRef.current = clampView({ ...viewRef.current, zoom: viewRef.current.zoom * k }, vw, vh);
+      } else {
+        viewRef.current = clampView(viewRef.current, vw, vh);
+      }
       viewKey = "";
       kick();
     }

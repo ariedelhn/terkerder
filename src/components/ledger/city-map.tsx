@@ -422,7 +422,7 @@ export function CityMap({ ledger, covered = false }: { ledger: Ledger; covered?:
             paddingBottom: "calc(var(--hud-bottom, 0px) + 48px)",
           }}
         >
-          <div className="mx-auto w-full max-w-md px-3">
+          <div className="grid-col mx-auto w-full max-w-md px-3">
             <GridMap ledger={ledger} map={map} selected={selected ?? null} onSelect={onPick} />
             <ul className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 px-0.5" aria-label="Map legend">
               {LEGEND.map((item) => (

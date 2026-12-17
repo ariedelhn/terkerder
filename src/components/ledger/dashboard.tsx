@@ -116,7 +116,7 @@ export function Dashboard() {
           className="safe-top pointer-events-auto relative z-20 shrink-0 border-b border-white/10 bg-[#0c1218]/70 px-3 pb-2"
           data-testid="status-bar"
         >
-          <div className="mx-auto flex w-full max-w-md items-center gap-2">
+          <div className="hud-col mx-auto flex w-full max-w-md items-center gap-2">
             <button
               type="button"
               className="min-h-12 min-w-0 flex-1 rounded-xl px-1 text-left"
@@ -180,7 +180,7 @@ export function Dashboard() {
         <div className="relative z-10 min-h-0 flex-1">
           {sheetOpen ? (
             <div
-              className="pointer-events-auto absolute inset-0 overflow-y-auto overscroll-contain bg-black/45"
+              className="sheet-scrim pointer-events-auto absolute inset-0 overflow-y-auto overscroll-contain bg-black/45"
               data-testid="status-sheet-scrim"
               onClick={(event) => {
                 if (event.target === event.currentTarget) setSheetOpen(false);
@@ -189,7 +189,7 @@ export function Dashboard() {
               <section
                 id="status-sheet"
                 aria-label="City status"
-                className="mx-auto flex w-full max-w-md flex-col gap-2 border-b border-white/10 bg-[#0c1218]/85 px-4 py-3"
+                className="status-sheet mx-auto flex w-full max-w-md flex-col gap-2 border-b border-white/10 bg-[#0c1218]/85 px-4 py-3"
                 data-testid="status-sheet"
               >
                 <p className="text-sm tabular-nums text-muted-foreground">
@@ -278,7 +278,7 @@ export function Dashboard() {
           {menuOpen ? (
             <nav
               id="city-menu"
-              className="pointer-events-auto absolute inset-0 overflow-y-auto overscroll-contain bg-black/45"
+              className="menu-scrim pointer-events-auto absolute inset-0 overflow-y-auto overscroll-contain bg-black/45"
               aria-label="City menu"
               data-testid="city-menu"
               onClick={(event) => {
@@ -286,7 +286,7 @@ export function Dashboard() {
               }}
             >
               <div
-                className="mx-auto flex w-full max-w-md flex-col gap-2 px-4 pt-3 pb-6"
+                className="menu-col mx-auto flex w-full max-w-md flex-col gap-2 px-4 pt-3 pb-6"
                 onClick={(event) => {
                   if (event.target === event.currentTarget) setMenuOpen(false);
                 }}
@@ -334,7 +334,7 @@ export function Dashboard() {
 
           {game.tab && !menuOpen ? (
             <section
-              className="pointer-events-auto absolute inset-x-2 top-2 bottom-2 mx-auto flex max-w-md flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0c1218]/80 shadow-xl"
+              className="screen-panel pointer-events-auto absolute inset-x-2 top-2 bottom-2 mx-auto flex max-w-md flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0c1218]/80 shadow-xl"
               aria-label={panelTitle}
               data-testid="screen-panel"
             >
@@ -570,7 +570,7 @@ export function Dashboard() {
           ref={footerRef}
           className="safe-bottom pointer-events-auto relative z-20 shrink-0 border-t border-white/10 bg-[#0c1218]/70"
         >
-          <div className="mx-auto flex w-full max-w-md flex-col gap-2 px-4 py-2">
+          <div className="hud-col footer-col mx-auto flex w-full max-w-md flex-col gap-2 px-4 py-2">
             <button
               type="button"
               className="flex min-h-16 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-accent-foreground"
@@ -579,7 +579,7 @@ export function Dashboard() {
               onClick={game.advanceYear}
             >
               <span className="text-lg font-semibold">
-                {game.fallen ? "The city has game.fallen" : "Advance year"}
+                {game.fallen ? "The city has fallen" : "Advance year"}
               </span>
               <ArrowRight className="size-6" strokeWidth={1.75} aria-hidden="true" />
             </button>
