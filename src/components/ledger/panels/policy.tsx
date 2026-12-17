@@ -1,0 +1,306 @@
+import { worksJobCount, type FirmDeal } from "@/lib/sim/engine";
+import {
+  asHomebuild,
+  asPolice,
+  asTaxBand,
+  BRACKET_RATES,
+  CITIZEN_PAYOUT,
+  dealOf,
+  DIVIDEND_PER,
+  homebuildCost,
+  homePrice,
+  housingPressure,
+  LEVY_TAKE,
+  OFFRAMP_TAKE,
+  POLICE,
+  pollutionIndex,
+  programCosts,
+  publicHires,
+  PUBLIC_JOB_OVERHEAD,
+  rentPain,
+  STIPEND_PER,
+  taxBrackets,
+  type Gates,
+  type Ledger,
+  type Policies,
+} from "@/lib/sim/engine";
+import { formatInt, formatMarks } from "@/lib/sim/format";
+import { BandGroup, Choice, ChoiceGroup, ToggleRow } from "./policy-controls";
+import {
+  BRACKET_CHOICES,
+  BRACKET_OF,
+  HOMEBUILD_CHOICES,
+  INDUSTRY_DETAIL,
+  POLICE_CHOICES,
+  PUBLIC_HIRING_CHOICES,
+  TECH_DETAIL,
+} from "./policy-options";
+import { Outlay } from "./policy-parts";
+import { asHiring, displacedWorkers, publicPay } from "./policy-helpers";
+export function PolicyList({
+  ledger,
+  costs,
+  onPolicy,
+}: {
+  ledger: Ledger;
+  costs: ReturnType<typeof programCosts>;
+  onPolicy: <K extends keyof Policies>(key: K, value: Policies[K]) => void;
+}) {
+  const bands = taxBrackets(ledger.policies);
+  const taxAnger = ledger.unrest.taxAnger ?? 0;
+  const pollution = pollutionIndex(ledger);
+  const homebuild = asHomebuild(ledger.policies.homebuild);
+  const price = homePrice(ledger);
+  const machineBuilders = ledger.techs.housing?.on === true;
+  const gates = ledger.policies.gates;
+  const displacedNow = displacedWorkers(ledger);
+  const publicWage = publicPay(ledger);
+  const someCost =
+    publicHires("some", displacedNow, ledger.population) * publicWage * PUBLIC_JOB_OVERHEAD;
+  const hiringCost =
+    ledger.hasClosedYear && ledger.spend.publicJobs > 0
+      ? ledger.spend.publicJobs
+      : publicHires(asHiring(ledger.policies.publicHiring), displacedNow, ledger.population) *
+        publicWage *
+        PUBLIC_JOB_OVERHEAD;
+  return (
+    <div className="flex flex-col gap-4">
+      <section className="flex flex-col gap-3" data-testid="income-tax">
+        <h3 className="text-base font-semibold">Income tax</h3>
+        {BRACKET_CHOICES.map(([key, label]) => (
+          <BandGroup
+            key={key}
+            label={label}
+            value={bands[BRACKET_OF[key]]}
+            detail={(band) => `${Math.round(BRACKET_RATES[BRACKET_OF[key]][band] * 100)}%`}
+            onPick={(band) => onPolicy(key, band)}
+          />
+        ))}
+        <p className="text-sm text-muted-foreground" data-testid="tax-note">
+          The middle class pays most of the income tax and is angriest when it rises. Taxing the
+          poor brings in little but hurts stability most and pushes more people to look for work.
+          The wealthy pay a lot and protest little, but kept high for years, high earners and
+          investors slowly leave. Any raise costs stability the year it lands; the anger fades over
+          two or three years. Cuts win only a small bump.
+          {taxAnger >= 1
+            ? ` Anger from the last raise still costs about ${taxAnger.toFixed(1)} points a year.`
+            : ""}
+        </p>
+      </section>
+
+      <section className="flex flex-col gap-3" data-testid="industry-tax">
+        <h3 className="text-base font-semibold">Industry taxes</h3>
+        <BandGroup
+          label="Heavy industry and polluters"
+          value={asTaxBand(ledger.policies.taxHeavy)}
+          detail={(band) => INDUSTRY_DETAIL[band]}
+          onPick={(band) => onPolicy("taxHeavy", band)}
+        />
+        <BandGroup
+          label="Commerce and shops"
+          value={asTaxBand(ledger.policies.taxCommerce)}
+          detail={(band) => INDUSTRY_DETAIL[band]}
+          onPick={(band) => onPolicy("taxCommerce", band)}
+        />
+        <BandGroup
+          label="Tech and AI firms"
+          value={asTaxBand(ledger.policies.taxTech)}
+          detail={(band) => TECH_DETAIL[band]}
+          onPick={(band) => onPolicy("taxTech", band)}
+        />
+        <p className="text-sm text-muted-foreground" data-testid="industry-note">
+          A high polluter tax cleans the air (pollution {Math.round(pollution)}), which lifts health
+          and stability and brings in green revenue, but some factories close or leave. Commerce
+          taxed high closes shops. Tech taxed high slows AI investment and automation; it stacks
+          with the firm deal
+          {dealOf(ledger.policies) === "levy"
+            ? ", and the AI levy is on"
+            : dealOf(ledger.policies) === "offramp"
+              ? ". Firms are funding the off-ramp, so adoption is not slowed"
+              : ", and the AI levy is off"}
+          .
+        </p>
+      </section>
+
+      <ChoiceGroup label="Gates">
+        {(
+          [
+            ["open", "Open", "More arrivals"],
+            ["steady", "Steady", "Opening rule"],
+            ["tight", "Tight", "Slower growth"],
+          ] as const
+        ).map(([id, title, detail]) => (
+          <Choice
+            key={id}
+            pressed={gates === id}
+            title={title}
+            detail={detail}
+            onClick={() => onPolicy("gates", id as Gates)}
+          />
+        ))}
+      </ChoiceGroup>
+      <p className="-mt-2 text-sm text-muted-foreground" data-testid="housing-note">
+        Opening the gates strains the city first: newcomers look for work right away, so
+        unemployment rises and stability dips for the first two years. The hiring they bring arrives
+        from the third year. Homes are {Math.round(housingPressure(ledger) * 100)}% full
+        {housingPressure(ledger) > 1
+          ? ". The city is crowded: rents climb and stability suffers until builders catch up."
+          : ". Above 100%, crowding and rents hurt stability."}
+      </p>
+
+      <ChoiceGroup label="Home building">
+        {HOMEBUILD_CHOICES.map(([id, title]) => (
+          <Choice
+            key={id}
+            pressed={homebuild === id}
+            title={title}
+            detail={
+              id === "off"
+                ? "Builders only"
+                : `${formatMarks(homebuildCost({ homebuild: id }, ledger.population, ledger.techs))}/yr`
+            }
+            onClick={() => onPolicy("homebuild", id)}
+          />
+        ))}
+      </ChoiceGroup>
+      <p className="-mt-2 text-sm text-muted-foreground" data-testid="home-price-note">
+        Home prices stand at {Math.round(price)} (census year 100). They climb when arrivals outrun
+        new homes; above about 106, rent pain costs stability and makes protests likelier
+        {rentPain(price) > 0 ? ` (now about ${rentPain(price).toFixed(1)} points a year)` : ""}.
+        City home building adds homes every year.{" "}
+        {machineBuilders
+          ? "Site machines are on: prefab and robot builders make it about half the cost and half again as fast."
+          : "Automating Housing (prefab and robot builders) makes it cheaper and faster."}
+      </p>
+
+      <ChoiceGroup label="Police">
+        {POLICE_CHOICES.map(([id, title, detail]) => (
+          <Choice
+            key={id}
+            pressed={asPolice(ledger.policies.police) === id}
+            title={title}
+            detail={`${detail} · ${formatMarks(ledger.population * POLICE[id].perCapita * Math.max(ledger.wageScale ?? 1, 0.2))}`}
+            onClick={() => onPolicy("police", id)}
+          />
+        ))}
+      </ChoiceGroup>
+      <p className="-mt-2 text-sm text-muted-foreground" data-testid="police-note">
+        Each time stability falls past another 5-point line below 70, a protest wave breaks out:
+        road blockades and looting. Strong police end waves sooner and do less damage, but cost more
+        and people resent a heavy hand. A thin force saves money and lets waves run longer.
+      </p>
+
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <ToggleRow
+          title="Jobless stipend"
+          detail={`${formatInt(STIPEND_PER)} crypto coins a year for each unemployed worker. About ${formatMarks(costs.stipend)} at today's count.`}
+          on={ledger.policies.stipend}
+          onToggle={() => onPolicy("stipend", !ledger.policies.stipend)}
+        />
+        <ToggleRow
+          title="Citizen dividend"
+          detail={
+            ledger.policies.ownership === "citizens"
+              ? `Residents already receive ${Math.round(CITIZEN_PAYOUT * 100)}% of machine profit. This adds ${formatInt(DIVIDEND_PER)} crypto coins more for every resident.`
+              : `${formatInt(DIVIDEND_PER)} crypto coins a year for every resident, from taxes. About ${formatMarks(costs.dividend)} at today's size. It does not grow when the machines do.`
+          }
+          on={ledger.policies.dividend}
+          onToggle={() => onPolicy("dividend", !ledger.policies.dividend)}
+        />
+        <ToggleRow
+          title="Public works"
+          detail={`Adds about ${formatInt(worksJobCount(ledger.population))} construction and care jobs. Costs about ${formatMarks(costs.works)} crypto coins.`}
+          on={ledger.policies.works}
+          onToggle={() => onPolicy("works", !ledger.policies.works)}
+        />
+        <ToggleRow
+          title="Retraining"
+          detail="Does not stop the first layoffs. Over several years it opens jobs in services, health, and education."
+          on={ledger.policies.retrain}
+          onToggle={() => onPolicy("retrain", !ledger.policies.retrain)}
+        />
+        <ToggleRow
+          title="Wage floor"
+          detail="Holds pay up. Private sectors hire a little less."
+          on={ledger.policies.wageFloor}
+          onToggle={() => onPolicy("wageFloor", !ledger.policies.wageFloor)}
+          last
+        />
+      </div>
+      <ChoiceGroup label="Public hiring for displaced workers">
+        {PUBLIC_HIRING_CHOICES.map(([id, title]) => (
+          <Choice
+            key={id}
+            pressed={asHiring(ledger.policies.publicHiring) === id}
+            title={title}
+            detail={
+              id === "off"
+                ? "No extra jobs"
+                : `~${formatInt(publicHires(id, displacedNow, ledger.population))} jobs`
+            }
+            onClick={() => onPolicy("publicHiring", id)}
+          />
+        ))}
+      </ChoiceGroup>
+      <p className="-mt-2 text-sm text-muted-foreground">
+        Health, schools, and city hall hire people AI pushed out. Unemployment looks lower, but the
+        city pays every one of those wages, every year.
+        {asHiring(ledger.policies.publicHiring) !== "off"
+          ? ` About ${formatMarks(hiringCost)} a year at today's pay.`
+          : ` Some would cost about ${formatMarks(someCost)} a year.`}
+      </p>
+      <ChoiceGroup label="What firms do about the jobs their AI takes">
+        {(
+          [
+            ["handsOff", "Hands off", "Full pace. Firms keep the profit. The jobs cliff is yours."],
+            [
+              "levy",
+              "Levy",
+              `Half pace. They pay ${Math.round(LEVY_TAKE * 100)}% more tax on machine profit.`,
+            ],
+            [
+              "offramp",
+              "They pay the off-ramp",
+              `${Math.round(OFFRAMP_TAKE * 100)}% of machine profit goes to retraining and a dividend. Pace stays full. Not from the reserve.`,
+            ],
+          ] as const
+        ).map(([id, title, detail]) => (
+          <Choice
+            key={id}
+            pressed={dealOf(ledger.policies) === id}
+            title={title}
+            detail={detail}
+            onClick={() => onPolicy("firmDeal", id as FirmDeal)}
+          />
+        ))}
+      </ChoiceGroup>
+      <fieldset className="mt-4">
+        <legend className="mb-2 text-sm font-medium text-muted-foreground">
+          Who owns the machine profits
+        </legend>
+        <div className="flex flex-col gap-2">
+          {(
+            [
+              ["firms", "Firms", "Owners keep the profit. The city taxes a slice."],
+              ["city", "City", "The treasury takes a large share and can build with it."],
+              ["citizens", "Residents", "Paid out as a dividend that grows with the machines."],
+            ] as const
+          ).map(([id, title, detail]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={ledger.policies.ownership === id}
+              className={`min-h-14 rounded-xl border px-4 py-3 text-left ${ledger.policies.ownership === id ? "border-accent bg-elevated" : "border-border bg-card"}`}
+              onClick={() => onPolicy("ownership", id)}
+            >
+              <span className="block text-base font-semibold">{title}</span>
+              <span className="mt-1 block text-sm text-muted-foreground">{detail}</span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      {ledger.hasClosedYear ? <Outlay ledger={ledger} /> : null}
+    </div>
+  );
+}

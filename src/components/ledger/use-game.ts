@@ -1,0 +1,220 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  advance,
+  borrow,
+  openingState,
+  prepay,
+  retireOil,
+  setResearch,
+  stagePower,
+  stageService,
+  toggleTech,
+  type CharterId,
+  type Ledger,
+  type Policies,
+  type ServiceId,
+  type TechId,
+} from "@/lib/sim/engine";
+import { applyPolicy, markProtestSeen } from "@/lib/sim/engine/actions";
+import type { PowerKind, ResearchId } from "@/lib/sim/energy";
+import {
+  forgetSave,
+  loadLedger,
+  loadSaves,
+  rememberCity,
+  saveLedger,
+  type CitySave,
+} from "@/lib/sim/storage";
+import { isGameOver, protestDispatch, type ProtestDispatch } from "@/lib/sim/events";
+import type { Tab } from "./panels/tabs";
+
+/** Game state and the player's actions: the ledger, loading and auto-saving, the advance timer, save slots and the protest story. */
+export function useGame() {
+  const [ledger, setLedger] = useState<Ledger>(() => openingState());
+  const [tab, setTab] = useState<Tab | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [savesOpen, setSavesOpen] = useState(false);
+  const [saves, setSaves] = useState<CitySave[]>([]);
+  const [saveNote, setSaveNote] = useState<string | null>(null);
+  const [namingSave, setNamingSave] = useState(false);
+  const [saveLabel, setSaveLabel] = useState("");
+  const [pendingLoad, setPendingLoad] = useState<string | null>(null);
+  const [simulating, setSimulating] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [dispatch, setDispatch] = useState<{ year: number; story: ProtestDispatch } | null>(null);
+  const [ruinsOpen, setRuinsOpen] = useState(false);
+  const simTimer = useRef<number | null>(null);
+  const ledgerRef = useRef(ledger);
+  ledgerRef.current = ledger;
+  // The engine keeps running past 0 for tests and balance runs; the game stops here.
+  const fallen = isGameOver(ledger);
+
+  useEffect(() => {
+    const saved = loadLedger();
+    if (saved) {
+      setLedger(saved);
+      const story = protestDispatch(saved);
+      if (story) setDispatch({ year: saved.year, story });
+    }
+    setSaves(loadSaves());
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    saveLedger(ledger);
+  }, [ledger, ready]);
+
+  useEffect(() => {
+    return () => {
+      if (simTimer.current != null) window.clearTimeout(simTimer.current);
+    };
+  }, []);
+
+  function dismissProtest() {
+    setDispatch(null);
+    setLedger((current) => markProtestSeen(current));
+  }
+
+  function advanceYear() {
+    if (simulating || isGameOver(ledgerRef.current)) return;
+    setConfirming(false);
+    setSimulating(true);
+    setDispatch(null);
+    simTimer.current = window.setTimeout(() => {
+      const next = advance(ledgerRef.current);
+      setLedger(next);
+      setRuinsOpen(false);
+      const story = protestDispatch(next);
+      setDispatch(story ? { year: next.year, story } : null);
+      setSimulating(false);
+    }, 2000);
+  }
+
+  function selectTab(next: Tab) {
+    setTab(next);
+    requestAnimationFrame(() => {
+      const scroller = document.querySelector("main");
+      if (scroller instanceof HTMLElement) scroller.scrollTo({ top: 0 });
+    });
+  }
+
+  function saveCheckpoint() {
+    if (simulating) return;
+    const result = rememberCity(ledger, saveLabel);
+    setSaves(result.saves);
+    if (result.full) {
+      setNamingSave(false);
+      setSaveNote("Eight saves already. Delete one to keep this year.");
+      setSavesOpen(true);
+      return;
+    }
+    const label = saveLabel.trim().slice(0, 20);
+    setSaveNote(label ? `Saved “${label}”.` : `Saved year ${ledger.year}.`);
+    setSaveLabel("");
+    setNamingSave(false);
+  }
+
+  function openSaves() {
+    setSaves(loadSaves());
+    setPendingLoad(null);
+    setSavesOpen(true);
+  }
+
+  function closeSaves() {
+    setSavesOpen(false);
+    setPendingLoad(null);
+  }
+
+  function setPolicy<K extends keyof Policies>(key: K, value: Policies[K]) {
+    setLedger((current) => applyPolicy(current, key, value));
+  }
+
+  function stage(id: ServiceId, kind: "crew" | "auto") {
+    setLedger((current) => stageService(current, id, kind));
+  }
+  function stagePowerPlant(kind: PowerKind, mode: "crew" | "auto") {
+    setLedger((current) => stagePower(current, kind, mode));
+  }
+  function retire() {
+    setLedger((current) => retireOil(current));
+  }
+  function takeLoan() {
+    setLedger((current) => borrow(current));
+  }
+  function repayLoan(id: string, amount: number) {
+    setLedger((current) => prepay(current, id, amount));
+  }
+  function pickResearch(id: ResearchId | null) {
+    setLedger((current) => setResearch(current, id));
+  }
+  function toggleAutomation(id: TechId) {
+    setLedger((current) => toggleTech(current, id));
+  }
+
+  function startCharter(charter: CharterId) {
+    setLedger(openingState(charter));
+    setDispatch(null);
+    setRuinsOpen(false);
+    setTab("figures");
+    setConfirming(false);
+  }
+
+  function loadSlot(slot: CitySave) {
+    setLedger(slot.ledger);
+    const story = protestDispatch(slot.ledger);
+    setDispatch(story ? { year: slot.ledger.year, story } : null);
+    setRuinsOpen(false);
+    setTab(null);
+    setPendingLoad(null);
+    setSavesOpen(false);
+    setSaveNote(`Loaded year ${slot.year}.`);
+  }
+
+  function deleteSlot(id: string) {
+    setSaves(forgetSave(id));
+    if (pendingLoad === id) setPendingLoad(null);
+  }
+
+  return {
+    ledger,
+    tab,
+    setTab,
+    confirming,
+    setConfirming,
+    savesOpen,
+    saves,
+    saveNote,
+    namingSave,
+    setNamingSave,
+    saveLabel,
+    setSaveLabel,
+    pendingLoad,
+    setPendingLoad,
+    simulating,
+    ready,
+    dispatch,
+    ruinsOpen,
+    setRuinsOpen,
+    fallen,
+    dismissProtest,
+    advanceYear,
+    selectTab,
+    saveCheckpoint,
+    openSaves,
+    closeSaves,
+    setPolicy,
+    stage,
+    stagePowerPlant,
+    retire,
+    takeLoan,
+    repayLoan,
+    pickResearch,
+    toggleAutomation,
+    startCharter,
+    loadSlot,
+    deleteSlot,
+  };
+}
+
+export type Game = ReturnType<typeof useGame>;

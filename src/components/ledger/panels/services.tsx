@@ -1,0 +1,537 @@
+import { useState } from "react";
+import { Zap } from "lucide-react";
+import {
+  dueThisYear,
+  interestRemaining,
+  LOAN_SIZE,
+  LOAN_TERM,
+  nextLoanRate,
+  PLANT_CREW,
+  plantJobs,
+  serviceBill,
+  serviceOutlook,
+  SERVICES,
+  type Ledger,
+  type ServiceId,
+} from "@/lib/sim/engine";
+import {
+  fuelBill,
+  kindUnlocked,
+  MAX_TIDAL,
+  oilCount,
+  oilShare,
+  plantCrew,
+  plantFuel,
+  plantMw,
+  plantUpkeep,
+  POWER_KINDS,
+  POWER_TYPES,
+  powerUpkeep,
+  RESEARCH,
+  researchDef,
+  researchStatus,
+  retireTarget,
+  stageRoom,
+  tidalCount,
+  upkeepFactor,
+  worksFactor,
+  type PowerKind,
+  type ResearchId,
+} from "@/lib/sim/energy";
+import { formatMarks } from "@/lib/sim/format";
+import { SERVICE_ICON, SERVICE_TONE } from "./styles";
+import { formatService } from "./service-format";
+export function CityList({
+  ledger,
+  onStage,
+  onStagePower,
+  onRetire,
+  onOpenResearch,
+  onBorrow,
+  onPrepay,
+}: {
+  ledger: Ledger;
+  onStage: (id: ServiceId, kind: "crew" | "auto") => void;
+  onStagePower: (kind: PowerKind, mode: "crew" | "auto") => void;
+  onRetire: () => void;
+  onOpenResearch: () => void;
+  onBorrow: () => void;
+  onPrepay: (id: string, amount: number) => void;
+}) {
+  const loans = ledger.loans ?? [];
+  const nextRate = nextLoanRate(loans.length);
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted-foreground" data-testid="crime">
+        Crime is {ledger.crime}.
+        {ledger.protest
+          ? " A protest is on. Firms are leaving."
+          : " It climbs when people are out of work or a service runs short."}
+      </p>
+      {SERVICES.map((def) => {
+        if (def.id === "power") {
+          return (
+            <PowerCard
+              key={def.id}
+              ledger={ledger}
+              onStage={onStagePower}
+              onRetire={onRetire}
+              onOpenResearch={onOpenResearch}
+            />
+          );
+        }
+        const plant = ledger.works[def.id];
+        const look = serviceOutlook(ledger, def.id);
+        const tone = SERVICE_TONE[def.id];
+        const used = look.capacity > 0 ? look.demand / look.capacity : 1;
+        const nextPct = Math.round(Math.min(look.nextCover, 1.5) * 100);
+        const Icon = SERVICE_ICON[def.id];
+        return (
+          <article key={def.id} className="rounded-xl border border-border bg-card px-4 py-4">
+            <div className="flex items-start gap-3">
+              <Icon
+                className={`mt-1 size-6 shrink-0 ${tone.text}`}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <div className="min-w-0 flex-1">
+                <h3 className="font-sans text-lg font-semibold">{def.name}</h3>
+                <p className="text-sm text-muted-foreground">{def.detail}</p>
+                <p className="mt-3 text-base tabular-nums">
+                  Uses {formatService(look.demand, def.unit)} this year
+                </p>
+                <p className="text-sm text-muted-foreground tabular-nums">
+                  {Math.round(used * 100)}% of {formatService(look.capacity, def.unit)} built
+                </p>
+                <p
+                  className={`mt-2 text-base font-semibold tabular-nums ${nextPct < 100 ? "text-warn" : "text-foreground"}`}
+                >
+                  Next year {formatService(look.nextDemand, def.unit)} · {nextPct}% covered
+                </p>
+                <p className="text-sm text-subtle tabular-nums">
+                  {plantJobs(def.id, plant)} government jobs · {plant.plants} staffed ·{" "}
+                  {plant.auto ?? 0} automated
+                  {plant.staged > 0 ? " · one plant staged" : ""}
+                  {" · "}
+                  {formatMarks(serviceBill(ledger.works, ledger.energy)[def.id])} crypto coins a
+                  year
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                className={`flex min-h-16 w-full flex-col items-center justify-center rounded-xl px-3 py-2 text-center ${plant.staged > 0 && !plant.stagedAuto ? "bg-accent text-accent-foreground" : "border border-border bg-background text-foreground"}`}
+                onClick={() => onStage(def.id, "crew")}
+              >
+                <span className="text-base font-semibold">
+                  {plant.staged > 0 && !plant.stagedAuto
+                    ? "Staffed plant staged · tap to cancel"
+                    : `Staffed · ${PLANT_CREW[def.id]} jobs`}
+                </span>
+                {plant.staged > 0 && !plant.stagedAuto ? null : (
+                  <span className="text-sm">
+                    {formatMarks(def.buildCost)} to build ·{" "}
+                    {formatMarks(def.yearlyCost * upkeepFactor(ledger.energy))} a year · +
+                    {formatService(def.plant * worksFactor(ledger.energy), def.unit)}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                className={`flex min-h-16 w-full flex-col items-center justify-center rounded-xl px-3 py-2 text-center ${plant.staged > 0 && plant.stagedAuto ? "bg-accent text-accent-foreground" : "border border-border bg-background text-foreground"}`}
+                onClick={() => onStage(def.id, "auto")}
+              >
+                <span className="text-base font-semibold">
+                  {plant.staged > 0 && plant.stagedAuto
+                    ? "Automated plant staged · tap to cancel"
+                    : `Automated · ${Math.round(PLANT_CREW[def.id] * 0.1)} jobs`}
+                </span>
+                {plant.staged > 0 && plant.stagedAuto ? null : (
+                  <span className="text-sm">
+                    {formatMarks(def.buildCost)} to build ·{" "}
+                    {formatMarks(def.yearlyCost * 0.5 * upkeepFactor(ledger.energy))} a year · +
+                    {formatService(def.plant * worksFactor(ledger.energy), def.unit)}
+                  </span>
+                )}
+              </button>
+            </div>
+          </article>
+        );
+      })}
+
+      <article className="rounded-xl border border-border bg-card px-4 py-4">
+        <h3 className="font-sans text-lg font-semibold">Loans</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Each loan is {formatMarks(LOAN_SIZE)} crypto coins for {LOAN_TERM} years. The yearly bill
+          pays interest and principal, so the balance falls. Early years are heavier on interest. A
+          lump payment cuts the interest left.
+        </p>
+        <p className="mt-3 font-sans text-2xl font-semibold tabular-nums">
+          {formatMarks(ledger.debt)}
+        </p>
+        <p className="text-sm text-subtle">
+          {loans.length === 0 ? "No loans" : `${loans.length} open`}
+          {" · next loan "}
+          {(nextRate * 100).toFixed(1)}%
+        </p>
+        <button
+          type="button"
+          className="mt-4 min-h-14 w-full rounded-xl bg-accent px-3 text-base font-semibold text-accent-foreground"
+          onClick={onBorrow}
+        >
+          Borrow {formatMarks(LOAN_SIZE)} · {(nextRate * 100).toFixed(1)}%
+        </button>
+        <div className="mt-4 flex flex-col gap-3">
+          {loans.map((loan) => {
+            const due = dueThisYear(loan);
+            const left = interestRemaining(loan);
+            const cash = Math.max(0, ledger.treasury);
+            const chips = [10_000_000, 20_000_000, 40_000_000];
+            return (
+              <article key={loan.id} className="rounded-xl border border-border px-3 py-3">
+                <p className="text-lg font-semibold">
+                  Loan {loan.name} · {(loan.rate * 100).toFixed(1)}%
+                </p>
+                <p className="text-sm text-muted-foreground tabular-nums">
+                  Year {loan.paid + 1} of {loan.term} · balance {formatMarks(loan.balance)}
+                </p>
+                <p className="mt-2 text-base tabular-nums">
+                  This year {formatMarks(due.interest)} interest · {formatMarks(due.principal)}{" "}
+                  principal
+                </p>
+                <p className="text-sm text-subtle tabular-nums">
+                  Interest left on the schedule {formatMarks(left)}
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {chips.map((amount) => (
+                    <button
+                      key={amount}
+                      type="button"
+                      className="min-h-12 rounded-xl border border-border px-2 text-sm font-semibold disabled:opacity-40"
+                      disabled={cash < amount || loan.balance < amount}
+                      onClick={() => onPrepay(loan.id, amount)}
+                    >
+                      Pay {formatMarks(amount)}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="min-h-12 rounded-xl border border-border px-2 text-sm font-semibold disabled:opacity-40"
+                    disabled={cash < loan.balance}
+                    onClick={() => onPrepay(loan.id, loan.balance)}
+                  >
+                    Pay off
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </article>
+    </div>
+  );
+}
+
+const KIND_TONE: Record<PowerKind, string> = {
+  oil: "text-coral",
+  solar: "text-water",
+  tidal: "text-ok",
+};
+
+export function PowerCard({
+  ledger,
+  onStage,
+  onRetire,
+  onOpenResearch,
+}: {
+  ledger: Ledger;
+  onStage: (kind: PowerKind, mode: "crew" | "auto") => void;
+  onRetire: () => void;
+  onOpenResearch: () => void;
+}) {
+  const energy = ledger.energy;
+  const plant = ledger.works.power;
+  const def = SERVICES.find((item) => item.id === "power")!;
+  const look = serviceOutlook(ledger, "power");
+  const [pick, setPick] = useState<PowerKind>(plant.staged > 0 ? energy.stagedKind : "oil");
+  const used = look.capacity > 0 ? look.demand / look.capacity : 1;
+  const nextPct = Math.round(Math.min(look.nextCover, 1.5) * 100);
+  const cola = ledger.priceIndex / 100;
+  const type = POWER_TYPES[pick];
+  const unlocked = kindUnlocked(energy, pick);
+  const room = stageRoom(energy, pick);
+  const fuel = fuelBill(energy);
+  const share = oilShare(energy);
+  const retiring = energy.retire > 0;
+  const target = retireTarget(energy);
+  const mix = POWER_KINDS.map((kind) => {
+    const row = energy.fleet[kind];
+    return { kind, crew: row.crew, auto: row.auto, total: row.crew + row.auto };
+  });
+  const stagedHere = plant.staged > 0 && energy.stagedKind === pick;
+  return (
+    <article className="rounded-xl border border-border bg-card px-4 py-4" data-testid="power-card">
+      <div className="flex items-start gap-3">
+        <Zap className="mt-1 size-6 shrink-0 text-gold" strokeWidth={1.75} aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <h3 className="font-sans text-lg font-semibold">Power</h3>
+          <p className="text-sm text-muted-foreground">
+            A shortfall cuts shifts. The city opens on imported oil. Research unlocks solar,
+            batteries, tidal, and bigger plants.
+          </p>
+          <p className="mt-3 text-base tabular-nums">
+            Uses {formatService(look.demand, def.unit)} this year
+          </p>
+          <p className="text-sm text-muted-foreground tabular-nums">
+            {Math.round(used * 100)}% of {formatService(look.capacity, def.unit)} built
+          </p>
+          <p
+            className={`mt-2 text-base font-semibold tabular-nums ${nextPct < 100 ? "text-warn" : "text-foreground"}`}
+          >
+            Next year {formatService(look.nextDemand, def.unit)} · {nextPct}% covered
+          </p>
+          <p className="mt-2 text-sm tabular-nums" data-testid="power-mix">
+            {mix
+              .filter((row) => row.total > 0 || row.kind === "oil")
+              .map((row) => (
+                <span key={row.kind} className={`mr-3 inline-block ${KIND_TONE[row.kind]}`}>
+                  {POWER_TYPES[row.kind].name} ×{row.total}
+                  {row.auto > 0 ? ` (${row.auto} automated)` : ""}
+                </span>
+              ))}
+          </p>
+          <p className="text-sm text-subtle tabular-nums">
+            {plantJobs("power", plant, energy)} government jobs ·{" "}
+            {formatMarks(serviceBill(ledger.works, energy).power * cola)} a year
+            {fuel > 0 ? `, ${formatMarks(fuel * cola)} of it imported oil` : ""}
+          </p>
+          <p className="text-sm text-subtle tabular-nums" data-testid="oil-price">
+            Oil price {energy.oilPrice.toFixed(2)}× the census · oil makes {Math.round(share * 100)}
+            % of the power
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 grid grid-cols-3 gap-2" role="tablist" aria-label="Plant type">
+        {POWER_KINDS.map((kind) => {
+          const open = kindUnlocked(energy, kind);
+          const selected = pick === kind;
+          return (
+            <button
+              key={kind}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              data-testid={`power-kind-${kind}`}
+              className={`min-h-12 rounded-lg px-1 text-sm font-semibold ${selected ? "bg-accent text-accent-foreground" : "border border-border bg-background text-foreground"} ${open ? "" : "opacity-60"}`}
+              onClick={() => setPick(kind)}
+            >
+              {POWER_TYPES[kind].name
+                .replace(" plant", "")
+                .replace(" farm", "")
+                .replace(" station", "")}
+              {open ? "" : " · locked"}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-sm text-muted-foreground">{type.detail}</p>
+
+      {!unlocked ? (
+        <button
+          type="button"
+          className="mt-3 min-h-14 w-full rounded-xl border border-border bg-background px-3 text-base font-semibold"
+          onClick={onOpenResearch}
+        >
+          Needs {researchDef(type.needs!).name} research · open Research
+        </button>
+      ) : room <= 0 && !stagedHere ? (
+        <p className="mt-3 text-sm text-warn">
+          The shore has room for {MAX_TIDAL} tidal stations. All are built.
+        </p>
+      ) : (
+        <div className="mt-3 flex flex-col gap-2">
+          {(["crew", "auto"] as const).map((mode) => {
+            const auto = mode === "auto";
+            const active = stagedHere && plant.stagedAuto === auto;
+            const count = active ? plant.staged : 0;
+            const upkeep = plantUpkeep(energy, pick, auto) + plantFuel(energy, pick, auto);
+            const more = active && count < room;
+            return (
+              <button
+                key={mode}
+                type="button"
+                data-testid={`stage-${pick}-${mode}`}
+                className={`flex min-h-16 w-full flex-col items-center justify-center rounded-xl px-3 py-2 text-center ${active ? "bg-accent text-accent-foreground" : "border border-border bg-background text-foreground"}`}
+                onClick={() => onStage(pick, mode)}
+              >
+                <span className="text-base font-semibold">
+                  {active
+                    ? `${count > 1 ? `${count} ${type.plural}` : type.name} staged${auto ? " · automated" : ""} · ${more ? "tap to add one" : "tap to cancel"}`
+                    : `${auto ? "Automated" : "Staffed"} ${type.name.toLowerCase()} · ${Math.round(plantCrew(pick, auto))} jobs`}
+                </span>
+                <span className="text-sm">
+                  {formatMarks(type.buildCost * cola)} to build · {formatMarks(upkeep * cola)} a
+                  year · +{formatService(plantMw(energy, pick, auto), def.unit)}
+                </span>
+              </button>
+            );
+          })}
+          {pick === "tidal" ? (
+            <p className="text-sm text-subtle tabular-nums">
+              {tidalCount(energy)} of {MAX_TIDAL} shore sites used.
+            </p>
+          ) : null}
+        </div>
+      )}
+
+      {oilCount(energy) > 0 ? (
+        <button
+          type="button"
+          data-testid="retire-oil"
+          className={`mt-3 flex min-h-14 w-full flex-col items-center justify-center rounded-xl px-3 py-2 text-center ${retiring ? "bg-coral/80 text-background" : "border border-border bg-background text-foreground"}`}
+          onClick={onRetire}
+        >
+          <span className="text-base font-semibold">
+            {retiring ? "Oil plant closes at year end · tap to keep it" : "Close an oil plant"}
+          </span>
+          {!retiring && target ? (
+            <span className="text-sm">
+              −{formatService(plantMw(energy, "oil", target.auto), def.unit)} · saves{" "}
+              {formatMarks(
+                (plantUpkeep(energy, "oil", target.auto) + plantFuel(energy, "oil", target.auto)) *
+                  cola,
+              )}{" "}
+              a year · {Math.round(plantCrew("oil", target.auto))} jobs lost
+            </span>
+          ) : null}
+        </button>
+      ) : null}
+    </article>
+  );
+}
+
+export function ResearchList({
+  ledger,
+  onPick,
+  onOpenCity,
+}: {
+  ledger: Ledger;
+  onPick: (id: ResearchId | null) => void;
+  onOpenCity: () => void;
+}) {
+  const energy = ledger.energy;
+  const cola = ledger.priceIndex / 100;
+  const fuel = fuelBill(energy);
+  const share = oilShare(energy);
+  const upkeep = powerUpkeep(energy);
+  return (
+    <section
+      className="flex flex-col gap-3"
+      aria-label="Energy research"
+      data-testid="research-panel"
+    >
+      <article className="rounded-xl border border-border bg-card px-4 py-4">
+        <h2 className="font-sans text-lg font-semibold">Energy research</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Fund one project at a time. It is paid when the year closes and takes a few years.
+          Finished research unlocks new plants or upgrades every plant you already have.
+        </p>
+        <p className="mt-3 text-base tabular-nums">
+          Oil price {energy.oilPrice.toFixed(2)}× the census · oil makes {Math.round(share * 100)}%
+          of the power
+        </p>
+        <p className="text-sm text-subtle tabular-nums">
+          Power costs {formatMarks((upkeep + fuel) * cola)} a year
+          {fuel > 0 ? `, ${formatMarks(fuel * cola)} of it imported oil` : ""}.
+        </p>
+        {energy.active ? (
+          <p className="mt-2 text-sm font-semibold text-accent" data-testid="research-active">
+            Funding {researchDef(energy.active).name}: {energy.research[energy.active]} of{" "}
+            {researchDef(energy.active).years} years done.
+          </p>
+        ) : (
+          <p className="mt-2 text-sm text-subtle">Nothing is being researched.</p>
+        )}
+      </article>
+      {RESEARCH.map((item) => {
+        const status = researchStatus(energy, item.id);
+        const done = energy.research[item.id] ?? 0;
+        const tone =
+          status === "done"
+            ? "text-ok"
+            : status === "active"
+              ? "text-accent"
+              : status === "open"
+                ? "text-foreground"
+                : "text-subtle";
+        return (
+          <article
+            key={item.id}
+            className={`rounded-xl border px-4 py-4 ${status === "active" ? "border-accent bg-card" : "border-border bg-card"}`}
+            data-testid={`research-${item.id}`}
+            data-status={status}
+          >
+            <div className="flex items-baseline justify-between gap-3">
+              <h3 className="font-sans text-lg font-semibold">{item.name}</h3>
+              <span className={`text-sm font-semibold ${tone}`}>
+                {status === "done"
+                  ? "Done"
+                  : status === "active"
+                    ? `Year ${done + 1} of ${item.years}`
+                    : status === "open"
+                      ? done > 0
+                        ? `${done} of ${item.years} years, paused`
+                        : "Ready"
+                      : "Locked"}
+              </span>
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">{item.unlocks}</p>
+            {status === "done" ? null : (
+              <p className="mt-2 text-sm tabular-nums">
+                {formatMarks(item.cost * cola)} a year · {item.years} years ·{" "}
+                {formatMarks(item.cost * item.years * cola)} in all
+              </p>
+            )}
+            {item.needs && status === "locked" ? (
+              <p className="text-sm text-subtle">Needs {researchDef(item.needs).name} first.</p>
+            ) : null}
+            <div
+              className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-border"
+              aria-hidden="true"
+            >
+              <span
+                className="h-full bg-accent"
+                style={{ width: `${Math.min(1, done / item.years) * 100}%` }}
+              />
+            </div>
+            {status === "open" || status === "active" ? (
+              <button
+                type="button"
+                data-testid={`fund-${item.id}`}
+                className={`mt-3 min-h-12 w-full rounded-xl px-3 text-base font-semibold ${status === "active" ? "border border-border bg-background" : "bg-accent text-accent-foreground"}`}
+                onClick={() => onPick(status === "active" ? null : item.id)}
+              >
+                {status === "active"
+                  ? "Stop funding"
+                  : energy.active
+                    ? "Fund this instead"
+                    : "Fund this"}
+              </button>
+            ) : null}
+            {status === "done" && (item.id === "solar" || item.id === "tidal") ? (
+              <button
+                type="button"
+                className="mt-3 min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base font-semibold"
+                onClick={onOpenCity}
+              >
+                Build in City
+              </button>
+            ) : null}
+          </article>
+        );
+      })}
+    </section>
+  );
+}
