@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, Menu, X } from "lucide-react";
+import { ArrowRight, ChevronDown, Menu, Volume2, VolumeX, X } from "lucide-react";
+import {
+  playClick,
+  setAmbienceVolume,
+  setEffectsVolume,
+  setSoundEnabled,
+  useSoundSettings,
+} from "@/lib/sim/sound";
 import {
   housingPressure,
   homePrice,
@@ -54,6 +61,7 @@ const menuItems: { id: Tab; label: string }[] = [
 
 export function Dashboard() {
   const game = useGame();
+  const sound = useSoundSettings();
   const { ledger, tab } = game;
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -98,6 +106,7 @@ export function Dashboard() {
 
   const panelTitle = menuItems.find((item) => item.id === tab)?.label ?? "";
   const pickScreen = (next: Tab) => {
+    playClick();
     game.selectTab(next);
     setMenuOpen(false);
     setSheetOpen(false);
@@ -125,6 +134,7 @@ export function Dashboard() {
               aria-label="City status details"
               data-testid="status-toggle"
               onClick={() => {
+                playClick();
                 setSheetOpen((open) => !open);
                 setMenuOpen(false);
               }}
@@ -158,12 +168,37 @@ export function Dashboard() {
             </button>
             <button
               type="button"
+              className={
+                "flex size-12 shrink-0 items-center justify-center rounded-xl border transition-colors " +
+                (sound.enabled
+                  ? "border-accent/55 bg-accent/20 text-accent"
+                  : "border-white/15 bg-[#10141c]/60 text-muted-foreground")
+              }
+              aria-pressed={sound.enabled}
+              aria-label={sound.enabled ? "Turn sound off" : "Turn sound on"}
+              title={sound.enabled ? "Sound on" : "Sound off"}
+              data-testid="sound-toggle"
+              onClick={() => {
+                const next = !sound.enabled;
+                setSoundEnabled(next);
+                if (next) playClick();
+              }}
+            >
+              {sound.enabled ? (
+                <Volume2 className="size-5" strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <VolumeX className="size-5" strokeWidth={1.75} aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
               className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#10141c]/60"
               aria-expanded={menuOpen}
               aria-controls="city-menu"
               aria-label={menuOpen ? "Close menu" : "Open menu"}
               data-testid="menu-toggle"
               onClick={() => {
+                playClick();
                 setMenuOpen((open) => !open);
                 setSheetOpen(false);
               }}
@@ -328,6 +363,82 @@ export function Dashboard() {
                     />
                   ))}
                 </div>
+
+                <section
+                  aria-label="Sound settings"
+                  className="mt-1 rounded-xl border border-white/15 bg-[#10141c]/70 p-3.5"
+                  data-testid="sound-settings"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+                      {sound.enabled ? (
+                        <Volume2 className="size-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
+                      ) : (
+                        <VolumeX className="size-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+                      )}
+                      City soundscape
+                    </span>
+                    <button
+                      type="button"
+                      className={
+                        "min-h-9 rounded-lg border px-3 text-sm font-semibold transition-colors " +
+                        (sound.enabled
+                          ? "border-accent/60 bg-accent/25 text-accent"
+                          : "border-white/15 bg-white/5 text-muted-foreground")
+                      }
+                      aria-pressed={sound.enabled}
+                      data-testid="sound-menu-toggle"
+                      onClick={() => {
+                        const next = !sound.enabled;
+                        setSoundEnabled(next);
+                        if (next) playClick();
+                      }}
+                    >
+                      {sound.enabled ? "On" : "Off"}
+                    </button>
+                  </div>
+
+                  <div className="mt-3 flex flex-col gap-2.5 text-sm">
+                    <label className="flex flex-col gap-1">
+                      <span className="flex items-center justify-between text-muted-foreground">
+                        <span>Ambience (city, harbor, parks)</span>
+                        <span className="tabular-nums text-foreground">
+                          {Math.round(sound.ambience * 100)}%
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={Math.round(sound.ambience * 100)}
+                        aria-label="Ambience volume"
+                        data-testid="sound-ambience-slider"
+                        className="h-2 w-full cursor-pointer accent-[#3ecfb2]"
+                        onChange={(e) => setAmbienceVolume(Number(e.target.value) / 100)}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="flex items-center justify-between text-muted-foreground">
+                        <span>Effects (buttons, events)</span>
+                        <span className="tabular-nums text-foreground">
+                          {Math.round(sound.effects * 100)}%
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={Math.round(sound.effects * 100)}
+                        aria-label="Effects volume"
+                        data-testid="sound-effects-slider"
+                        className="h-2 w-full cursor-pointer accent-[#3ecfb2]"
+                        onChange={(e) => setEffectsVolume(Number(e.target.value) / 100)}
+                      />
+                    </label>
+                  </div>
+                </section>
               </div>
             </nav>
           ) : null}
@@ -345,7 +456,10 @@ export function Dashboard() {
                   className="flex size-11 items-center justify-center rounded-xl border border-white/15 bg-white/5"
                   aria-label={"Close " + panelTitle}
                   data-testid="panel-close"
-                  onClick={() => game.setTab(null)}
+                  onClick={() => {
+                    playClick();
+                    game.setTab(null);
+                  }}
                 >
                   <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
                 </button>

@@ -26,6 +26,12 @@ import {
   type CitySave,
 } from "@/lib/sim/storage";
 import { isGameOver, protestDispatch, type ProtestDispatch } from "@/lib/sim/events";
+import { classifyYearOutcome } from "@/lib/sim/sound-mix";
+import {
+  playAdvanceStart,
+  playYearOutcome,
+  setProtestCutsceneTier,
+} from "@/lib/sim/sound";
 import type { Tab } from "./panels/tabs";
 
 /** Game state and the player's actions: the ledger, loading and auto-saving, the advance timer, save slots and the protest story. */
@@ -71,6 +77,12 @@ export function useGame() {
     };
   }, []);
 
+  useEffect(() => {
+    const tier = dispatch && !simulating && !fallen ? dispatch.story.tier : 0;
+    setProtestCutsceneTier(tier);
+    return () => setProtestCutsceneTier(0);
+  }, [dispatch, simulating, fallen]);
+
   function dismissProtest() {
     setDispatch(null);
     setLedger((current) => markProtestSeen(current));
@@ -81,13 +93,16 @@ export function useGame() {
     setConfirming(false);
     setSimulating(true);
     setDispatch(null);
+    playAdvanceStart();
     simTimer.current = window.setTimeout(() => {
-      const next = advance(ledgerRef.current);
+      const prev = ledgerRef.current;
+      const next = advance(prev);
       setLedger(next);
       setRuinsOpen(false);
       const story = protestDispatch(next);
       setDispatch(story ? { year: next.year, story } : null);
       setSimulating(false);
+      playYearOutcome(classifyYearOutcome(prev, next));
     }, 2000);
   }
 

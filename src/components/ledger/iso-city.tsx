@@ -2,6 +2,13 @@ import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { LocateFixed, Minus, Plus } from "lucide-react";
 import type { CityMapModel, MapTile } from "@/lib/sim/city-map";
 import type { Ledger } from "@/lib/sim/engine";
+import { sampleCityMix } from "@/lib/sim/sound-mix";
+import {
+  getSoundSettings,
+  playClick,
+  subscribeSoundSettings,
+  updateCityMix,
+} from "@/lib/sim/sound";
 import {
   BLOCK,
   buildIsoWorld,
@@ -178,6 +185,7 @@ export function IsoCity({
     let visible = true;
     let raf = 0;
     let last = 0;
+    let lastMixAt = -Infinity;
     let dirty = true;
     const t0 = performance.now();
 
@@ -368,13 +376,44 @@ export function IsoCity({
       if (s.fireEmitters.length) drawSmoke(ctx!, s.fireEmitters, tm, 200, rect);
       drawAtmosphere(ctx!, rect, s.state, phase, tm, wc.decor.lights, heads, streetlights(s.world));
 
+      const share = viewShare(view, vw, vh);
       canvas!.dataset.zoom = view.zoom.toFixed(3);
-      canvas!.dataset.viewShare = viewShare(view, vw, vh).toFixed(3);
+      canvas!.dataset.viewShare = share.toFixed(3);
       canvas!.dataset.cx = view.cx.toFixed(1);
       canvas!.dataset.cy = view.cy.toFixed(1);
       canvas!.dataset.frames = String(Number(canvas!.dataset.frames ?? "0") + 1);
       miniMap = drawMini(s, view);
+
+      if (getSoundSettings().enabled && now - lastMixAt >= 250) {
+        lastMixAt = now;
+        updateCityMix(
+          sampleCityMix({
+            world: s.world,
+            state: s.state,
+            crowd: s.crowd,
+            rect,
+            viewShare: share,
+          }),
+        );
+      }
     }
+
+    const unsubSound = subscribeSoundSettings((next) => {
+      if (!next.enabled) return;
+      const view = viewRef.current;
+      const s = sceneRef.current;
+      if (!view || vw === 0) return;
+      lastMixAt = performance.now();
+      updateCityMix(
+        sampleCityMix({
+          world: s.world,
+          state: s.state,
+          crowd: s.crowd,
+          rect: viewRect(view),
+          viewShare: viewShare(view, vw, vh),
+        }),
+      );
+    });
 
     // ---- view motion: drag, pinch, fling, fly-to ----
     let fling: { vx: number; vy: number } | null = null;
@@ -580,6 +619,7 @@ export function IsoCity({
 
     return () => {
       cancelAnimationFrame(raf);
+      unsubSound();
       ro.disconnect();
       io.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
@@ -648,7 +688,10 @@ export function IsoCity({
           aria-label="Center on city hall"
           title="Center on city hall"
           data-testid="iso-center"
-          onClick={() => controlsRef.current?.center()}
+          onClick={() => {
+            playClick();
+            controlsRef.current?.center();
+          }}
         >
           <LocateFixed className="size-5" aria-hidden="true" />
         </button>
@@ -657,7 +700,10 @@ export function IsoCity({
           className={button}
           aria-label="Zoom in"
           data-testid="iso-zoom-in"
-          onClick={() => controlsRef.current?.zoom(1.5)}
+          onClick={() => {
+            playClick();
+            controlsRef.current?.zoom(1.5);
+          }}
         >
           <Plus className="size-5" aria-hidden="true" />
         </button>
@@ -666,7 +712,10 @@ export function IsoCity({
           className={button}
           aria-label="Zoom out"
           data-testid="iso-zoom-out"
-          onClick={() => controlsRef.current?.zoom(1 / 1.5)}
+          onClick={() => {
+            playClick();
+            controlsRef.current?.zoom(1 / 1.5);
+          }}
         >
           <Minus className="size-5" aria-hidden="true" />
         </button>

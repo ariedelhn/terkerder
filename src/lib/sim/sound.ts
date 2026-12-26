@@ -1,0 +1,383 @@
+import { useEffect, useState } from "react";
+import {
+  DEFAULT_SOUND_SETTINGS,
+  SILENT_MIX,
+  SOUND_STORAGE_KEY,
+  parseSoundSettings,
+  serializeSoundSettings,
+  type SoundMix,
+  type SoundSettings,
+  type YearSoundOutcome,
+} from "./sound-mix.ts";
+import {
+  createAmbienceBeds,
+  createNoiseBuffer,
+  playAdvanceCompleteSynth,
+  playAdvanceStartSynth,
+  playBlackoutSynth,
+  playClickSynth,
+  playGameOverSynth,
+  playMilestoneSynth,
+  triggerBird,
+  triggerClank,
+  triggerFootsteps,
+  triggerGull,
+  triggerHonk,
+  triggerProtestChantBurst,
+  triggerShipHorn,
+  type AmbienceBeds,
+} from "./sound-synth.ts";
+
+type DebugWin = Window & {
+  webkitAudioContext?: typeof AudioContext;
+  __terkerderSound?: {
+    settings: () => SoundSettings;
+    mix: () => SoundMix;
+    events: string[];
+    state: () => string;
+  };
+};
+
+let settings: SoundSettings = loadSettings();
+let currentMix: SoundMix = { ...SILENT_MIX };
+let cutsceneTier = 0;
+
+let ctx: AudioContext | null = null;
+let masterGain: GainNode | null = null;
+let ambienceGain: GainNode | null = null;
+let effectsGain: GainNode | null = null;
+let beds: AmbienceBeds | null = null;
+let oneShotNoise: AudioBuffer | null = null;
+let schedulerId: number | null = null;
+let listenersInstalled = false;
+
+const subscribers = new Set<(next: SoundSettings) => void>();
+const eventLog: string[] = [];
+
+// Cooldowns (in AudioContext seconds) for randomized ambient one-shots
+let nextHonkAt = 0;
+let nextShipAt = 0;
+let nextGullAt = 0;
+let nextBirdAt = 0;
+let nextClankAt = 0;
+let nextStepAt = 0;
+let nextChantAt = 0;
+let variantCounter = 0;
+
+function loadSettings(): SoundSettings {
+  if (typeof window === "undefined") return { ...DEFAULT_SOUND_SETTINGS };
+  try {
+    return parseSoundSettings(window.localStorage.getItem(SOUND_STORAGE_KEY));
+  } catch {
+    return { ...DEFAULT_SOUND_SETTINGS };
+  }
+}
+
+function saveSettings(next: SoundSettings) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SOUND_STORAGE_KEY, serializeSoundSettings(next));
+  } catch {
+    // storage unavailable
+  }
+}
+
+function logEvent(name: string) {
+  eventLog.push(name);
+  if (eventLog.length > 60) eventLog.shift();
+}
+
+function exposeDebug() {
+  if (typeof window === "undefined") return;
+  const w = window as DebugWin;
+  w.__terkerderSound = {
+    settings: () => ({ ...settings }),
+    mix: () => ({ ...currentMix }),
+    events: eventLog,
+    state: () => ctx?.state ?? "uninitialized",
+  };
+}
+
+function notify() {
+  for (const fn of subscribers) fn({ ...settings });
+}
+
+function ensureContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  if (ctx) return ctx;
+  try {
+    const AC = window.AudioContext || (window as DebugWin).webkitAudioContext;
+    if (!AC) return null;
+    ctx = new AC();
+    masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(settings.enabled ? 0.92 : 0.0001, ctx.currentTime);
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.setValueAtTime(-14, ctx.currentTime);
+    comp.knee.setValueAtTime(12, ctx.currentTime);
+    comp.ratio.setValueAtTime(4, ctx.currentTime);
+    comp.attack.setValueAtTime(0.005, ctx.currentTime);
+    comp.release.setValueAtTime(0.18, ctx.currentTime);
+
+    ambienceGain = ctx.createGain();
+    ambienceGain.gain.setValueAtTime(settings.ambience, ctx.currentTime);
+    effectsGain = ctx.createGain();
+    effectsGain.gain.setValueAtTime(settings.effects, ctx.currentTime);
+
+    ambienceGain.connect(masterGain);
+    effectsGain.connect(masterGain);
+    masterGain.connect(comp).connect(ctx.destination);
+
+    beds = createAmbienceBeds(ctx, ambienceGain, ctx.currentTime);
+    oneShotNoise = createNoiseBuffer(ctx, "pink", 2, 777);
+
+    const now = ctx.currentTime;
+    nextHonkAt = now + 2.5;
+    nextShipAt = now + 5.0;
+    nextGullAt = now + 2.0;
+    nextBirdAt = now + 1.8;
+    nextClankAt = now + 3.0;
+    nextStepAt = now + 2.2;
+    nextChantAt = now + 1.2;
+
+    applyGains();
+    applyCurrentMix();
+    startScheduler();
+    exposeDebug();
+    return ctx;
+  } catch {
+    ctx = null;
+    return null;
+  }
+}
+
+function applyGains() {
+  if (!ctx || !masterGain || !ambienceGain || !effectsGain) return;
+  const now = ctx.currentTime;
+  const active = settings.enabled && !document.hidden;
+  masterGain.gain.setTargetAtTime(active ? 0.92 : 0.0001, now, 0.08);
+  ambienceGain.gain.setTargetAtTime(settings.ambience, now, 0.08);
+  effectsGain.gain.setTargetAtTime(settings.effects, now, 0.06);
+}
+
+function effectiveMix(): SoundMix {
+  if (cutsceneTier > 0) {
+    return {
+      ...currentMix,
+      protest: Math.max(currentMix.protest, Math.min(1, 0.58 + cutsceneTier * 0.1)),
+      protestTier: Math.max(currentMix.protestTier, cutsceneTier),
+    };
+  }
+  return currentMix;
+}
+
+function applyCurrentMix() {
+  if (!ctx || !beds) return;
+  beds.applyMix(effectiveMix(), ctx.currentTime, 0.45, false);
+}
+
+function randRange(min: number, max: number): number {
+  return min + Math.random() * (max - min);
+}
+
+function tickOneShots() {
+  if (!ctx || !ambienceGain || !oneShotNoise) return;
+  if (!settings.enabled || settings.ambience <= 0.01 || document.hidden || ctx.state !== "running") {
+    return;
+  }
+  const now = ctx.currentTime;
+  const mix = effectiveMix();
+  variantCounter += 1;
+
+  if (mix.traffic > 0.25 && now >= nextHonkAt) {
+    triggerHonk(ctx, ambienceGain, now + 0.05, mix.traffic, variantCounter);
+    nextHonkAt = now + randRange(5.5, 13.5) / (0.6 + mix.traffic * 0.6);
+  }
+  if (mix.harbor > 0.2 && now >= nextShipAt) {
+    triggerShipHorn(ctx, ambienceGain, now + 0.05, mix.harbor);
+    nextShipAt = now + randRange(15, 28);
+  }
+  if (mix.harbor > 0.18 && now >= nextGullAt) {
+    triggerGull(ctx, ambienceGain, now + 0.05, mix.harbor, variantCounter);
+    nextGullAt = now + randRange(4.5, 11.5);
+  }
+  if (mix.park > 0.18 && now >= nextBirdAt) {
+    triggerBird(ctx, ambienceGain, now + 0.05, mix.park, variantCounter);
+    nextBirdAt = now + randRange(3.5, 9.5);
+  }
+  if (mix.construction > 0.15 && now >= nextClankAt) {
+    triggerClank(ctx, ambienceGain, now + 0.05, mix.construction, variantCounter);
+    nextClankAt = now + randRange(4.2, 10.5);
+  }
+  if (mix.street > 0.35 && now >= nextStepAt) {
+    triggerFootsteps(ctx, ambienceGain, now + 0.05, oneShotNoise, mix.street);
+    nextStepAt = now + randRange(3.8, 8.5);
+  }
+  if (mix.protest > 0.18 && now >= nextChantAt) {
+    triggerProtestChantBurst(
+      ctx,
+      ambienceGain,
+      now + 0.05,
+      oneShotNoise,
+      mix.protest,
+      mix.protestTier || 1,
+    );
+    nextChantAt = now + randRange(2.2, 4.5);
+  }
+}
+
+function startScheduler() {
+  if (schedulerId != null || typeof window === "undefined") return;
+  schedulerId = window.setInterval(tickOneShots, 750);
+}
+
+function syncContextState() {
+  if (!ctx) return;
+  applyGains();
+  if (settings.enabled && !document.hidden) {
+    if (ctx.state === "suspended") void ctx.resume().catch(() => undefined);
+  } else if (ctx.state === "running") {
+    void ctx.suspend().catch(() => undefined);
+  }
+}
+
+export function installSoundLifecycle() {
+  if (typeof window === "undefined" || listenersInstalled) return;
+  listenersInstalled = true;
+  exposeDebug();
+
+  const onGesture = () => {
+    if (!settings.enabled) return;
+    const c = ensureContext();
+    if (c && c.state !== "running" && !document.hidden) {
+      void c.resume().catch(() => undefined);
+    }
+  };
+  const onVisibility = () => {
+    syncContextState();
+  };
+
+  window.addEventListener("pointerdown", onGesture, true);
+  window.addEventListener("keydown", onGesture, true);
+  document.addEventListener("visibilitychange", onVisibility);
+}
+
+export function getSoundSettings(): SoundSettings {
+  return { ...settings };
+}
+
+export function setSoundEnabled(enabled: boolean) {
+  settings = { ...settings, enabled };
+  saveSettings(settings);
+  logEvent(enabled ? "enabled" : "disabled");
+  if (enabled) {
+    const c = ensureContext();
+    if (c && !document.hidden && c.state !== "running") {
+      void c.resume().catch(() => undefined);
+    }
+  }
+  syncContextState();
+  notify();
+}
+
+export function setAmbienceVolume(value: number) {
+  const ambience = Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
+  settings = { ...settings, ambience };
+  saveSettings(settings);
+  applyGains();
+  notify();
+}
+
+export function setEffectsVolume(value: number) {
+  const effects = Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
+  settings = { ...settings, effects };
+  saveSettings(settings);
+  applyGains();
+  notify();
+}
+
+export function subscribeSoundSettings(listener: (next: SoundSettings) => void): () => void {
+  subscribers.add(listener);
+  return () => {
+    subscribers.delete(listener);
+  };
+}
+
+export function useSoundSettings(): SoundSettings {
+  const [state, setState] = useState<SoundSettings>(() => getSoundSettings());
+  useEffect(() => {
+    installSoundLifecycle();
+    setState(getSoundSettings());
+    return subscribeSoundSettings(setState);
+  }, []);
+  return state;
+}
+
+export function updateCityMix(mix: SoundMix) {
+  currentMix = mix;
+  if (!settings.enabled || !ctx) return;
+  applyCurrentMix();
+}
+
+export function setProtestCutsceneTier(tier: number) {
+  cutsceneTier = Math.max(0, Math.min(4, Math.round(tier)));
+  if (!settings.enabled || !ctx) return;
+  applyCurrentMix();
+  if (cutsceneTier > 0 && ambienceGain && oneShotNoise && ctx.state === "running") {
+    triggerProtestChantBurst(
+      ctx,
+      ambienceGain,
+      ctx.currentTime + 0.08,
+      oneShotNoise,
+      Math.min(1, 0.58 + cutsceneTier * 0.1),
+      cutsceneTier,
+    );
+  }
+}
+
+function readyForEffect(): { c: AudioContext; dest: GainNode } | null {
+  if (!settings.enabled || settings.effects <= 0.01) return null;
+  if (typeof document !== "undefined" && document.hidden) return null;
+  const c = ensureContext();
+  if (!c || !effectsGain) return null;
+  if (c.state === "suspended") void c.resume().catch(() => undefined);
+  return { c, dest: effectsGain };
+}
+
+export function playClick() {
+  logEvent("click");
+  const r = readyForEffect();
+  if (!r) return;
+  playClickSynth(r.c, r.dest, r.c.currentTime);
+}
+
+export function playAdvanceStart() {
+  logEvent("advance-start");
+  const r = readyForEffect();
+  if (!r) return;
+  playAdvanceStartSynth(r.c, r.dest, r.c.currentTime);
+}
+
+export function playYearOutcome(outcome: YearSoundOutcome) {
+  if (outcome.gameOver) {
+    logEvent("game-over");
+    const r = readyForEffect();
+    if (r) playGameOverSynth(r.c, r.dest, r.c.currentTime);
+    return;
+  }
+  if (outcome.blackout || outcome.shortfall) {
+    logEvent("blackout");
+    const r = readyForEffect();
+    if (r) playBlackoutSynth(r.c, r.dest, r.c.currentTime);
+    return;
+  }
+  if (outcome.milestone) {
+    logEvent("milestone");
+    const r = readyForEffect();
+    if (r) playMilestoneSynth(r.c, r.dest, r.c.currentTime);
+    return;
+  }
+  logEvent("advance-complete");
+  const r = readyForEffect();
+  if (r) playAdvanceCompleteSynth(r.c, r.dest, r.c.currentTime);
+}
