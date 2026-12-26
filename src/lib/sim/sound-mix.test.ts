@@ -7,9 +7,13 @@ import {
   HALL_TILE,
   buildIsoWorld,
   crowdSpots,
+  defaultZoom,
+  hotSpots,
   isoState,
   project,
   tileCenter,
+  viewShare,
+  zoomRange,
 } from "./iso.ts";
 import {
   DEFAULT_SOUND_SETTINGS,
@@ -160,7 +164,10 @@ test("sampleCityMix scales protest volume by proximity, zoom, tier, and cutscene
 
   assert.ok(nearT1.protest > 0.2, "protest near city hall should be audible");
   assert.ok(nearT4.protest > nearT1.protest, "tier 4 protest should be louder than tier 1");
-  assert.ok(nearT4.protest > farT4.protest, "protest should be louder near the crowd than far away");
+  assert.ok(
+    nearT4.protest > farT4.protest,
+    "protest should be louder near the crowd than far away",
+  );
   assert.ok(cutscene.protest > 0.7, "protest cutscene should force strong protest audio");
 });
 
@@ -202,4 +209,133 @@ test("classifyYearOutcome detects game over, blackout, milestone, and clean year
     stability: 0,
   });
   assert.equal(fallen.gameOver, true);
+});
+
+test("zooming IN on a protest gets louder, for small tier-1 and big tier-4 protests, and panning away fades it", () => {
+  const base = openingState();
+  const makeProtestLedger = (line: number): Ledger => ({
+    ...base,
+    unrest: {
+      ...base.unrest,
+      wave: { started: base.year, yearsLeft: 2, length: 2, cut: 0.1, closed: 0.1, line },
+    },
+  });
+  const CHANT_THRESHOLD = 0.18;
+
+  for (const [vw, vh, label] of [
+    [390, 760, "phone"],
+    [1440, 860, "desktop"],
+  ] as const) {
+    for (const [line, tierLabel] of [
+      [68, "tier 1"],
+      [20, "tier 4"],
+    ] as const) {
+      const ledger = makeProtestLedger(line);
+      const map = buildCityMap(ledger);
+      const world = buildIsoWorld(map);
+      const state = isoState(ledger);
+      const crowd = crowdSpots(world, map, state.protest);
+      const protestActivity = [
+        ...hotSpots(world, state.protest.barricades, "barricade"),
+        ...hotSpots(world, state.protest.fires, "fire"),
+      ];
+      const hall = tileCenter(HALL_TILE.x, HALL_TILE.y);
+      const range = zoomRange(vw, vh);
+
+      const viewMix = (zoom: number, cx: number, cy: number) => {
+        const hw = vw / zoom / 2;
+        const hh = vh / zoom / 2;
+        return sampleCityMix({
+          world,
+          state,
+          crowd,
+          protestActivity,
+          rect: rectAround(cx, cy, hw, hh),
+          viewShare: viewShare({ zoom, cx, cy }, vw, vh),
+        });
+      };
+
+      const fit = viewMix(range.min, hall.x, hall.y);
+      const normal = viewMix(defaultZoom(vw, vh), hall.x, hall.y);
+      const close = viewMix(range.max, hall.x, hall.y);
+      const tag = label + " " + tierLabel;
+
+      assert.ok(close.protest > fit.protest + 0.3, tag + ": max zoom should beat zoomed out");
+      assert.ok(
+        close.protest >= normal.protest,
+        tag + ": max zoom should not be quieter than default",
+      );
+      assert.ok(
+        close.protest > 0.65,
+        tag + ": zoomed in on the protest should be loud, got " + close.protest,
+      );
+      assert.ok(normal.protest > CHANT_THRESHOLD, tag + ": default view should chant");
+
+      // Zoom in on every protester group, including splinter groups away from city hall.
+      for (const spot of crowd) {
+        const p = project(spot.wx, spot.wy);
+        const onSpot = viewMix(range.max, p.x, p.y);
+        const fromAbove = viewMix(range.min, p.x, p.y);
+        assert.ok(
+          onSpot.protest > CHANT_THRESHOLD,
+          tag + ": zoomed in on a protester gave " + onSpot.protest,
+        );
+        assert.ok(
+          onSpot.protest > fromAbove.protest,
+          tag + ": zooming in on a protester should get louder",
+        );
+      }
+
+      // Pan far away at max zoom: no protest on screen, no protest sound.
+      const corner = project(world.size - 1, 0);
+      const away = viewMix(range.max, corner.x + 200, corner.y - 100);
+      assert.ok(away.protest < 0.02, tag + ": panned away should be silent, got " + away.protest);
+    }
+  }
+
+  // No active protest: nothing, even with stray spots passed in.
+  const calmMap = buildCityMap(base);
+  const calmWorld = buildIsoWorld(calmMap);
+  const calm = sampleCityMix({
+    world: calmWorld,
+    state: isoState(base),
+    crowd: [{ wx: 25, wy: 25, seed: 1 }],
+    protestActivity: [{ wx: 25, wy: 25, seed: 2 }],
+    rect: rectAround(0, 400, 100, 100),
+    viewShare: 0.02,
+  });
+  assert.equal(calm.protest, 0);
+});
+
+test("barricades and protest fires count as protest activity on screen", () => {
+  const base = openingState();
+  const ledger: Ledger = {
+    ...base,
+    unrest: {
+      ...base.unrest,
+      wave: { started: base.year, yearsLeft: 2, length: 2, cut: 0.1, closed: 0.1, line: 20 },
+    },
+  };
+  const map = buildCityMap(ledger);
+  const world = buildIsoWorld(map);
+  const state = isoState(ledger);
+  const barricades = hotSpots(world, state.protest.barricades, "barricade");
+  assert.ok(barricades.length > 0);
+  const b = barricades[0]!;
+  const p = project(b.wx, b.wy);
+  const rect = rectAround(p.x, p.y, 36, 70);
+  const without = sampleCityMix({ world, state, crowd: [], rect, viewShare: 0.02 });
+  const withBarricade = sampleCityMix({
+    world,
+    state,
+    crowd: [],
+    protestActivity: barricades,
+    rect,
+    viewShare: 0.02,
+  });
+  assert.equal(without.protest, 0);
+  assert.ok(
+    withBarricade.protest > 0.18,
+    "barricade in view should be heard, got " + withBarricade.protest,
+  );
 });

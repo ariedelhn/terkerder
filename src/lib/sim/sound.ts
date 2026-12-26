@@ -62,6 +62,12 @@ let nextBirdAt = 0;
 let nextClankAt = 0;
 let nextStepAt = 0;
 let nextChantAt = 0;
+/** True while the view is on a protest loud enough to chant; used to fire a prompt first chant. */
+let protestAudible = false;
+let protestClose = false;
+let lastChantAt = -10;
+const PROTEST_CHANT_THRESHOLD = 0.18;
+const PROTEST_CLOSE_LEVEL = 0.6;
 let variantCounter = 0;
 
 function loadSettings(): SoundSettings {
@@ -174,6 +180,7 @@ function effectiveMix(): SoundMix {
 function applyCurrentMix() {
   if (!ctx || !beds) return;
   beds.applyMix(effectiveMix(), ctx.currentTime, 0.45, false);
+  noteProtestArrival();
 }
 
 function randRange(min: number, max: number): number {
@@ -182,7 +189,12 @@ function randRange(min: number, max: number): number {
 
 function tickOneShots() {
   if (!ctx || !ambienceGain || !oneShotNoise) return;
-  if (!settings.enabled || settings.ambience <= 0.01 || document.hidden || ctx.state !== "running") {
+  if (
+    !settings.enabled ||
+    settings.ambience <= 0.01 ||
+    document.hidden ||
+    ctx.state !== "running"
+  ) {
     return;
   }
   const now = ctx.currentTime;
@@ -214,16 +226,44 @@ function tickOneShots() {
     nextStepAt = now + randRange(3.8, 8.5);
   }
   if (mix.protest > 0.18 && now >= nextChantAt) {
-    triggerProtestChantBurst(
-      ctx,
-      ambienceGain,
-      now + 0.05,
-      oneShotNoise,
-      mix.protest,
-      mix.protestTier || 1,
-    );
+    fireChant(now + 0.05, mix.protest, mix.protestTier || 1);
     nextChantAt = now + randRange(2.2, 4.5);
   }
+}
+
+function fireChant(at: number, intensity: number, tier: number) {
+  if (!ctx || !ambienceGain || !oneShotNoise) return;
+  triggerProtestChantBurst(ctx, ambienceGain, at, oneShotNoise, intensity, tier);
+  lastChantAt = ctx.currentTime;
+  logEvent("protest-chant");
+}
+
+/**
+ * When the view arrives on a protest (zooming in, panning over, turning sound on while looking
+ * at one), swell the crowd and chant within a fraction of a second instead of waiting for the
+ * next scheduled chant.
+ */
+function noteProtestArrival() {
+  if (!ctx || !beds) return;
+  const mix = effectiveMix();
+  const level = mix.protest;
+  const canPlay =
+    settings.enabled && settings.ambience > 0.01 && !document.hidden && ctx.state === "running";
+  // If the audio context is still starting, keep waiting so the arrival chant fires once it runs.
+  if (settings.enabled && ctx.state !== "running") return;
+  const audible = canPlay && level > PROTEST_CHANT_THRESHOLD;
+  // "Close" means street-level on the protest: zooming in from a distant murmur counts as arriving.
+  const close = canPlay && level >= PROTEST_CLOSE_LEVEL;
+  const arrived = (audible && !protestAudible) || (close && !protestClose);
+  if (arrived) {
+    const now = ctx.currentTime;
+    if (now - lastChantAt > 1.5) {
+      fireChant(now + 0.3, level, mix.protestTier || 1);
+      nextChantAt = now + 0.3 + randRange(2.2, 4.5);
+    }
+  }
+  protestAudible = audible;
+  protestClose = close;
 }
 
 function startScheduler() {
@@ -277,6 +317,11 @@ export function setSoundEnabled(enabled: boolean) {
     }
   }
   syncContextState();
+  // Turning sound on while already looking at a protest should bring the chant in promptly.
+  if (!enabled) {
+    protestAudible = false;
+    protestClose = false;
+  } else noteProtestArrival();
   notify();
 }
 
@@ -324,14 +369,9 @@ export function setProtestCutsceneTier(tier: number) {
   if (!settings.enabled || !ctx) return;
   applyCurrentMix();
   if (cutsceneTier > 0 && ambienceGain && oneShotNoise && ctx.state === "running") {
-    triggerProtestChantBurst(
-      ctx,
-      ambienceGain,
-      ctx.currentTime + 0.08,
-      oneShotNoise,
-      Math.min(1, 0.58 + cutsceneTier * 0.1),
-      cutsceneTier,
-    );
+    fireChant(ctx.currentTime + 0.08, Math.min(1, 0.58 + cutsceneTier * 0.1), cutsceneTier);
+    protestAudible = true;
+    protestClose = true;
   }
 }
 

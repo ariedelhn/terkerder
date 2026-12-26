@@ -1,12 +1,6 @@
 import type { Ledger } from "./engine.ts";
 import { isGameOver } from "./events.ts";
-import {
-  project,
-  type IsoState,
-  type IsoWorld,
-  type Spot,
-  type StructureKind,
-} from "./iso.ts";
+import { project, type IsoState, type IsoWorld, type Spot, type StructureKind } from "./iso.ts";
 
 export const SOUND_STORAGE_KEY = "terkerder-sound-v1";
 
@@ -143,11 +137,13 @@ export function sampleCityMix(input: {
   world: IsoWorld;
   state: IsoState;
   crowd: readonly Spot[];
+  /** Barricades and protest fires: protest activity you can see even where few protesters stand. */
+  protestActivity?: readonly Spot[];
   rect: MixRect;
   viewShare: number;
   cutsceneTier?: number;
 }): SoundMix {
-  const { world, state, crowd, rect, viewShare, cutsceneTier = 0 } = input;
+  const { world, state, crowd, protestActivity = [], rect, viewShare, cutsceneTier = 0 } = input;
   const zoom = zoomLevelFromShare(viewShare);
   const w = Math.max(1, rect.x1 - rect.x0);
   const h = Math.max(1, rect.y1 - rect.y0);
@@ -221,21 +217,29 @@ export function sampleCityMix(input: {
   const traffic = clamp01(smoothstep(0.12, 0.85, zoom) * (0.45 + 0.55 * carDensity) * powerScale);
   const street = clamp01(smoothstep(0.28, 0.95, zoom) * (0.4 + 0.6 * walkerDensity));
 
-  // Protest proximity + tier scaling
+  // Protest proximity: driven by the protesters actually on (or just off) screen, not by the
+  // share of the whole city's crowd. Zooming in on any protest group, even a small splinter of a
+  // big protest spread across town, brings its noise up; panning away lets it fade out.
   let protest = 0;
   const activeTier = Math.max(cutsceneTier, state.protest.tier);
   if (cutsceneTier > 0) {
     protest = clamp01(0.55 + cutsceneTier * 0.11);
-  } else if (state.protest.tier > 0 && crowd.length > 0) {
+  } else if (state.protest.tier > 0 && (crowd.length > 0 || protestActivity.length > 0)) {
     let visibleCrowd = 0;
     for (const spot of crowd) {
       const p = project(spot.wx, spot.wy);
       visibleCrowd += rectWeight(p.x, p.y, rect, padX * 1.3, padY * 1.3);
     }
-    const crowdShare = clamp01(visibleCrowd / Math.max(6, crowd.length * 0.35));
-    const tierScale = 0.45 + state.protest.tier * 0.14; // tier 1: 0.59, tier 4: 1.01 -> clamped
-    const protestZoom = 0.35 + 0.65 * zoom;
-    protest = clamp01(crowdShare * tierScale * protestZoom);
+    for (const spot of protestActivity) {
+      const p = project(spot.wx, spot.wy);
+      visibleCrowd += 1.5 * rectWeight(p.x, p.y, rect, padX * 1.3, padY * 1.3);
+    }
+    // About 3 protesters in view already read as a crowd; more adds little.
+    const presence = 1 - Math.exp(-visibleCrowd / 2.2);
+    const tierScale = 0.8 + state.protest.tier * 0.05; // tier 1: 0.85, tier 4: 1.0
+    // From far above, a protest is a distant murmur; at street level it is right beside you.
+    const protestZoom = 0.3 + 0.7 * zoom;
+    protest = clamp01(presence * tierScale * protestZoom);
   }
 
   return {
@@ -264,15 +268,16 @@ export function classifyYearOutcome(prev: Ledger, next: Ledger): YearSoundOutcom
   const covers = next.covers ?? { power: 1, water: 1, waste: 1 };
   const blackout = covers.power < 1;
   const shortfall = covers.water < 1 || covers.waste < 1;
-  const protestTier = next.unrest?.flare?.year === next.year
-    ? next.unrest.flare.line <= 30
-      ? 4
-      : next.unrest.flare.line <= 50
-        ? 3
-        : next.unrest.flare.line <= 60
-          ? 2
-          : 1
-    : 0;
+  const protestTier =
+    next.unrest?.flare?.year === next.year
+      ? next.unrest.flare.line <= 30
+        ? 4
+        : next.unrest.flare.line <= 50
+          ? 3
+          : next.unrest.flare.line <= 60
+            ? 2
+            : 1
+      : 0;
 
   let milestone = false;
   if (!gameOver && !blackout && !shortfall && !next.protest && protestTier === 0) {

@@ -91,13 +91,15 @@ function makeScene(ledger: Ledger, map: CityMapModel) {
   const world = buildIsoWorld(map);
   const state = isoState(ledger);
   const fires = hotSpots(world, state.protest.fires, "fire");
+  const barricades = hotSpots(world, state.protest.barricades, "barricade");
   return {
     world,
     map,
     state,
     crowd: crowdSpots(world, map, state.protest),
-    barricades: hotSpots(world, state.protest.barricades, "barricade"),
+    barricades,
     fires,
+    protestActivity: [...barricades, ...fires],
     trash: trashSpots(world, map, state.wasteShort),
     cars: movers(world.runs, state.cars, ledger.year, "car", [0.9, 1.9]),
     walkers: movers(world.runs, state.walkers, ledger.year, "walker", [0.22, 0.42]),
@@ -391,6 +393,7 @@ export function IsoCity({
             world: s.world,
             state: s.state,
             crowd: s.crowd,
+            protestActivity: s.protestActivity,
             rect,
             viewShare: share,
           }),
@@ -409,6 +412,7 @@ export function IsoCity({
           world: s.world,
           state: s.state,
           crowd: s.crowd,
+          protestActivity: s.protestActivity,
           rect: viewRect(view),
           viewShare: viewShare(view, vw, vh),
         }),
@@ -679,7 +683,10 @@ export function IsoCity({
         </ul>
       ) : null}
       <div
-        className={"absolute right-2 flex flex-col gap-1.5 transition-opacity " + (covered ? "pointer-events-none opacity-0" : "")}
+        className={
+          "absolute right-2 flex flex-col gap-1.5 transition-opacity " +
+          (covered ? "pointer-events-none opacity-0" : "")
+        }
         style={{ top: "calc(var(--hud-top, 0px) + 8px)" }}
       >
         <button
@@ -723,7 +730,10 @@ export function IsoCity({
       </div>
       <canvas
         ref={miniRef}
-        className={"absolute right-2 rounded-md border border-white/20 bg-[#0b1118]/85 shadow transition-opacity " + (covered ? "pointer-events-none opacity-0" : "")}
+        className={
+          "absolute right-2 rounded-md border border-white/20 bg-[#0b1118]/85 shadow transition-opacity " +
+          (covered ? "pointer-events-none opacity-0" : "")
+        }
         style={{
           width: MINI_W,
           height: MINI_H,

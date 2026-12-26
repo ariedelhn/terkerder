@@ -36,15 +36,21 @@ export function createNoiseBuffer(
     }
   } else {
     // Paul Kellet's refined pink noise filter
-    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    let b0 = 0,
+      b1 = 0,
+      b2 = 0,
+      b3 = 0,
+      b4 = 0,
+      b5 = 0,
+      b6 = 0;
     for (let i = 0; i < total; i += 1) {
       const white = rand() * 2 - 1;
       b0 = 0.99886 * b0 + white * 0.0555179;
       b1 = 0.99332 * b1 + white * 0.0750759;
-      b2 = 0.96900 * b2 + white * 0.1538520;
-      b3 = 0.86650 * b3 + white * 0.3104856;
-      b4 = 0.55000 * b4 + white * 0.5329522;
-      b5 = -0.7616 * b5 - white * 0.0168980;
+      b2 = 0.969 * b2 + white * 0.153852;
+      b3 = 0.8665 * b3 + white * 0.3104856;
+      b4 = 0.55 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.016898;
       raw[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
       b6 = white * 0.115926;
     }
@@ -223,11 +229,13 @@ export function createAmbienceBeds(
   chantLfo.start(startAt);
   stoppables.push(chantLfo);
 
+  // Crowd murmur: wider bands than before so the voices keep their energy instead of being
+  // filtered down to a faint hiss, plus a low rumble of a big gathering.
   const protestNoise = loopNoise(pink, 0.5);
   for (const [freq, q, amp] of [
-    [340, 2.2, 0.55],
-    [760, 2.6, 0.48],
-    [1420, 2.8, 0.28],
+    [420, 1.1, 0.95],
+    [900, 1.2, 0.8],
+    [1700, 1.3, 0.42],
   ] as const) {
     const bp = ctx.createBiquadFilter();
     bp.type = "bandpass";
@@ -237,9 +245,22 @@ export function createAmbienceBeds(
     g.gain.setValueAtTime(amp, startAt);
     protestNoise.connect(bp).connect(g).connect(protestChantMod);
   }
+  const protestRumble = ctx.createBiquadFilter();
+  protestRumble.type = "bandpass";
+  protestRumble.frequency.setValueAtTime(180, startAt);
+  protestRumble.Q.setValueAtTime(0.9, startAt);
+  const protestRumbleGain = ctx.createGain();
+  protestRumbleGain.gain.setValueAtTime(0.5, startAt);
+  loopNoise(brown, 2.6).connect(protestRumble).connect(protestRumbleGain).connect(protestChantMod);
   protestChantMod.connect(protestGain).connect(dest);
 
-  function ramp(param: AudioParam, target: number, atTime: number, rampSec: number, offline: boolean) {
+  function ramp(
+    param: AudioParam,
+    target: number,
+    atTime: number,
+    rampSec: number,
+    offline: boolean,
+  ) {
     const safe = Math.max(0.0001, target);
     if (offline) {
       param.linearRampToValueAtTime(safe, atTime + rampSec);
@@ -256,7 +277,7 @@ export function createAmbienceBeds(
     ramp(harborGain.gain, mix.harbor * 0.16, atTime, rampSec, offline);
     ramp(industryGain.gain, mix.industry * 0.075, atTime, rampSec, offline);
     ramp(fountainGain.gain, mix.waterShort ? 0 : mix.park * 0.06, atTime, rampSec, offline);
-    ramp(protestGain.gain, mix.protest * 0.38, atTime, rampSec, offline);
+    ramp(protestGain.gain, mix.protest * PROTEST_BED_GAIN, atTime, rampSec, offline);
     const chantRate = mix.protestTier >= 3 ? 2.05 : mix.protestTier === 2 ? 1.75 : 1.45;
     if (offline) {
       chantLfo.frequency.setValueAtTime(chantRate, atTime);
@@ -504,7 +525,55 @@ export function triggerFootsteps(
   }
 }
 
-/** Rhythmic protest crowd chant burst (+ muffled drum thump for higher tiers). */
+/** Level of the continuous protest crowd bed at mix.protest = 1. */
+export const PROTEST_BED_GAIN = 0.62;
+
+/**
+ * One shouted syllable of a crowd chant: a buzzy voice tone shaped by vowel formants,
+ * doubled slightly off-pitch so it sounds like many people shouting together.
+ */
+function chantSyllable(
+  ctx: BaseAudioContext,
+  dest: AudioNode,
+  start: number,
+  dur: number,
+  f0: number,
+  vol: number,
+  formants: readonly [number, number],
+) {
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, start);
+  env.gain.linearRampToValueAtTime(vol, start + 0.035);
+  env.gain.setValueAtTime(vol, start + dur * 0.55);
+  env.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  env.connect(dest);
+  for (const [formant, amp] of [
+    [formants[0], 1.0],
+    [formants[1], 0.55],
+  ] as const) {
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(formant, start);
+    bp.Q.setValueAtTime(2.2, start);
+    const fg = ctx.createGain();
+    fg.gain.setValueAtTime(amp, start);
+    bp.connect(fg).connect(env);
+    for (const detune of [0.985, 1.018]) {
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(f0 * detune * 1.06, start);
+      o.frequency.linearRampToValueAtTime(f0 * detune * 0.94, start + dur);
+      o.connect(bp);
+      o.start(start);
+      o.stop(start + dur + 0.03);
+    }
+  }
+}
+
+/**
+ * Rhythmic protest crowd chant burst: three shouted syllables over a breathy crowd shout,
+ * plus a muffled drum thump for tier 2 and up.
+ */
 export function triggerProtestChantBurst(
   ctx: BaseAudioContext,
   dest: AudioNode,
@@ -514,24 +583,35 @@ export function triggerProtestChantBurst(
   tier = 2,
 ) {
   const beats = [0, 0.42, 0.84];
-  const vol = 0.14 * Math.min(1, Math.max(0.25, intensity));
+  const level = Math.min(1, Math.max(0.3, intensity));
+  const shoutVol = 0.34 * level;
+  const voiceVol = 0.2 * level;
+  // "Hey, hey!" style: first two syllables open, the third a touch higher.
+  const pitches = [196, 196, 220];
+  const vowels: readonly [number, number][] = [
+    [620, 1750],
+    [620, 1750],
+    [520, 1850],
+  ];
 
-  for (const off of beats) {
+  for (const [i, off] of beats.entries()) {
     const start = t + off;
     const src = ctx.createBufferSource();
     src.buffer = noiseBuf;
     const f1 = ctx.createBiquadFilter();
     f1.type = "bandpass";
-    f1.frequency.setValueAtTime(520, start);
-    f1.frequency.linearRampToValueAtTime(760, start + 0.14);
-    f1.Q.setValueAtTime(3.0, start);
+    f1.frequency.setValueAtTime(700, start);
+    f1.frequency.linearRampToValueAtTime(1050, start + 0.14);
+    f1.Q.setValueAtTime(1.2, start);
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, start);
-    g.gain.linearRampToValueAtTime(vol, start + 0.05);
+    g.gain.linearRampToValueAtTime(shoutVol, start + 0.05);
     g.gain.exponentialRampToValueAtTime(0.0001, start + 0.32);
     src.connect(f1).connect(g).connect(dest);
     src.start(start, (off * 1.3) % noiseBuf.duration, 0.36);
+
+    chantSyllable(ctx, dest, start, 0.3, pitches[i]!, voiceVol, vowels[i]!);
 
     if (tier >= 2) {
       const drum = ctx.createOscillator();
@@ -539,7 +619,7 @@ export function triggerProtestChantBurst(
       drum.frequency.setValueAtTime(112, start);
       drum.frequency.exponentialRampToValueAtTime(58, start + 0.16);
       const dg = ctx.createGain();
-      const dVol = vol * (tier >= 3 ? 0.52 : 0.32);
+      const dVol = level * (tier >= 3 ? 0.34 : 0.24);
       dg.gain.setValueAtTime(0.0001, start);
       dg.gain.linearRampToValueAtTime(dVol, start + 0.01);
       dg.gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
