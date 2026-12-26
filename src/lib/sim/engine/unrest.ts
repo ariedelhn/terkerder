@@ -160,8 +160,8 @@ export function nextUnrest(
 export function waveDamage(
   wave: UnrestWave | null,
   police: Police = "normal",
-): { cut: Partial<Record<SectorId, number>>; closed: number; share: number } {
-  if (!wave || wave.yearsLeft <= 0) return { cut: {}, closed: 0, share: 0 };
+): { cut: Partial<Record<SectorId, number>>; closed: number; share: number; buildSlowdown: number } {
+  if (!wave || wave.yearsLeft <= 0) return { cut: {}, closed: 0, share: 0, buildSlowdown: 0 };
   const damage = POLICE[asPolice(police)].damage;
   const share = clamp(wave.cut * damage, 0.03, 0.15);
   const cut: Partial<Record<SectorId, number>> = {};
@@ -169,5 +169,7 @@ export function waveDamage(
   // Looted shops reopen as the wave winds down.
   const closed =
     clamp(wave.closed * damage, 0.01, 0.08) * (wave.yearsLeft / Math.max(1, wave.length));
-  return { cut, closed, share };
+  // Protests delay public works, construction crews, and city programs without forcing policy changes.
+  const buildSlowdown = clamp(Math.round(share * 2.5 * 100) / 100, 0.08, 0.4);
+  return { cut, closed, share, buildSlowdown };
 }

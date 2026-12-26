@@ -249,7 +249,8 @@ function settle(
     policies.stipend ||
     policies.dividend ||
     policies.ownership === "citizens" ||
-    dealOf(policies) === "offramp";
+    dealOf(policies) === "offramp" ||
+    policies.retrain;
   const protest = willProtest(covers, state.unemployment, state.stability, needsMet);
   const unrest0 = asUnrest(state.unrest, state.stability);
   const damage = waveDamage(unrest0.wave, asPolice(policies.police));
@@ -309,6 +310,7 @@ function settle(
       richYears: richTenure(state, policies, state.year + 1),
       unhired: earlyGates ? migration.newcomers * 0.6 : 0,
       constructionJobs: book ? constructionJobs(projects0, techs) : 0,
+      programSlowdown: Math.min(0.45, damage.buildSlowdown + (protest && damage.buildSlowdown === 0 ? 0.15 : 0)),
     },
   });
   let withCrews = econ;
@@ -750,6 +752,32 @@ function writeBulletin(
   return picked.slice(0, 7).join(" ");
 }
 
+/**
+ * Share of lost income replaced for unemployed and displaced residents (0 .. 1), computed from
+ * actual transfers (stipend, dividend, citizen profit payout, firm off-ramp, retraining) and public jobs.
+ * Losing a job with income replaced causes mild unrest; losing job AND income causes severe unrest.
+ */
+export function incomeReplacement(
+  prev: Pick<Ledger, "population" | "policies">,
+  econ: Pick<Project, "spend" | "firmPaid" | "avgWage" | "unemployed" | "jobs"> &
+    Partial<Pick<Project, "priceIndex">>,
+): number {
+  // Compare transfers in real census coins against a real living floor (~16,000 census coins/yr),
+  // so deflation from abundant automated goods does not make CPI-indexed stipends look tiny.
+  const cola = Math.max(0.1, (econ.priceIndex ?? PRICE_CENSUS) / PRICE_CENSUS);
+  const livingFloor = 16_000;
+  const unemployed = Math.max(1, econ.unemployed);
+  const stipendReal = econ.spend.stipend / cola / unemployed;
+  const dividendReal =
+    (econ.spend.dividend + (econ.firmPaid?.dividend ?? 0)) / cola / Math.max(1, prev.population);
+  const retrainReal =
+    (econ.spend.retrain + (econ.firmPaid?.retrain ?? 0)) / cola / unemployed;
+  const pubJobs = econ.jobs?.publicJobs ?? 0;
+  const pubShare = pubJobs > 0 ? clamp(pubJobs / Math.max(1, econ.unemployed + pubJobs), 0, 0.5) : 0;
+  const transferRatio = (stipendReal + dividendReal + retrainReal * 0.5) / livingFloor;
+  return clamp(transferRatio + pubShare * 0.5, 0, 1);
+}
+
 function nextStability(
   prev: Ledger,
   econ: Project,
@@ -772,31 +800,36 @@ function nextStability(
   const price = econ.goodsRatio;
   let delta = 0;
   const deal = dealOf(prev.policies);
-  const needs =
-    prev.policies.stipend ||
-    prev.policies.dividend ||
-    prev.policies.ownership === "citizens" ||
-    deal === "offramp";
-  if (u > 0.09) delta += (0.09 - u) * (needs ? 28 : 64);
+  // Income decides protest risk, not job loss alone.
+  const support = incomeReplacement(prev, econ);
+  const needs = support >= 0.45;
+  // Unemployed with no income support suffer heavily (72x); with full income replacement, job loss alone is mild (14x).
+  const uSlope = 72 - support * 58;
+  if (u > 0.09) delta += (0.09 - u) * uSlope;
   else if (u < 0.045) delta += 0.4;
 
-  // Cheaper goods help people who can still buy them. Without a stipend,
-  // dividend, or resident ownership, the unemployed do not get that bonus.
+  // Cheaper goods help people who can still buy them. Without income support, the unemployed cannot buy the surplus.
   const priceGain = clamp(Math.max(0, 1 - price) * 26, 0, 11);
-  // A stipend pays the bills, not for a reason to get up. With many people idle, cheap goods count for less.
-  if (needs) delta += priceGain * (1 - clamp((u - 0.1) * 1.5, 0, 0.25));
-  else {
+  if (support >= 0.3) {
+    delta += priceGain * (1 - clamp((u - 0.1) * (1.5 - support * 0.6), 0, 0.25));
+  } else {
     delta += priceGain * clamp(1 - u, 0, 1);
-    if (u > 0.08 && price < 0.98) delta -= (0.98 - price) * (u - 0.08) * 28;
+    if (u > 0.08 && price < 0.98) delta -= (0.98 - price) * (u - 0.08) * 32 * (1 - support);
   }
 
-  // Young people shut out of first jobs, and displaced desk workers, are loud and organized.
+  // Young people shut out of first jobs, and displaced desk workers, are loud — especially when income is not replaced.
   const jobs = econ.jobs;
   if (jobs) {
     const yu = jobs.youthUnemployment;
-    if (yu > 0.18) delta -= Math.min(needs ? 2.5 : 5, (yu - 0.18) * (needs ? 6 : 14));
+    if (yu > 0.18) {
+      const yuSlope = 15 - support * 11;
+      const yuCap = 5.5 - support * 3.5;
+      delta -= Math.min(yuCap, (yu - 0.18) * yuSlope);
+    }
     const desk = jobs.officeJobless / Math.max(1, econ.laborForce);
-    delta -= Math.min(needs ? 1.5 : 3.5, desk * (needs ? 24 : 45));
+    const deskSlope = 48 - support * 34;
+    const deskCap = 3.8 - support * 2.5;
+    delta -= Math.min(deskCap, desk * deskSlope);
   }
   if (prev.policies.stipend) delta += 4.2 + (u > 0.08 ? Math.min(3.2, (u - 0.08) * 24) : 0);
   if (prev.policies.dividend) delta += 3.6;
@@ -846,8 +879,8 @@ function nextStability(
   const goods = (econ.automatons * AUTOMATON_OUTPUT) / Math.max(1, econ.laborForce);
   if (price >= 0.98) delta += clamp(goods * 1.2, 0, 2);
   if (newTechCount > 0) {
-    if (needs) delta -= Math.min(2, newTechCount * 0.2);
-    else delta -= Math.min(7, newTechCount * 0.7 + Math.max(0, u - 0.07) * 20);
+    const shock = newTechCount * (0.75 - support * 0.6) + Math.max(0, u - 0.07) * (22 * (1 - support));
+    delta -= Math.min(7.5 - support * 5.5, shock);
   }
   if (fiscal.rescued) delta -= 2 + Math.min(10, fiscal.taken * 2);
   if (fiscal.austerity) delta -= 6;
@@ -856,7 +889,10 @@ function nextStability(
   }
   if (treasury < 0) delta -= 4 + Math.min(12, -treasury / 8_000_000);
   const prevReal = prev.realWage || prev.avgWage;
-  if (econ.realWage < prevReal * 0.97) delta -= 1;
+  if (econ.realWage < prevReal * 0.97) {
+    const drop = 1 - econ.realWage / Math.max(1, prevReal);
+    delta -= Math.min(5, drop * 45 * (1 - support * 0.4));
+  }
   if (econ.realWage > prevReal * 1.04 && u < 0.12) delta += 0.4;
   const infl = econ.inflation;
   if (infl > 0.035) {

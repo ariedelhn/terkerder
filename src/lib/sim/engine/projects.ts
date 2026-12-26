@@ -25,7 +25,7 @@ import {
 } from "./constants.ts";
 import { retrainRamp, trainingTenure } from "./jobs.ts";
 import { scaleOf } from "./math.ts";
-import { asHomebuild, asWorksOffice } from "./normalize.ts";
+import { asHomebuild, asPolice, asWorksOffice } from "./normalize.ts";
 import { trainsNow } from "./policies.ts";
 import type {
   BuildProject,
@@ -37,6 +37,7 @@ import type {
   TechState,
   Works,
 } from "./types.ts";
+import { waveDamage } from "./unrest.ts";
 import { asPlant, serviceCapacity } from "./utilities.ts";
 
 /** True once Site machines (housing tech) has been enacted for at least one year. */
@@ -231,7 +232,7 @@ export function syncWorksStaged(works: Works, projects: readonly BuildProject[])
 /** Compute available Build crews, used crews, overload speed, and overload cost multiplier. */
 export function crewsSummary(
   state: Pick<Ledger, "population" | "policies" | "techs" | "year"> &
-    Partial<Pick<Ledger, "projects" | "works" | "energy" | "events" | "enacted">>,
+    Partial<Pick<Ledger, "projects" | "works" | "energy" | "events" | "enacted" | "unrest" | "protest">>,
 ): CrewsSummary {
   const pop = Math.max(0, state.population);
   const base = BASE_BUILD_CREWS;
@@ -262,7 +263,10 @@ export function crewsSummary(
   const homebuild = homebuildCrews(state.policies);
   const used = plants + rollouts + homebuild;
   const over = Math.max(0, used - available);
-  const speed = over > 0 ? Math.max(0.25, available / used) : 1;
+  const baseSpeed = over > 0 ? Math.max(0.25, available / used) : 1;
+  const waveSlow = waveDamage(state.unrest?.wave ?? null, asPolice(state.policies.police)).buildSlowdown;
+  const protestSlowdown = Math.min(0.45, waveSlow + (state.protest && waveSlow === 0 ? 0.15 : 0));
+  const speed = Math.max(0.25, baseSpeed * (1 - protestSlowdown));
   const costMultiplier =
     over > 0 ? Math.min(OVERLOAD_COST_MAX, Math.round((1 + over * OVERLOAD_COST_STEP) * 1000) / 1000) : 1;
 
@@ -271,6 +275,7 @@ export function crewsSummary(
     used,
     over,
     speed,
+    protestSlowdown,
     costMultiplier,
     breakdown: { base, population, works, retrain, office, techs },
     bySource: { plants, rollouts, homebuild },

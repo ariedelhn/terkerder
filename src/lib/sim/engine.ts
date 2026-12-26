@@ -242,3 +242,5 @@ export {
 export { cancelProject } from "./engine/actions.ts";
 
 export type { BuildProject, CrewsSummary, WorksOffice } from "./engine/types.ts";
+
+export { incomeReplacement } from "./engine/settle.ts";

@@ -233,8 +233,10 @@ export type CrewsSummary = {
   available: number;
   used: number;
   over: number;
-  /** Progress multiplier per year (1.0 normally; available / used when overloaded, floored at 0.25). */
+  /** Progress multiplier per year (1.0 normally; reduced by overload and active protest waves, floored at 0.25). */
   speed: number;
+  /** Share of build & program speed lost to active protests this year (0 .. 0.45). */
+  protestSlowdown: number;
   /** Construction cost multiplier (1.0 normally; +15% per crew over, capped at 1.9). */
   costMultiplier: number;
   breakdown: {
@@ -490,6 +492,8 @@ export type DemandExtra = {
   unhired?: number;
   /** Temporary construction jobs created by active utility/power builds. */
   constructionJobs?: number;
+  /** Share of retraining and public-hiring pace lost to active protests (0 .. 0.45). */
+  programSlowdown?: number;
 };
 
 export type Demand = {

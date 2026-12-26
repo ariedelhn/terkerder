@@ -219,10 +219,77 @@ const plans: Plan[] = [
   { name: "open-borders-nothing", build: true, each: (s) => keepUp(s.year === 3 ? setPol(s, { gates: "open" }) : s, false) },
   { name: "firms-nothing", build: false, each: (s) => s },
   { name: "firms-nothing+build", build: true, each: (s) => keepUp(s, false) },
+  {
+    // Automate fast with zero income support (no stipend, no dividend, no retraining).
+    name: "auto-fast-none",
+    build: true,
+    each: (s) => {
+      let st = s;
+      if (s.year === 3) st = techOn(st, ["transport", "food", "office"]);
+      if (s.year === 6) st = techOn(st, ["services", "energy", "housing"]);
+      if (s.year === 10) st = techOn(st, ALL);
+      return keepUp(st, true);
+    },
+  },
+  {
+    // Same fast automation, but with income replaced (stipend + dividend + citizen ownership).
+    name: "auto-fast-income",
+    build: true,
+    each: (s) => {
+      let st = s;
+      if (s.year === 3)
+        st = setPol(techOn(st, ["transport", "food", "office"]), {
+          stipend: true,
+          dividend: true,
+          ownership: "citizens",
+          retrain: true,
+        });
+      if (s.year === 6) st = techOn(st, ["services", "energy", "housing"]);
+      if (s.year === 10) st = techOn(st, ALL);
+      if (s.year === 20) st = setPol(st, { worksOffice: "expanded" });
+      return keepUp(st, true);
+    },
+  },
+  {
+    // Build utopia by year 40, then cut taxes low, open gates, and staff plants to attract people.
+    name: "utopia-growth",
+    build: true,
+    each: (s) => {
+      let st = s;
+      if (s.year === 3)
+        st = setPol(techOn(st, ["transport", "food"]), {
+          retrain: true,
+          stipend: true,
+          publicHiring: "big",
+        });
+      if (s.year === 8)
+        st = setPol(techOn(st, ["services", "energy", "housing", "office"]), {
+          ownership: "citizens",
+          dividend: true,
+          worksOffice: "expanded",
+        });
+      if (s.year === 15) st = techOn(st, ALL);
+      if (s.year === 40)
+        st = setPol(st, {
+          ...ALL_LOW,
+          taxHeavy: "low",
+          taxCommerce: "low",
+          taxTech: "low",
+          gates: "open",
+          homebuild: "big",
+          works: true,
+          worksOffice: "major",
+        });
+      // After year 50, build staffed plants to offer jobs & attract newcomers even though city is automated.
+      return keepUp(st, s.year < 50);
+    },
+  },
 ];
 
 const years = Number(process.argv[2] ?? 50);
 const verbose = process.argv.includes("-v");
+const milestones = process.argv.includes("--milestones");
+const marks = [10, 25, 50, 100, 150];
 for (const plan of plans) {
   let s = openingState();
   const rows: Ledger[] = [];
@@ -250,7 +317,23 @@ for (const plan of plans) {
   const crowd = Math.max(...rows.map((r) => housingPressure(r)));
   const priceMax = Math.max(...rows.map((r) => r.migration.price ?? 100));
   const first10 = rows.slice(0, 10).map((r) => r.stability);
-  console.log(
-    `${plan.name.padEnd(20)} stab avg ${avg.toFixed(1)} min ${Math.min(...stab)} end ${last.stability} | u end ${(last.unemployment * 100).toFixed(1)}% max ${(maxU * 100).toFixed(1)}% youth end ${(last.jobs.youthUnemployment * 100).toFixed(1)}% max ${(Math.max(...youth) * 100).toFixed(1)}% | gap ${gapNow?.gap ?? "-"} (${(((gapNow?.gap ?? 0) / last.laborForce) * 100).toFixed(1)}% LF) | rsv ${(last.treasury / 1e6).toFixed(0)}m debt ${(last.debt / 1e6).toFixed(0)}m | infl avg ${(avgInfl * 100).toFixed(1)}% max ${(maxInfl * 100).toFixed(1)}% cpi ${Math.round(last.priceIndex)} | pop ${last.population} | waves ${waves} | homes max ${(crowd * 100).toFixed(0)}% price max ${priceMax.toFixed(0)} | y1-10 ${first10.join(",")}`,
-  );
+  if (milestones) {
+    console.log(`
+=== ${plan.name} (to year ${years}) ===`);
+    for (const m of marks) {
+      const idx = rows.findIndex((r) => r.year === m);
+      if (idx < 0) continue;
+      const r = rows[idx]!;
+      const prevPop = idx > 0 ? rows[idx - 1]!.population : 72_000;
+      const netMig = Math.round(r.population - prevPop - prevPop * 0.0035);
+      const wSoFar = rows.slice(0, idx + 1).filter((x) => x.unrest.wave && x.unrest.wave.started === x.year).length;
+      console.log(
+        `  y${String(m).padEnd(3)} | stab ${String(r.stability).padStart(3)} | u ${(r.unemployment * 100).toFixed(1).padStart(4)}% | realWage ${String(Math.round(r.realWage)).padStart(6)} | waves ${String(wSoFar).padStart(2)} | pop ${String(r.population).padStart(7)} | netMig ${(netMig >= 0 ? "+" : "") + netMig} | rsv ${(r.treasury / 1e6).toFixed(0)}m`,
+      );
+    }
+  } else {
+    console.log(
+      `${plan.name.padEnd(20)} stab avg ${avg.toFixed(1)} min ${Math.min(...stab)} end ${last.stability} | u end ${(last.unemployment * 100).toFixed(1)}% max ${(maxU * 100).toFixed(1)}% youth end ${(last.jobs.youthUnemployment * 100).toFixed(1)}% max ${(Math.max(...youth) * 100).toFixed(1)}% | gap ${gapNow?.gap ?? "-"} (${(((gapNow?.gap ?? 0) / last.laborForce) * 100).toFixed(1)}% LF) | rsv ${(last.treasury / 1e6).toFixed(0)}m debt ${(last.debt / 1e6).toFixed(0)}m | infl avg ${(avgInfl * 100).toFixed(1)}% max ${(maxInfl * 100).toFixed(1)}% cpi ${Math.round(last.priceIndex)} | pop ${last.population} | waves ${waves} | homes max ${(crowd * 100).toFixed(0)}% price max ${priceMax.toFixed(0)} | y1-10 ${first10.join(",")}`,
+    );
+  }
 }

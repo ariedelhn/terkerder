@@ -137,15 +137,22 @@ export function CrewsBar({ ledger }: { ledger: Ledger }) {
       </div>
 
       <p
-        className={`mt-2 text-sm ${overloaded ? "font-medium text-warn" : "text-muted-foreground"}`}
+        className={`mt-2 text-sm ${overloaded || crews.protestSlowdown > 0 ? "font-medium text-warn" : "text-muted-foreground"}`}
         data-testid="crews-status"
       >
         {overloaded
           ? `Overloaded by ${crews.over} crew${crews.over === 1 ? "" : "s"} · +${extraPct}% build cost and ${speedPct}% build speed.`
           : paused
             ? "Builds paused last year — short on cash. Progress is saved."
-            : "Public works teams on schedule · normal build cost."}
+            : crews.protestSlowdown > 0
+              ? `Protests slowed construction by ${Math.round(crews.protestSlowdown * 100)}% this year.`
+              : "Public works teams on schedule · normal build cost."}
       </p>
+      {overloaded && crews.protestSlowdown > 0 ? (
+        <p className="mt-1 text-xs font-medium text-warn" data-testid="crews-protest-slowdown">
+          Protests slowed construction by {Math.round(crews.protestSlowdown * 100)}% this year.
+        </p>
+      ) : null}
 
       {machines ? (
         <p

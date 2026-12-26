@@ -443,7 +443,8 @@ export function desiredSlots(
   const demandPop = Math.max(1, extra?.demandPop ?? pop);
   const cheap = clamp(1 - priceRatio(techs, adoption), 0, 0.45);
   const tenure = extra?.retrainYears ?? 99;
-  const absorb = absorption(techs, policies, tenure);
+  const protestDrag = 1 - clamp(extra?.programSlowdown ?? 0, 0, 0.45);
+  const absorb = absorption(techs, policies, tenure) * protestDrag;
   const trainRamp = retrainRamp(tenure);
   let displacedJobs = 0;
   let machineTotal = 0;
@@ -459,7 +460,7 @@ export function desiredSlots(
   });
   // Displaced desk workers go after shop and service jobs; some get them.
   const downshift = officeDisplaced * DOWNSHIFT_SHARE * (1 - absorb);
-  const hires = publicHires(asPublicHiring(policies.publicHiring), displacedJobs, pop);
+  const hires = Math.round(publicHires(asPublicHiring(policies.publicHiring), displacedJobs, pop) * protestDrag);
   const sponge = SECTORS.map((sector) => hires * (PUBLIC_SPLIT[sector.id] ?? 0));
   const people0 = scaleOf(pop);
   const worksJobs = policies.works ? (1500 + 400 + 300) * people0 : 0;

@@ -7,7 +7,9 @@ import {
   cancelProject,
   constructionJobs,
   crewsSummary,
+  freshUnrest,
   homebuildCrews,
+  incomeReplacement,
   openingState,
   projectSpec,
   rolloutCrews,
@@ -93,7 +95,7 @@ test("solar stacking: 3 solar farms take 3 crews and finish in 1 year when 3+ cr
 });
 
 test("overload raises construction cost (+15% per extra crew) and slows project progress", () => {
-  let s = withResearch(openingState(), ["solar"]);
+  let s = { ...withResearch(openingState(), ["solar"]), treasury: 500_000_000 };
   // Queue oil (3) + water (2) + waste (2) + 2 solar (2) = 9 crews on 6 available (3 over).
   s = stagePower(s, "oil", "crew");
   s = stageService(s, "water", "crew");
@@ -238,7 +240,7 @@ test("cash shortfall pauses in-progress builds without losing prior progress", (
   assert.equal(paused.projects?.[0]?.progress, 1, "prior year of progress was kept");
 
   // Once funded again, it finishes on the very next year.
-  const recovered = advance({ ...paused, treasury: 500_000_000, loans: [], debt: 0 });
+  const recovered = advance({ ...paused, treasury: 500_000_000, loans: [], debt: 0, unrest: freshUnrest() });
   assert.equal(recovered.works.water.plants, 4);
   assert.equal(recovered.projects?.length, 0);
 });
@@ -256,4 +258,90 @@ test("cancelProject frees crews and constructionJobs adds temporary housing jobs
   assert.equal(cancelled.projects?.length, 0);
   assert.equal(cancelled.works.water.staged, 0);
   assert.equal(crewsSummary(cancelled).used, 0);
+});
+
+test("income decides protest risk: job loss with income replaced hurts stability far less than job loss without support", () => {
+  // Automate 4 big sectors quickly in Year 1.
+  const automate = (s: Ledger) =>
+    toggleTech(toggleTech(toggleTech(toggleTech(s, "transport"), "food"), "services"), "office");
+
+  let noSupport = automate(openingState());
+  let withSupport = applyPolicy(
+    applyPolicy(applyPolicy(automate(openingState()), "stipend", true), "dividend", true),
+    "ownership",
+    "citizens",
+  );
+
+  for (let i = 0; i < 6; i += 1) {
+    noSupport = advance(noSupport);
+    withSupport = advance(withSupport);
+  }
+  assert.ok(
+    withSupport.stability > noSupport.stability + 15,
+    `income-supported stability (${withSupport.stability}) should be far higher than unsupported (${noSupport.stability})`,
+  );
+  // Direct unit check on incomeReplacement helper
+  const zeroSupport = incomeReplacement(openingState(), {
+    spend: { ...openingState().spend, stipend: 0, dividend: 0, retrain: 0 },
+    firmPaid: { retrain: 0, dividend: 0 },
+    avgWage: 40_000,
+    unemployed: 5_000,
+    jobs: { ...openingState().jobs, publicJobs: 0 },
+  });
+  const fullSupport = incomeReplacement(openingState(), {
+    spend: { ...openingState().spend, stipend: 11_000 * 5_000, dividend: 9_000 * 72_000, retrain: 0 },
+    firmPaid: { retrain: 0, dividend: 0 },
+    avgWage: 40_000,
+    unemployed: 5_000,
+    jobs: { ...openingState().jobs, publicJobs: 0 },
+  });
+  assert.equal(zeroSupport, 0);
+  assert.equal(fullSupport, 1);
+});
+
+test("protests delay construction crews and utility builds without forcing policy changes", () => {
+  const wave = { started: 2, yearsLeft: 2, length: 2, cut: 0.12, closed: 0.04, line: 65 };
+  const base = stageService(openingState(), "water", "crew");
+  const normalWave: Ledger = { ...base, unrest: { ...base.unrest, wave } };
+  const strongPoliceWave: Ledger = applyPolicy(normalWave, "police", "strong");
+  const lowPoliceWave: Ledger = applyPolicy(normalWave, "police", "low");
+
+  const calmCrews = crewsSummary(base);
+  const normalCrews = crewsSummary(normalWave);
+  const strongCrews = crewsSummary(strongPoliceWave);
+  const lowCrews = crewsSummary(lowPoliceWave);
+
+  assert.equal(calmCrews.protestSlowdown, 0);
+  assert.ok(normalCrews.protestSlowdown > 0, "active protest wave slows Build crews");
+  assert.ok(normalCrews.speed < calmCrews.speed, "build speed drops during protests");
+  assert.ok(strongCrews.protestSlowdown < normalCrews.protestSlowdown, "strong police reduces slowdown");
+  assert.ok(lowCrews.protestSlowdown >= normalCrews.protestSlowdown, "low police worsens or equals slowdown");
+
+  // Advancing 2 years during a protest wave stretches a 2-year water plant past 2 years and never alters policies.
+  const policiesBefore = { ...normalWave.policies };
+  const y1 = advance(normalWave);
+  const y2 = advance(y1);
+  assert.equal(y2.works.water.plants, 3, "protest slowdown delayed 2-year water plant past 2 years");
+  assert.deepEqual(y2.policies, policiesBefore, "protests never force policy changes");
+});
+
+test("endgame migration: job openings attract residents while high-unemployment utopia sees countryside outflow", () => {
+  const base = openingState();
+  // Low-unemployment city with open gates attracts people.
+  const growing = advance({
+    ...base,
+    unemployment: 0.04,
+    stability: 95,
+    policies: { ...base.policies, gates: "open", taxRich: "low", tax: "low" },
+  });
+  assert.ok(growing.population > base.population, "low unemployment + open gates grows population");
+
+  // High-unemployment utopia (stability 100, 30% jobless) sees people move out to the countryside.
+  const outflow = advance({
+    ...base,
+    unemployment: 0.3,
+    stability: 100,
+    policies: { ...base.policies, gates: "steady", stipend: true, dividend: true },
+  });
+  assert.ok(outflow.population < base.population, "idle utopia sees residents move out to the countryside");
 });
