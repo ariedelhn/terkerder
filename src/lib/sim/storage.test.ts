@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openingState } from "./engine.ts";
+import { advance, openingState } from "./engine.ts";
 import { asPolicies, reviveLedger } from "./storage.ts";
 
 test("missing or damaged ownership falls back to firms", () => {
@@ -49,4 +49,24 @@ test("saves without inflation fields load at a 100 index and 2% inflation", () =
   assert.equal(revived.inflation, 0.02);
   assert.equal(revived.wageScale, 1);
   assert.equal(revived.priceIndex, 100);
+});
+
+test("legacy vesper-ledger-v1 saves migrate staged plants and default worksOffice cleanly", () => {
+  const fresh = openingState();
+  // Simulate a pre-projects save: no `projects` field, no `worksOffice`, one water plant staged.
+  const legacy: Record<string, unknown> = JSON.parse(JSON.stringify(fresh));
+  delete legacy.projects;
+  delete (legacy.policies as Record<string, unknown>).worksOffice;
+  (legacy.works as Record<string, Record<string, unknown>>).water.staged = 1;
+  (legacy.works as Record<string, Record<string, unknown>>).water.stagedAuto = false;
+
+  const revived = reviveLedger(legacy);
+  assert.ok(revived, "legacy save revived");
+  assert.equal(revived.policies.worksOffice, "standard");
+  assert.equal(revived.projects?.length, 1, "legacy staged water plant migrated into projects");
+  assert.equal(revived.projects?.[0]?.years, 1, "legacy staged plant finishes on next year close");
+
+  const next = advance(revived);
+  assert.equal(next.works.water.plants, fresh.works.water.plants + 1);
+  assert.equal(next.projects?.length, 0);
 });

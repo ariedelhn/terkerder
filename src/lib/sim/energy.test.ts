@@ -155,7 +155,7 @@ test("new plant types add their own capacity, and research raises it", () => {
     Math.abs(powerCapacity(stored.energy) - (4 * 55 * LARGE_OUTPUT + 3 * POWER_TYPES.solar.mw * SOLAR_FIRM_BATTERY)) < 1e-6,
   );
 
-  const tidal = advance(stagePower(base, "tidal", "auto"));
+  const tidal = advance(advance(advance(stagePower(base, "tidal", "auto"))));
   assert.equal(tidal.energy.fleet.tidal.auto, 1);
   assert.ok(Math.abs(capacityOf("power", tidal.works, tidal.energy) - (4 * 55 + 80 * AUTO_POWER_BOOST)) < 1e-6);
 });
@@ -224,7 +224,7 @@ test("the map draws oil, solar, battery, and tidal plants in their places", () =
   let state = withResearch(openingState(), ["solar", "batteries", "upkeep", "tidal"]);
   state = stagePower(stagePower(state, "solar", "crew"), "solar", "crew");
   state = advance(state);
-  state = advance(stagePower(state, "tidal", "crew"));
+  state = advance(advance(advance(stagePower(state, "tidal", "crew"))));
   const map = buildCityMap(state);
   const kinds = (kind: string) => map.tiles.filter((tile) => tile.kind === kind);
   assert.equal(kinds("power").length, 4);

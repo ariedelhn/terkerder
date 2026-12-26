@@ -12,6 +12,7 @@ import {
   type TaxBand,
   asTaxBand,
   asHomebuild,
+  asWorksOffice,
   type TechId,
   type TechState,
   type YearMark,
@@ -108,6 +109,7 @@ export function asPolicies(value: unknown): Policies | null {
     aiLevy: dealOf(value) === "levy",
     firmDeal: dealOf(value),
     police: asPolice(value.police),
+    worksOffice: asWorksOffice(value.worksOffice),
   };
 }
 

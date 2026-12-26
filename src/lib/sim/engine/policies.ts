@@ -5,7 +5,7 @@ import {
   TAX_CUT_BUMP,
   TAX_HIKE_ANGER,
 } from "./constants.ts";
-import { asHomebuild, asOwnership, asPolice, asPublicHiring, asTaxBand } from "./normalize.ts";
+import { asHomebuild, asOwnership, asPolice, asPublicHiring, asTaxBand, asWorksOffice } from "./normalize.ts";
 import type { Bracket, FirmDeal, Policies, TaxBand } from "./types.ts";
 
 export function taxBrackets(
@@ -84,5 +84,6 @@ export function cleanPolicies(raw: Policies): Policies {
     aiLevy: dealOf(raw) === "levy",
     firmDeal: dealOf(raw),
     police: asPolice(raw.police),
+    worksOffice: asWorksOffice(raw.worksOffice),
   };
 }

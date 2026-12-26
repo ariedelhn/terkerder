@@ -25,6 +25,7 @@ export function emptySpend(): SpendParts {
     publicJobs: 0,
     police: 0,
     homes: 0,
+    worksOffice: 0,
   };
 }
 
@@ -60,7 +61,8 @@ export function spendTotal(spend: SpendParts): number {
     (spend.research ?? 0) +
     (spend.publicJobs ?? 0) +
     (spend.police ?? 0) +
-    (spend.homes ?? 0)
+    (spend.homes ?? 0) +
+    (spend.worksOffice ?? 0)
   );
 }
 
@@ -75,9 +77,10 @@ export function trimDiscretionary(
   const order: readonly { key: keyof SpendParts; label: string }[] = [
     { key: "research", label: "Research paused" },
     { key: "homes", label: "Home building paused" },
-    { key: "construction", label: "Plant construction halted" },
+    { key: "construction", label: "Plant construction paused" },
     { key: "dividend", label: "Dividend suspended" },
     { key: "works", label: "Public works suspended" },
+    { key: "worksOffice", label: "Public works office scaled back" },
     { key: "publicJobs", label: "Public hiring frozen" },
     { key: "stipend", label: "Stipend suspended" },
     { key: "retrain", label: "Retraining suspended" },

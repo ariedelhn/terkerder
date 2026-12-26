@@ -544,6 +544,7 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
   for (let i = 0; i < energy.fleet.tidal.crew; i += 1) putTidal({ automated: false, staged: false }, "Tidal station · staffed");
   for (let i = 0; i < energy.fleet.tidal.auto; i += 1) putTidal({ automated: true, staged: false }, "Tidal station · automated");
   const power = works.power;
+  const inFlightPower = (ledger.projects ?? []).filter((p) => p.kind === "power" && p.progress > 0);
   if (power.staged > 0) {
     const kind = energy.stagedKind;
     const label = `${POWER_LABEL[kind]} · under construction${power.stagedAuto ? " · automated" : ""}`;
@@ -551,6 +552,12 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
       if (kind === "tidal") putTidal({ automated: power.stagedAuto, staged: true }, label);
       else putYard(POWER_TILE[kind], { automated: power.stagedAuto, staged: true }, label);
     }
+  }
+  for (const p of inFlightPower) {
+    const kind = p.powerKind ?? "oil";
+    const label = `${POWER_LABEL[kind]} · under construction${p.auto ? " · automated" : ""}`;
+    if (kind === "tidal") putTidal({ automated: p.auto, staged: true }, label);
+    else putYard(POWER_TILE[kind], { automated: p.auto, staged: true }, label);
   }
 
   for (const id of ["water", "waste"] as const) {
@@ -565,6 +572,12 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
       put(
         { automated: stagedAuto, staged: true },
         `${PLANT_LABEL[id]} · under construction${stagedAuto ? " · automated" : ""}`,
+      );
+    }
+    for (const p of (ledger.projects ?? []).filter((item) => item.kind === id && item.progress > 0)) {
+      put(
+        { automated: p.auto, staged: true },
+        `${PLANT_LABEL[id]} · under construction${p.auto ? " · automated" : ""}`,
       );
     }
   }

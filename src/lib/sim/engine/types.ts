@@ -1,4 +1,4 @@
-import type { EnergyState } from "../energy.ts";
+import type { EnergyState, PowerKind } from "../energy.ts";
 import { PROFIT_TAKE, TAX_RATES } from "./constants.ts";
 
 export type Ownership = keyof typeof PROFIT_TAKE;
@@ -9,6 +9,8 @@ export type TaxBand = keyof typeof TAX_RATES;
 export type Bracket = "rich" | "middle" | "poor";
 
 export type Homebuild = "off" | "some" | "big";
+
+export type WorksOffice = "standard" | "expanded" | "major";
 
 export type Gates = "open" | "steady" | "tight";
 
@@ -129,6 +131,8 @@ export type Policies = {
   firmDeal: FirmDeal;
   /** Police budget. Strong police shorten protest waves but cost money and a little goodwill. Missing on older saves. */
   police: Police;
+  /** Public works department size: adds Build crews each year. Missing on older saves: standard. */
+  worksOffice?: WorksOffice;
 };
 
 export type TechState = { on: boolean; activeYears: number };
@@ -169,6 +173,8 @@ export type SpendParts = {
   police: number;
   /** City home building. Missing on older saves. */
   homes?: number;
+  /** Public works office expansion. Missing on older saves. */
+  worksOffice?: number;
 };
 
 export type ServiceId = "power" | "water" | "waste";
@@ -201,6 +207,49 @@ export type ServiceOutlook = {
   cover: number;
   nextDemand: number;
   nextCover: number;
+  /** Total capacity of all in-flight projects for this service (including multi-year builds). */
+  pipelineCapacity?: number;
+  /** Number of projects currently queued or under construction for this service. */
+  inProgress?: number;
+};
+
+export type BuildProject = {
+  id: string;
+  kind: ServiceId;
+  powerKind?: PowerKind;
+  auto: boolean;
+  /** Total years of work needed (halved when Site machines is active, min 1). */
+  years: number;
+  /** Years of work completed so far (0 .. years). */
+  progress: number;
+  /** Total build cost in census coins (halved when Site machines is active). */
+  totalCost: number;
+  /** Build crews required per year while under construction. */
+  crews: number;
+  startedYear: number;
+};
+
+export type CrewsSummary = {
+  available: number;
+  used: number;
+  over: number;
+  /** Progress multiplier per year (1.0 normally; available / used when overloaded, floored at 0.25). */
+  speed: number;
+  /** Construction cost multiplier (1.0 normally; +15% per crew over, capped at 1.9). */
+  costMultiplier: number;
+  breakdown: {
+    base: number;
+    population: number;
+    works: number;
+    retrain: number;
+    office: number;
+    techs: number;
+  };
+  bySource: {
+    plants: number;
+    rollouts: number;
+    homebuild: number;
+  };
 };
 
 /** Years each utility has been under 100% cover, counting this short year. Missing on older saves. */
@@ -307,6 +356,8 @@ export type Ledger = {
   policies: Policies;
   techs: Record<TechId, TechState>;
   works: Works;
+  /** Utility and power plants currently queued or under construction. Missing on older saves. */
+  projects?: BuildProject[];
   /** Power plant mix, energy research, and the oil price. */
   energy: EnergyState;
   /** AI that firms adopt on their own, and the young people it shuts out. */
@@ -437,6 +488,8 @@ export type DemandExtra = {
   richYears?: number;
   /** Newcomers in the first two open years: they look for work but no one hires them yet. */
   unhired?: number;
+  /** Temporary construction jobs created by active utility/power builds. */
+  constructionJobs?: number;
 };
 
 export type Demand = {

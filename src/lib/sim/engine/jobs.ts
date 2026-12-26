@@ -505,6 +505,8 @@ export function desiredSlots(
     // Home building crews; site machines need far fewer.
     if (sector.id === "housing" && program !== "off")
       slots += HOMEBUILD[program].jobs * people * (techs.housing?.on ? 0.4 : 1);
+    if (sector.id === "housing" && (extra?.constructionJobs ?? 0) > 0)
+      slots += extra!.constructionJobs!;
     if (sector.id === "health" && policies.works) slots += 400 * people;
     if (sector.id === "education" && policies.works) slots += 300 * people;
     if (sector.id === "government" && trainsNow(policies)) slots += 420 * people * trainRamp;

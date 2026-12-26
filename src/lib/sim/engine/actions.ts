@@ -4,26 +4,51 @@ import { asEnergy, chooseResearch, kindUnlocked, retireTarget, stageRoom } from 
 import type { PowerKind, ResearchId } from "../energy.ts";
 import { LOAN_SIZE } from "./constants.ts";
 import { debtOf, loanPayment, makeLoan } from "./loans.ts";
-import type { Ledger, ServiceId, TechId } from "./types.ts";
+import {
+  asProjects,
+  canStageCrews,
+  makeProjectId,
+  pendingTidalCount,
+  projectSpec,
+  syncWorksStaged,
+} from "./projects.ts";
+import type { BuildProject, Ledger, ServiceId, TechId } from "./types.ts";
 import { asPlant } from "./utilities.ts";
 
 export function stageService(state: Ledger, id: ServiceId, kind: "crew" | "auto" = "crew"): Ledger {
   if (id === "power" && state.energy)
     return stagePower(state, state.energy.stagedKind ?? "oil", kind);
-  const current = asPlant(state.works[id]);
+  const energy = asEnergy(state.energy, asPlant(state.works.power));
+  const projects = asProjects(state.projects, state.works, energy, state.techs, state.year);
   const wantAuto = kind === "auto";
-  const same = current.staged > 0 && current.stagedAuto === wantAuto;
+  const queued = projects.filter((p) => p.kind === id && p.progress === 0);
+  const same = queued.length > 0 && queued[0]!.auto === wantAuto;
+  const kept = projects.filter((p) => !(p.kind === id && p.progress === 0));
+  if (same) {
+    return {
+      ...state,
+      projects: kept,
+      works: syncWorksStaged(state.works, kept),
+    };
+  }
+  const replacingCrews = queued.reduce((sum, p) => sum + p.crews, 0);
+  const spec = projectSpec(id, undefined, wantAuto, state.techs);
+  if (!canStageCrews({ ...state, projects }, spec.crews, replacingCrews)) return state;
+  const item: BuildProject = {
+    id: makeProjectId(kept, id, undefined, state.year),
+    kind: id,
+    auto: wantAuto,
+    years: spec.years,
+    progress: 0,
+    totalCost: spec.totalCost,
+    crews: spec.crews,
+    startedYear: state.year,
+  };
+  const nextProjects = [...kept, item];
   return {
     ...state,
-    works: {
-      ...state.works,
-      [id]: {
-        plants: current.plants,
-        auto: current.auto,
-        staged: same ? 0 : 1,
-        stagedAuto: same ? false : wantAuto,
-      },
-    },
+    projects: nextProjects,
+    works: syncWorksStaged(state.works, nextProjects),
   };
 }
 
@@ -33,24 +58,73 @@ export function stageService(state: Ledger, id: ServiceId, kind: "crew" | "auto"
  */
 export function stagePower(state: Ledger, kind: PowerKind, mode: "crew" | "auto" = "crew"): Ledger {
   const energy = asEnergy(state.energy, asPlant(state.works.power));
-  const room = stageRoom(energy, kind);
-  const current = asPlant(state.works.power);
+  const projects = asProjects(state.projects, state.works, energy, state.techs, state.year);
+  const queued = projects.filter((p) => p.kind === "power" && p.progress === 0);
+  const inFlight = projects.filter((p) => !(p.kind === "power" && p.progress === 0));
+  const tidalInFlight = kind === "tidal" ? pendingTidalCount(inFlight) : 0;
+  const room = Math.max(0, stageRoom(energy, kind) - tidalInFlight);
   const wantAuto = mode === "auto";
-  const same = current.staged > 0 && current.stagedAuto === wantAuto && energy.stagedKind === kind;
+  const same =
+    queued.length > 0 && queued[0]!.auto === wantAuto && (queued[0]!.powerKind ?? energy.stagedKind) === kind;
   if (!same && (room <= 0 || !kindUnlocked(energy, kind))) return state;
-  const staged = same ? (current.staged < room ? current.staged + 1 : 0) : 1;
+
+  const targetCount = same ? (queued.length < room ? queued.length + 1 : 0) : 1;
+  if (targetCount === 0) {
+    return {
+      ...state,
+      energy: { ...energy },
+      projects: inFlight,
+      works: syncWorksStaged(state.works, inFlight),
+    };
+  }
+  const replacingCrews = queued.reduce((sum, p) => sum + p.crews, 0);
+  const spec = projectSpec("power", kind, wantAuto, state.techs);
+  const neededCrews = spec.crews * targetCount;
+  if (!canStageCrews({ ...state, projects }, neededCrews, replacingCrews)) {
+    // If adding one more would exceed the 2x overload cap while tapping the same choice, cancel queued instead.
+    if (same) {
+      return {
+        ...state,
+        energy: { ...energy },
+        projects: inFlight,
+        works: syncWorksStaged(state.works, inFlight),
+      };
+    }
+    return state;
+  }
+
+  const nextProjects = [...inFlight];
+  for (let i = 0; i < targetCount; i += 1) {
+    nextProjects.push({
+      id: makeProjectId(nextProjects, "power", kind, state.year),
+      kind: "power",
+      powerKind: kind,
+      auto: wantAuto,
+      years: spec.years,
+      progress: 0,
+      totalCost: spec.totalCost,
+      crews: spec.crews,
+      startedYear: state.year,
+    });
+  }
   return {
     ...state,
-    energy: { ...energy, stagedKind: staged > 0 ? kind : energy.stagedKind },
-    works: {
-      ...state.works,
-      power: {
-        plants: current.plants,
-        auto: current.auto,
-        staged,
-        stagedAuto: staged > 0 ? wantAuto : false,
-      },
-    },
+    energy: { ...energy, stagedKind: kind },
+    projects: nextProjects,
+    works: syncWorksStaged(state.works, nextProjects),
+  };
+}
+
+/** Cancel a queued or in-progress utility/power project, freeing its Build crews immediately. */
+export function cancelProject(state: Ledger, projectId: string): Ledger {
+  const energy = asEnergy(state.energy, asPlant(state.works.power));
+  const projects = asProjects(state.projects, state.works, energy, state.techs, state.year);
+  const nextProjects = projects.filter((p) => p.id !== projectId);
+  if (nextProjects.length === projects.length) return state;
+  return {
+    ...state,
+    projects: nextProjects,
+    works: syncWorksStaged(state.works, nextProjects),
   };
 }
 
@@ -124,4 +198,20 @@ export function markProtestSeen(current: Ledger): Ledger {
   const flare = current.unrest?.flare;
   if (!flare || flare.seen) return current;
   return { ...current, unrest: { ...current.unrest, flare: { ...flare, seen: true } } };
+}
+
+/** True when a policy change differs from the enacted rules. */
+export function policiesDiffer(a: Policies, b: Policies): boolean {
+  const left = cleanPolicies(a);
+  const right = cleanPolicies(b);
+  return (Object.keys(left) as (keyof Policies)[]).some((key) => left[key] !== right[key]);
+}
+
+/** True when a protest wave is either new this year or still active. */
+export function shouldShowProtest(state: Ledger): boolean {
+  const flare = state.unrest?.flare;
+  return Boolean(
+    (flare && flare.year === state.year && !flare.seen) ||
+      (state.unrest?.wave && state.unrest.wave.yearsLeft > 0),
+  );
 }

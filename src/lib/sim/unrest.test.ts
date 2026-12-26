@@ -36,7 +36,9 @@ function walk(path: number[], police: Police = "normal") {
 function keepUp(state: Ledger): Ledger {
   let next = state;
   for (const id of ["power", "water", "waste"] as const) {
-    if (serviceOutlook(next, id).nextCover < 1.03) next = stageService(next, id, "crew");
+    const out = serviceOutlook(next, id);
+    const planned = out.nextDemand > 0 ? (out.capacity + (out.pipelineCapacity ?? 0)) / out.nextDemand : 1;
+    if (planned < 1.06) next = stageService(next, id, "crew");
   }
   return next;
 }

@@ -1,6 +1,7 @@
 import { asEnergy, freshEnergy } from "../energy.ts";
 import { formatInt, formatPct } from "../format.ts";
 import { emptySpend } from "./budget.ts";
+import { asProjects, syncWorksStaged } from "./projects.ts";
 import {
   AI_GDP_WEIGHT,
   BASE_POP,
@@ -111,6 +112,7 @@ export function openingState(charter: CharterId = "census"): Ledger {
     policies: policiesFor(charter),
     techs: techsFor(charter),
     works: openingWorksState,
+    projects: [],
     energy: openingEnergy,
     ai: freshAi(),
     jobs: census.jobs,
@@ -250,6 +252,8 @@ export function ensureTrail(state: TrailInput): Ledger {
     waste: asPlant(state.works?.waste, openingWorks().waste),
   };
   const energy = asEnergy(state.energy, works.power);
+  const projects = asProjects(state.projects, works, energy, state.techs, state.year);
+  const syncedWorks = syncWorksStaged(works, projects);
   const loans = state.loans ?? loansFromBalance(state.debt ?? 0);
   const debt = debtOf(loans);
   const covers =
@@ -286,7 +290,8 @@ export function ensureTrail(state: TrailInput): Ledger {
     enacted,
     enactedTech,
     ages,
-    works,
+    works: syncedWorks,
+    projects,
     energy,
     ai: asAi(state.ai),
     jobs: asJobs(state.jobs, state),

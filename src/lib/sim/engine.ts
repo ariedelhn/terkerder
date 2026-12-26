@@ -115,6 +115,7 @@ export {
   asPublicHiring,
   asPolice,
 } from "./engine/normalize.ts";
+export { asWorksOffice } from "./engine/normalize.ts";
 export { taxBrackets, incomeRate, taxChange, dealOf, cleanPolicies } from "./engine/policies.ts";
 export {
   rentPain,
@@ -154,6 +155,21 @@ export {
   serviceLoans,
 } from "./engine/loans.ts";
 export { serviceOutlook } from "./engine/outlook.ts";
+export {
+  asProjects,
+  canStageCrews,
+  constructionJobs,
+  crewsSummary,
+  homebuildCrews,
+  pendingTidalCount,
+  projectCapacity,
+  projectSpec,
+  rolloutCrews,
+  siteMachinesActive,
+  syncWorksStaged,
+  tickProjects,
+  worksOfficeCost,
+} from "./engine/projects.ts";
 export {
   crimeIndex,
   willProtest,
@@ -208,3 +224,19 @@ export {
   toggleTech,
 } from "./engine/actions.ts";
 export { applyPolicy, markProtestSeen } from "./engine/actions.ts";
+
+export {
+  BASE_BUILD_CREWS,
+  CONSTRUCTION_JOBS_PER_CREW,
+  CREWS_POP_STEP,
+  OVERLOAD_CAP_MULT,
+  OVERLOAD_COST_MAX,
+  OVERLOAD_COST_STEP,
+  ROLLOUT_CREWS,
+  ROLLOUT_YEARS,
+  SITE_MACHINES_BUILD_COST,
+  SITE_MACHINES_BUILD_TIME,
+  WORKS_OFFICE,
+  WORKS_OFFICE_IDS,
+} from "./engine/constants.ts";
+export { cancelProject } from "./engine/actions.ts";

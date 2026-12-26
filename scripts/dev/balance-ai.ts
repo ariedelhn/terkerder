@@ -29,12 +29,21 @@ function keepUp(s: Ledger, auto: boolean): Ledger {
   let state = s;
   for (const id of ["power", "water", "waste"] as const) {
     const out = serviceOutlook(state, id);
-    if (out.nextCover >= 1.03) continue;
+    const plannedCover =
+      out.nextDemand > 0 ? (out.capacity + (out.pipelineCapacity ?? 0)) / out.nextDemand : 1;
+    if (plannedCover >= 1.08) continue;
     if (id === "power") {
       const e = state.energy;
-      const kind = kindUnlocked(e, "tidal") && stageRoom(e, "tidal") > 0 ? "tidal" : kindUnlocked(e, "solar") ? "solar" : "oil";
+      // When cover is already tight and solar is unlocked, use 1-year solar for fast relief.
+      const urgent = out.nextCover < 1.0 && kindUnlocked(e, "solar");
+      const kind =
+        !urgent && kindUnlocked(e, "tidal") && stageRoom(e, "tidal") > 0
+          ? "tidal"
+          : kindUnlocked(e, "solar")
+            ? "solar"
+            : "oil";
       state = stagePower(state, kind, auto ? "auto" : "crew");
-      if (kind === "solar" && out.nextCover < 0.97) state = stagePower(state, kind, auto ? "auto" : "crew");
+      if (kind === "solar" && plannedCover < 0.98) state = stagePower(state, kind, auto ? "auto" : "crew");
     } else {
       state = stageService(state, id, auto ? "auto" : "crew");
     }

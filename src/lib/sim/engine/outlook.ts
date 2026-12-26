@@ -1,14 +1,15 @@
+import { plantMw, retireTarget } from "../energy.ts";
+import { asProjects, crewsSummary, projectCapacity } from "./projects.ts";
 import { nextPopulation } from "./settle.ts";
 import type { Ledger, ServiceId, ServiceOutlook } from "./types.ts";
 import {
   capacityOf,
   machineCount,
   serviceDemand,
-  stagedCapacity,
   stagedMachines,
 } from "./utilities.ts";
 
-/** This year's use, and next year's coverage if no new plant opens. */
+/** This year's use, next year's coverage (counting builds finishing next year), and total pipeline capacity. */
 export function serviceOutlook(state: Ledger, id: ServiceId): ServiceOutlook {
   const machines = machineCount(state);
   const demand = serviceDemand(id, state.population, state.employed, state.year, machines);
@@ -24,7 +25,21 @@ export function serviceOutlook(state: Ledger, id: ServiceId): ServiceOutlook {
     state.year + 1,
     machines + stagedMachines(state),
   );
-  const nextCapacity = capacity + stagedCapacity(id, state.works, energy);
+  const projects = energy
+    ? asProjects(state.projects, state.works, energy, state.techs, state.year)
+    : [];
+  const crews = crewsSummary({ ...state, projects });
+  const finishing = projectCapacity(id, projects, energy, crews.speed);
+  const pipelineCapacity = projectCapacity(id, projects, energy);
+  const retired =
+    id === "power" && energy && energy.retire > 0
+      ? (() => {
+          const target = retireTarget(energy);
+          return target ? plantMw(energy, "oil", target.auto) : 0;
+        })()
+      : 0;
+  const nextCapacity = capacity + finishing - retired;
   const nextCover = nextDemand <= 0 ? 1 : nextCapacity / nextDemand;
-  return { demand, capacity, cover, nextDemand, nextCover };
+  const inProgress = projects.filter((p) => p.kind === id).length;
+  return { demand, capacity, cover, nextDemand, nextCover, pipelineCapacity, inProgress };
 }

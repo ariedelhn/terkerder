@@ -1,4 +1,4 @@
-import type { Homebuild, Ownership, Police, PublicHiring, TaxBand } from "./types.ts";
+import type { Homebuild, Ownership, Police, PublicHiring, TaxBand, WorksOffice } from "./types.ts";
 
 /** Missing or damaged ownership falls back to firms so the books stay numeric. */
 export function asOwnership(value: unknown): Ownership {
@@ -19,6 +19,10 @@ export function asPublicHiring(value: unknown): PublicHiring {
 
 export function asPolice(value: unknown): Police {
   return value === "low" || value === "strong" ? value : "normal";
+}
+
+export function asWorksOffice(value: unknown): WorksOffice {
+  return value === "expanded" || value === "major" ? value : "standard";
 }
 
 export function finiteOr(value: unknown, fallback: number): number {

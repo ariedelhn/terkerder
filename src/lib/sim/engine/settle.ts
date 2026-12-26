@@ -45,7 +45,7 @@ import {
 } from "./jobs.ts";
 import { coverOverdraft, debtOf, serviceLoans } from "./loans.ts";
 import { clamp, ramp } from "./math.ts";
-import { asHomebuild, asPolice, asPublicHiring, asTaxBand } from "./normalize.ts";
+import { asHomebuild, asPolice, asPublicHiring, asTaxBand, asWorksOffice } from "./normalize.ts";
 import { ensureTrail, snapshot } from "./opening.ts";
 import { cleanPolicies, dealOf, incomeRate, taxBrackets, taxChange } from "./policies.ts";
 import { project } from "./projection.ts";
@@ -62,16 +62,19 @@ import type {
 } from "./types.ts";
 import { asUnrest, crimeIndex, nextUnrest, waveDamage, willProtest } from "./unrest.ts";
 import {
+  asProjects,
+  constructionJobs,
+  crewsSummary,
+  syncWorksStaged,
+  tickProjects,
+} from "./projects.ts";
+import {
   asPlant,
   asShortYears,
   businessClimate,
-  clearStaged,
-  commitWorks,
   coverOf,
   machineCount,
   nextShortYears,
-  plantLabels,
-  serviceCapex,
   serviceOpex,
   shortfallPain,
   stagedMachines,
@@ -138,6 +141,16 @@ function statuteLabels(state: Ledger, nextTechs: Record<TechId, TechState>): str
         : mode === "big"
           ? "Big home building began"
           : "Home building began",
+    );
+  }
+  if (asWorksOffice(prev.worksOffice) !== asWorksOffice(next.worksOffice)) {
+    const office = asWorksOffice(next.worksOffice);
+    labels.push(
+      office === "major"
+        ? "Public works office set to major"
+        : office === "expanded"
+          ? "Public works office expanded"
+          : "Public works office back to standard",
     );
   }
   if (prev.gates !== next.gates) {
@@ -210,11 +223,19 @@ function settle(
     (tech) => ramp(techs[tech.id].activeYears) > ramp(state.techs[tech.id].activeYears),
   );
   const energy0 = asEnergy(state.energy, asPlant(state.works.power));
+  const projects0 = asProjects(state.projects, state.works, energy0, state.techs, state.year);
+  const crews = crewsSummary({ ...state, policies, techs: state.techs, projects: projects0 });
   const committed = book
-    ? commitWorks(state.works, energy0)
-    : { works: state.works, energy: energy0 };
+    ? tickProjects(projects0, state.works, energy0, crews.speed, crews.costMultiplier)
+    : {
+        projects: projects0,
+        works: state.works,
+        energy: energy0,
+        constructionCost: 0,
+        opened: [] as string[],
+      };
   const builtWorks = committed.works;
-  const opened = book ? plantLabels(state.works, energy0) : [];
+  const opened = committed.opened;
   const oilPrice = nextOilPrice(energy0.oilPrice, state.year + 1);
   const oilShock = oilInflation(committed.energy, oilPrice);
   const researchCost = book ? researchBill(energy0) : 0;
@@ -263,7 +284,7 @@ function settle(
       services: serviceOpex(builtWorks, priced),
       interest: billed.interest,
       principal: billed.principal,
-      construction: book ? serviceCapex(state.works, energy0) : 0,
+      construction: book ? committed.constructionCost : 0,
       research: researchCost,
     },
     works: builtWorks,
@@ -287,6 +308,7 @@ function settle(
       jobRamp: policies.gates === "open" ? clamp((migration.openYears ?? 3) - 2, 0, 1) : 1,
       richYears: richTenure(state, policies, state.year + 1),
       unhired: earlyGates ? migration.newcomers * 0.6 : 0,
+      constructionJobs: book ? constructionJobs(projects0, techs) : 0,
     },
   });
   let withCrews = econ;
@@ -296,6 +318,7 @@ function settle(
   treasury = rescue.treasury;
   loans = rescue.loans;
   let openedPlants = opened;
+  let finalProjects = committed.projects;
   let finalWorks = builtWorks;
   let finalEnergy = priced;
   let researchFunded = researchCost > 0;
@@ -303,12 +326,15 @@ function settle(
   if (treasury < 0) {
     const trimmed = trimDiscretionary(withCrews.spend, -treasury);
     austerity = trimmed.cut;
-    const cancelledBuild =
+    const pausedBuild =
       withCrews.spend.construction > 0 && trimmed.spend.construction < withCrews.spend.construction;
-    if (cancelledBuild) {
-      finalWorks = state.works;
+    if (pausedBuild) {
+      // Pause builds in place: keep prior progress intact and spend nothing on construction this year.
+      finalProjects = projects0;
+      finalWorks = syncWorksStaged(state.works, projects0);
       finalEnergy = { ...energy0, oilPrice, retire: 0 };
       openedPlants = [];
+      trimmed.spend.construction = 0;
     }
     if (withCrews.spend.research > 0 && trimmed.spend.research < withCrews.spend.research)
       researchFunded = false;
@@ -396,7 +422,8 @@ function settle(
     sectors: withCrews.sectors,
     policies,
     techs,
-    works: clearStaged(finalWorks),
+    works: syncWorksStaged(finalWorks, finalProjects),
+    projects: finalProjects,
     energy: finalEnergy,
     ai: { adoption, youthGap: withCrews.youthGap },
     jobs: withCrews.jobs,

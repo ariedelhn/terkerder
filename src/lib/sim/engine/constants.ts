@@ -12,6 +12,7 @@ import type {
   ServiceId,
   TaxBand,
   TechId,
+  WorksOffice,
 } from "./types.ts";
 
 export const BASE_POP = 72_000;
@@ -111,6 +112,29 @@ export const HOMEBUILD: Record<
 export const AUTO_BUILD_SPEED = 1.5;
 
 export const AUTO_BUILD_COST = 0.55;
+
+/** Site machines also speed up and halve the cost of city utility builds. */
+export const SITE_MACHINES_BUILD_TIME = 0.5;
+export const SITE_MACHINES_BUILD_COST = 0.5;
+
+/** Shared yearly Build crews (public works department). */
+export const BASE_BUILD_CREWS = 6;
+export const CREWS_POP_STEP = 18_000;
+export const OVERLOAD_COST_STEP = 0.15;
+export const OVERLOAD_COST_MAX = 1.9;
+export const OVERLOAD_CAP_MULT = 2;
+export const CONSTRUCTION_JOBS_PER_CREW = 80;
+export const ROLLOUT_CREWS = 1;
+export const ROLLOUT_YEARS = 3;
+
+export const WORKS_OFFICE_IDS: readonly WorksOffice[] = ["standard", "expanded", "major"];
+
+/** Extra Build crews and yearly cost (census coins, scaled by pop) for the Public works office. */
+export const WORKS_OFFICE: Record<WorksOffice, { crews: number; cost: number }> = {
+  standard: { crews: 0, cost: 0 },
+  expanded: { crews: 3, cost: 18_000_000 },
+  major: { crews: 6, cost: 42_000_000 },
+};
 
 export const BAND_RANK: Record<TaxBand, number> = { low: 0, mid: 1, high: 2 };
 
@@ -559,6 +583,7 @@ export const NEUTRAL: Policies = {
   aiLevy: false,
   firmDeal: "handsOff",
   police: "normal",
+  worksOffice: "standard",
 };
 
 /**

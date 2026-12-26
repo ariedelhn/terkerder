@@ -24,6 +24,7 @@ import {
   YOUTH_GAP_FADE,
 } from "./constants.ts";
 import { homebuildCost } from "./housing.ts";
+import { worksOfficeCost } from "./projects.ts";
 import {
   absorption,
   blendEmployment,
@@ -288,6 +289,7 @@ export function project(args: {
         args.pop * POLICE[asPolice(args.policies.police)].perCapita * Math.max(wageScale, 0.2),
       ),
       homes: Math.round(homebuildCost(args.policies, args.pop, args.techs) * cola),
+      worksOffice: Math.round(worksOfficeCost(args.policies, args.pop) * cola),
     };
     const spending = spendTotal(spend);
     return { avgWage, profit, taxRevenue, spend, spending, firmPaid };
