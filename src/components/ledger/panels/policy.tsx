@@ -3,6 +3,11 @@ import {
   asHomebuild,
   asPolice,
   asTaxBand,
+  asWorksOffice,
+  crewsSummary,
+  homebuildCrews,
+  WORKS_OFFICE,
+  worksOfficeCost,
   BRACKET_RATES,
   CITIZEN_PAYOUT,
   dealOf,
@@ -34,6 +39,7 @@ import {
   POLICE_CHOICES,
   PUBLIC_HIRING_CHOICES,
   TECH_DETAIL,
+  WORKS_OFFICE_CHOICES,
 } from "./policy-options";
 import { Outlay } from "./policy-parts";
 import { asHiring, displacedWorkers, publicPay } from "./policy-helpers";
@@ -50,6 +56,9 @@ export function PolicyList({
   const taxAnger = ledger.unrest.taxAnger ?? 0;
   const pollution = pollutionIndex(ledger);
   const homebuild = asHomebuild(ledger.policies.homebuild);
+  const worksOffice = asWorksOffice(ledger.policies.worksOffice);
+  const cola = (ledger.priceIndex ?? 100) / 100;
+  const crewsNow = crewsSummary(ledger);
   const price = homePrice(ledger);
   const machineBuilders = ledger.techs.housing?.on === true;
   const gates = ledger.policies.gates;
@@ -156,8 +165,8 @@ export function PolicyList({
             title={title}
             detail={
               id === "off"
-                ? "Builders only"
-                : `${formatMarks(homebuildCost({ homebuild: id }, ledger.population, ledger.techs))}/yr`
+                ? "Builders only · 0 crews"
+                : `${formatMarks(homebuildCost({ homebuild: id }, ledger.population, ledger.techs) * cola)}/yr · ${homebuildCrews({ homebuild: id })} crew${homebuildCrews({ homebuild: id }) === 1 ? "" : "s"}`
             }
             onClick={() => onPolicy("homebuild", id)}
           />
@@ -171,6 +180,30 @@ export function PolicyList({
         {machineBuilders
           ? "Site machines are on: prefab and robot builders make it about half the cost and half again as fast."
           : "Automating Housing (prefab and robot builders) makes it cheaper and faster."}
+      </p>
+
+      <ChoiceGroup label="Public works office">
+        {WORKS_OFFICE_CHOICES.map(([id, title]) => {
+          const officeCost = worksOfficeCost({ worksOffice: id }, ledger.population) * cola;
+          const extraCrews = WORKS_OFFICE[id].crews;
+          return (
+            <Choice
+              key={id}
+              pressed={worksOffice === id}
+              title={title}
+              detail={
+                extraCrews === 0
+                  ? "Base crews · no extra cost"
+                  : `+${extraCrews} crews · ${formatMarks(officeCost)}/yr`
+              }
+              onClick={() => onPolicy("worksOffice", id)}
+            />
+          );
+        })}
+      </ChoiceGroup>
+      <p className="-mt-2 text-sm text-muted-foreground" data-testid="works-office-note">
+        Hires more engineers and project teams so your city can build several plants at once without
+        overruns or delays. You have {crewsNow.available} Build crews now ({crewsNow.used} in use).
       </p>
 
       <ChoiceGroup label="Police">
@@ -209,7 +242,7 @@ export function PolicyList({
         />
         <ToggleRow
           title="Public works"
-          detail={`Adds about ${formatInt(worksJobCount(ledger.population))} construction and care jobs. Costs about ${formatMarks(costs.works)} crypto coins.`}
+          detail={`Adds about ${formatInt(worksJobCount(ledger.population))} construction and care jobs and +2 Build crews. Costs about ${formatMarks(costs.works)} crypto coins.`}
           on={ledger.policies.works}
           onToggle={() => onPolicy("works", !ledger.policies.works)}
         />

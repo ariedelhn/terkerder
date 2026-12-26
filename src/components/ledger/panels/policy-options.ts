@@ -1,5 +1,5 @@
 import { INDUSTRY_RATE, TECH_TAKE } from "@/lib/sim/engine";
-import type { Police, PublicHiring, TaxBand } from "@/lib/sim/engine";
+import type { Police, PublicHiring, TaxBand, WorksOffice } from "@/lib/sim/engine";
 
 export const POLICE_CHOICES: readonly [Police, string, string][] = [
   ["low", "Low", "Waves last longer"],
@@ -34,3 +34,9 @@ export const HOMEBUILD_CHOICES = [
   ["some", "Some"],
   ["big", "Big"],
 ] as const;
+
+export const WORKS_OFFICE_CHOICES: readonly [WorksOffice, string][] = [
+  ["standard", "Standard"],
+  ["expanded", "Expanded"],
+  ["major", "Major"],
+];

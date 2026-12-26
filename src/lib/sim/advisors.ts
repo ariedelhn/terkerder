@@ -16,6 +16,7 @@ import {
   TAX_ANGER_FADE,
   asHomebuild,
   asShortYears,
+  crewsSummary,
   crowdingPenalty,
   homePrice,
   housingPressure,
@@ -315,6 +316,21 @@ export function energyAdvice(ledger: Ledger): Advisor {
         `No research is funded. Open now: ${open[0].name} (${years(open[0].years)}, ${formatMarks(open[0].cost)} a year)${open.length > 1 ? ` and ${open.length - 1} more` : ""}.`,
       );
     }
+  }
+  const crews = crewsSummary(ledger);
+  const paused =
+    ledger.hasClosedYear &&
+    (ledger.projects?.length ?? 0) > 0 &&
+    ledger.spend.construction === 0 &&
+    ledger.events.some((e) => e.year === ledger.year && e.label === "Austerity");
+  if (paused) {
+    status = worst(status, "watch");
+    tips.unshift("Active plant builds paused last year because the reserve ran dry. Progress is saved until cash returns.");
+  } else if (crews.over > 0) {
+    status = worst(status, "watch");
+    tips.unshift(
+      `Build crews are stretched (${crews.used} of ${crews.available}): builds cost ${Math.round((crews.costMultiplier - 1) * 100)}% more and move at ${Math.round(crews.speed * 100)}% speed. Expand the Public works office in Policy or cancel a build.`,
+    );
   }
   if (tips.length === 0) tips.push(`The grid is steady: ${pct0(power.nextCover)} cover next year.`);
   return { id: "energy", name: "Tomás Brandt", role: "Energy chief", status, tips: tips.slice(0, 2) };

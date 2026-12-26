@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   advance,
   borrow,
+  cancelProject,
   openingState,
   prepay,
   retireOil,
@@ -151,6 +152,11 @@ export function useGame() {
   function stagePowerPlant(kind: PowerKind, mode: "crew" | "auto") {
     setLedger((current) => stagePower(current, kind, mode));
   }
+  function cancel(projectId: string) {
+    if (simulating) return;
+    setLedger((current) => cancelProject(current, projectId));
+  }
+
   function retire() {
     setLedger((current) => retireOil(current));
   }
@@ -221,6 +227,7 @@ export function useGame() {
     setPolicy,
     stage,
     stagePowerPlant,
+    cancel,
     retire,
     takeLoan,
     repayLoan,

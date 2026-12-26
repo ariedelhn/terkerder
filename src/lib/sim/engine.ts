@@ -240,3 +240,5 @@ export {
   WORKS_OFFICE_IDS,
 } from "./engine/constants.ts";
 export { cancelProject } from "./engine/actions.ts";
+
+export type { BuildProject, CrewsSummary, WorksOffice } from "./engine/types.ts";

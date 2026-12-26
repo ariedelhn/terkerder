@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { Zap } from "lucide-react";
 import {
+  canStageCrews,
+  crewsSummary,
   dueThisYear,
+  OVERLOAD_COST_STEP,
+  projectSpec,
+  siteMachinesActive,
   interestRemaining,
   LOAN_SIZE,
   LOAN_TERM,
@@ -41,10 +46,12 @@ import {
 import { formatMarks } from "@/lib/sim/format";
 import { SERVICE_ICON, SERVICE_TONE } from "./styles";
 import { formatService } from "./service-format";
+import { CrewsBar, formatYears, incomingNotice, ProjectsList } from "./crews";
 export function CityList({
   ledger,
   onStage,
   onStagePower,
+  onCancelProject,
   onRetire,
   onOpenResearch,
   onBorrow,
@@ -53,6 +60,7 @@ export function CityList({
   ledger: Ledger;
   onStage: (id: ServiceId, kind: "crew" | "auto") => void;
   onStagePower: (kind: PowerKind, mode: "crew" | "auto") => void;
+  onCancelProject?: (projectId: string) => void;
   onRetire: () => void;
   onOpenResearch: () => void;
   onBorrow: () => void;
@@ -60,8 +68,13 @@ export function CityList({
 }) {
   const loans = ledger.loans ?? [];
   const nextRate = nextLoanRate(loans.length);
+  const crews = crewsSummary(ledger);
+  const cola = (ledger.priceIndex ?? 100) / 100;
+  const machines = siteMachinesActive(ledger.techs);
   return (
     <div className="flex flex-col gap-3">
+      <CrewsBar ledger={ledger} />
+      <ProjectsList ledger={ledger} onCancel={onCancelProject} />
       <p className="text-sm text-muted-foreground" data-testid="crime">
         Crime is {ledger.crime}.
         {ledger.protest
@@ -86,6 +99,9 @@ export function CityList({
         const used = look.capacity > 0 ? look.demand / look.capacity : 1;
         const nextPct = Math.round(Math.min(look.nextCover, 1.5) * 100);
         const Icon = SERVICE_ICON[def.id];
+        const incoming = incomingNotice(ledger, def.id);
+        const queuedHere = (ledger.projects ?? []).filter((p) => p.kind === def.id && p.progress === 0);
+        const replacingCrews = queuedHere.reduce((sum, p) => sum + p.crews, 0);
         return (
           <article key={def.id} className="rounded-xl border border-border bg-card px-4 py-4">
             <div className="flex items-start gap-3">
@@ -108,6 +124,11 @@ export function CityList({
                 >
                   Next year {formatService(look.nextDemand, def.unit)} · {nextPct}% covered
                 </p>
+                {incoming ? (
+                  <p className="mt-1 text-sm font-medium text-accent" data-testid={`incoming-${def.id}`}>
+                    {incoming}
+                  </p>
+                ) : null}
                 <p className="text-sm text-subtle tabular-nums">
                   {plantJobs(def.id, plant)} government jobs · {plant.plants} staffed ·{" "}
                   {plant.auto ?? 0} automated
@@ -119,42 +140,55 @@ export function CityList({
               </div>
             </div>
             <div className="mt-4 flex flex-col gap-2">
-              <button
-                type="button"
-                className={`flex min-h-16 w-full flex-col items-center justify-center rounded-xl px-3 py-2 text-center ${plant.staged > 0 && !plant.stagedAuto ? "bg-accent text-accent-foreground" : "border border-border bg-background text-foreground"}`}
-                onClick={() => onStage(def.id, "crew")}
-              >
-                <span className="text-base font-semibold">
-                  {plant.staged > 0 && !plant.stagedAuto
-                    ? "Staffed plant staged · tap to cancel"
-                    : `Staffed · ${PLANT_CREW[def.id]} jobs`}
-                </span>
-                {plant.staged > 0 && !plant.stagedAuto ? null : (
-                  <span className="text-sm">
-                    {formatMarks(def.buildCost)} to build ·{" "}
-                    {formatMarks(def.yearlyCost * upkeepFactor(ledger.energy))} a year · +
-                    {formatService(def.plant * worksFactor(ledger.energy), def.unit)}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                className={`flex min-h-16 w-full flex-col items-center justify-center rounded-xl px-3 py-2 text-center ${plant.staged > 0 && plant.stagedAuto ? "bg-accent text-accent-foreground" : "border border-border bg-background text-foreground"}`}
-                onClick={() => onStage(def.id, "auto")}
-              >
-                <span className="text-base font-semibold">
-                  {plant.staged > 0 && plant.stagedAuto
-                    ? "Automated plant staged · tap to cancel"
-                    : `Automated · ${Math.round(PLANT_CREW[def.id] * 0.1)} jobs`}
-                </span>
-                {plant.staged > 0 && plant.stagedAuto ? null : (
-                  <span className="text-sm">
-                    {formatMarks(def.buildCost)} to build ·{" "}
-                    {formatMarks(def.yearlyCost * 0.5 * upkeepFactor(ledger.energy))} a year · +
-                    {formatService(def.plant * worksFactor(ledger.energy), def.unit)}
-                  </span>
-                )}
-              </button>
+              {(["crew", "auto"] as const).map((mode) => {
+                const auto = mode === "auto";
+                const active = plant.staged > 0 && plant.stagedAuto === auto;
+                const spec = projectSpec(def.id, undefined, auto, ledger.techs);
+                const yearlyBuild = (spec.totalCost / spec.years) * cola;
+                const canFit = active || canStageCrews(ledger, spec.crews, replacingCrews);
+                const nextUsed = crews.used - replacingCrews + spec.crews;
+                const nextOver = Math.max(0, nextUsed - crews.available);
+                const upkeep = def.yearlyCost * (auto ? 0.5 : 1) * upkeepFactor(ledger.energy) * cola;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    data-testid={`stage-${def.id}-${mode}`}
+                    disabled={!canFit}
+                    className={`flex min-h-16 w-full flex-col items-center justify-center rounded-xl px-3 py-2 text-center ${
+                      active
+                        ? "bg-accent text-accent-foreground"
+                        : !canFit
+                          ? "border border-border bg-background/40 text-muted-foreground opacity-60"
+                          : "border border-border bg-background text-foreground"
+                    }`}
+                    onClick={() => onStage(def.id, mode)}
+                  >
+                    <span className="text-base font-semibold">
+                      {active
+                        ? `${auto ? "Automated" : "Staffed"} plant queued · tap to cancel`
+                        : `${auto ? "Automated" : "Staffed"} · ${auto ? Math.round(PLANT_CREW[def.id] * 0.1) : PLANT_CREW[def.id]} jobs`}
+                    </span>
+                    {active ? null : (
+                      <>
+                        <span className="text-sm tabular-nums">
+                          {formatYears(spec.years)} · {spec.crews} crew{spec.crews === 1 ? "" : "s"}/yr ·{" "}
+                          {formatMarks(yearlyBuild)}/yr{machines ? " (½ cost)" : ""} · +
+                          {formatService(def.plant * worksFactor(ledger.energy), def.unit)}
+                        </span>
+                        <span className="text-xs text-muted-foreground tabular-nums">
+                          Upkeep {formatMarks(upkeep)}/yr
+                          {!canFit
+                            ? " · Crews at 2× limit"
+                            : nextOver > 0
+                              ? ` · Pushes crews over (+${Math.min(90, Math.round(nextOver * OVERLOAD_COST_STEP * 100))}% cost)`
+                              : ""}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </article>
         );
@@ -265,6 +299,11 @@ export function PowerCard({
   const share = oilShare(energy);
   const retiring = energy.retire > 0;
   const target = retireTarget(energy);
+  const incoming = incomingNotice(ledger, "power");
+  const crews = crewsSummary(ledger);
+  const machines = siteMachinesActive(ledger.techs);
+  const queuedPower = (ledger.projects ?? []).filter((p) => p.kind === "power" && p.progress === 0);
+  const replacingCrews = queuedPower.reduce((sum, p) => sum + p.crews, 0);
   const mix = POWER_KINDS.map((kind) => {
     const row = energy.fleet[kind];
     return { kind, crew: row.crew, auto: row.auto, total: row.crew + row.auto };
@@ -291,6 +330,11 @@ export function PowerCard({
           >
             Next year {formatService(look.nextDemand, def.unit)} · {nextPct}% covered
           </p>
+          {incoming ? (
+            <p className="mt-1 text-sm font-medium text-accent" data-testid="incoming-power">
+              {incoming}
+            </p>
+          ) : null}
           <p className="mt-2 text-sm tabular-nums" data-testid="power-mix">
             {mix
               .filter((row) => row.total > 0 || row.kind === "oil")
@@ -357,24 +401,50 @@ export function PowerCard({
             const active = stagedHere && plant.stagedAuto === auto;
             const count = active ? plant.staged : 0;
             const upkeep = plantUpkeep(energy, pick, auto) + plantFuel(energy, pick, auto);
-            const more = active && count < room;
+            const spec = projectSpec("power", pick, auto, ledger.techs);
+            const yearlyBuild = (spec.totalCost / spec.years) * cola;
+            const targetCount = active ? (count < room ? count + 1 : 0) : 1;
+            const canAdd =
+              targetCount === 0 || canStageCrews(ledger, spec.crews * targetCount, replacingCrews);
+            const more = active && count < room && canAdd;
+            const nextUsed =
+              targetCount > 0 ? crews.used - replacingCrews + spec.crews * targetCount : crews.used - replacingCrews;
+            const nextOver = targetCount > 0 ? Math.max(0, nextUsed - crews.available) : 0;
             return (
               <button
                 key={mode}
                 type="button"
                 data-testid={`stage-${pick}-${mode}`}
-                className={`flex min-h-16 w-full flex-col items-center justify-center rounded-xl px-3 py-2 text-center ${active ? "bg-accent text-accent-foreground" : "border border-border bg-background text-foreground"}`}
+                disabled={!active && !canAdd}
+                className={`flex min-h-16 w-full flex-col items-center justify-center rounded-xl px-3 py-2 text-center ${
+                  active
+                    ? "bg-accent text-accent-foreground"
+                    : !canAdd
+                      ? "border border-border bg-background/40 text-muted-foreground opacity-60"
+                      : "border border-border bg-background text-foreground"
+                }`}
                 onClick={() => onStage(pick, mode)}
               >
                 <span className="text-base font-semibold">
                   {active
-                    ? `${count > 1 ? `${count} ${type.plural}` : type.name} staged${auto ? " · automated" : ""} · ${more ? "tap to add one" : "tap to cancel"}`
+                    ? `${count > 1 ? `${count} ${type.plural}` : type.name} queued${auto ? " · automated" : ""} · ${more ? "tap to add one" : "tap to cancel"}`
                     : `${auto ? "Automated" : "Staffed"} ${type.name.toLowerCase()} · ${Math.round(plantCrew(pick, auto))} jobs`}
                 </span>
-                <span className="text-sm">
-                  {formatMarks(type.buildCost * cola)} to build · {formatMarks(upkeep * cola)} a
-                  year · +{formatService(plantMw(energy, pick, auto), def.unit)}
+                <span className="text-sm tabular-nums">
+                  {formatYears(spec.years)} · {spec.crews} crew{spec.crews === 1 ? "" : "s"}/yr ·{" "}
+                  {formatMarks(yearlyBuild)}/yr{machines ? " (½ cost)" : ""} · +
+                  {formatService(plantMw(energy, pick, auto), def.unit)}
                 </span>
+                {!active ? (
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    Upkeep {formatMarks(upkeep * cola)}/yr
+                    {!canAdd
+                      ? " · Crews at 2× limit"
+                      : nextOver > 0
+                        ? ` · Pushes crews over (+${Math.min(90, Math.round(nextOver * OVERLOAD_COST_STEP * 100))}% cost)`
+                        : ""}
+                  </span>
+                ) : null}
               </button>
             );
           })}

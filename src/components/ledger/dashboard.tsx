@@ -15,6 +15,7 @@ import {
   programCosts,
   rentPain,
   serviceOutlook,
+  crewsSummary,
   SERVICES,
 } from "@/lib/sim/engine";
 import {
@@ -42,6 +43,7 @@ import { AiFigures, ServiceMeters, UtilityShortNote } from "./panels/figures";
 import { Expenses } from "./panels/expenses";
 import { SectorList } from "./panels/sectors";
 import { CityList, ResearchList } from "./panels/services";
+import { buildsPaused } from "./panels/crews";
 import { PolicyList } from "./panels/policy";
 import { TechList } from "./panels/technology";
 
@@ -276,6 +278,27 @@ export function Dashboard() {
                     );
                   })}
                 </p>
+                {(() => {
+                  const c = crewsSummary(game.ledger);
+                  const paused = buildsPaused(game.ledger);
+                  if (c.over > 0) {
+                    return (
+                      <p className="text-sm font-medium text-warn tabular-nums" data-testid="status-crews">
+                        Build crews overloaded ({c.used}/{c.available}) · +
+                        {Math.round((c.costMultiplier - 1) * 100)}% build cost,{" "}
+                        {Math.round(c.speed * 100)}% speed
+                      </p>
+                    );
+                  }
+                  if (paused) {
+                    return (
+                      <p className="text-sm font-medium text-warn" data-testid="status-crews">
+                        Projects paused last year — short on cash
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
                 <p className="text-sm tabular-nums">
                   <span
                     className={game.ledger.unemployment > 0.12 ? "text-warn" : "text-foreground"}
@@ -650,6 +673,7 @@ export function Dashboard() {
                       ledger={game.ledger}
                       onStage={game.stage}
                       onStagePower={game.stagePowerPlant}
+                      onCancelProject={game.cancel}
                       onRetire={game.retire}
                       onOpenResearch={() => game.selectTab("research")}
                       onBorrow={game.takeLoan}
