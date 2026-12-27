@@ -137,6 +137,39 @@ export type Policies = {
 
 export type TechState = { on: boolean; activeYears: number };
 
+/** Private industries: the city can only tax, stay neutral, or subsidize automation. */
+export type PrivateIndustryId = "housing" | "transport" | "food" | "energy" | "services" | "office";
+
+/** Public sectors: the city chooses directly whether to hold or modernize. */
+export type PublicIndustryId = "government" | "health" | "education" | "law";
+
+export type PrivateStance = "tax" | "neutral" | "subsidize";
+
+export type PublicStance = "hold" | "modernize";
+
+/**
+ * Industry automation (roadmap item #7).
+ * adoption: share of each industry's work done by machines, 0..1, never falls.
+ * deep: the part of that share done by deep rebuilt lines (output ~10) rather than drop-in AI (~2).
+ * stance / civic: chosen by the player; enacted*: in force this year. Changes bite at the next close.
+ */
+export type IndustryBook = {
+  adoption: Record<SectorId, number>;
+  deep: Record<SectorId, number>;
+  stance: Record<PrivateIndustryId, PrivateStance>;
+  enactedStance: Record<PrivateIndustryId, PrivateStance>;
+  civic: Record<PublicIndustryId, PublicStance>;
+  enactedCivic: Record<PublicIndustryId, PublicStance>;
+  /** Old save that still carries player toggles; kept for side effects. */
+  legacyTechs?: boolean;
+};
+
+/** [expectedJobs, actualJobs, output, automation] for one industry. */
+export type IndustryYear = [number, number, number, number];
+
+/** Per-industry yearly snapshot, in SECTORS order. */
+export type IndustryHistory = IndustryYear[];
+
 export type SectorSnap = {
   id: SectorId;
   employed: number;
@@ -175,6 +208,8 @@ export type SpendParts = {
   homes?: number;
   /** Public works office expansion. Missing on older saves. */
   worksOffice?: number;
+  /** Subsidies for private automation plus public modernization programs. Missing on older saves. */
+  automationSubsidies?: number;
 };
 
 export type ServiceId = "power" | "water" | "waste";
@@ -295,6 +330,11 @@ export type YearMark = {
   covers?: ServiceCover;
   /** True if a protest was running or broke out. Missing on older saved years. */
   protest?: boolean;
+  /**
+   * Per-industry jobs, output and automation, SECTORS order.
+   * Missing on years saved before industry automation existed.
+   */
+  industries?: IndustryHistory;
 };
 
 export type AiState = {
@@ -364,6 +404,10 @@ export type Ledger = {
   energy: EnergyState;
   /** AI that firms adopt on their own, and the young people it shuts out. */
   ai: AiState;
+  /** Industry automation levels and stances. Missing on older saves: rebuilt on load. */
+  industry?: IndustryBook;
+  /** Automation tax collected from taxed private industries this year. Missing on older saves. */
+  automationTax?: number;
   /** This year's AI and labor detail: youth jobless, frozen hiring, public jobs, downshift. */
   jobs: JobsView;
   /** Protest waves: lines crossed, the cooldown, and any wave still hurting business. */

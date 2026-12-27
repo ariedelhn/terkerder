@@ -28,6 +28,7 @@ import { worksOfficeCost } from "./projects.ts";
 import {
   absorption,
   blendEmployment,
+  deepShareOf,
   cityAges,
   desiredSlots,
   displacedShare,
@@ -46,6 +47,7 @@ import { nextPriceIndex, nextWageScale, yearInflation } from "./prices.ts";
 import type {
   DemandExtra,
   FirmPaid,
+  IndustryBook,
   JobsView,
   Policies,
   Project,
@@ -95,6 +97,14 @@ export function project(args: {
   prevYouthGap?: number;
   /** Built-up gate effect, newcomers' lag, and protest damage. */
   extra?: DemandExtra;
+  /** Industry automation book (item #7). When present it drives displacement instead of the old techs. */
+  industry?: IndustryBook | null;
+  /** Last year's industry book, for the price trend. */
+  prevIndustry?: IndustryBook | null;
+  /** Automation tax collected this year, added to revenue. */
+  automationTax?: number;
+  /** Automation subsidies and public modernization cost this year, added to spending. */
+  automationSubsidies?: number;
 }): Project {
   const gateRamp =
     args.extra?.gateRamp ??
@@ -112,7 +122,7 @@ export function project(args: {
   }
   if (args.policies.stipend && (priorU ?? 0) > 0.08) participation += 0.004;
   participation += gateRamp > 0 ? 0.004 * gateRamp : 0.006 * gateRamp;
-  const shock = priceRatio(args.techs, args.adoption);
+  const shock = priceRatio(args.techs, args.adoption, args.industry);
   if (shock < 0.97) participation -= (0.97 - shock) * 0.03;
   if (trainsNow(args.policies) && shock < 0.98)
     participation += 0.006 * retrainRamp(args.extra?.retrainYears ?? 99);
@@ -130,6 +140,7 @@ export function project(args: {
     args.energy,
     args.adoption,
     args.extra,
+    args.industry,
   );
   const wantedRaw = demand.slots;
   const wanted = Math.round(sumOf(wantedRaw));
@@ -164,10 +175,10 @@ export function project(args: {
   const servicesSlots = Math.max(1, wantedRaw[servicesIndex] ?? 1);
   const downPay = 1 - clamp((demand.downshift / servicesSlots) * 0.5, 0, 0.18);
   const sectors: SectorSnap[] = SECTORS.map((sector, index) => {
-    const gone = displacedShare(sector, args.techs, args.adoption);
+    const gone = displacedShare(sector, args.techs, args.adoption, args.industry);
     const humans = employedCounts[index] ?? 0;
     const automatons = gone <= 0 || gone >= 0.98 ? 0 : Math.round((humans * gone) / (1 - gone));
-    const premium = 1 + intensityOf(sector, args.techs) * 0.28;
+    const premium = 1 + deepShareOf(sector, args.techs, args.industry) * 0.28;
     const squeeze = sector.id === "services" ? downPay : 1;
     const wage =
       Math.round(
@@ -184,7 +195,7 @@ export function project(args: {
   });
 
   const wageBill0 = sectors.reduce((sum, sector) => sum + sector.employed * sector.wage, 0);
-  const goodsRatio = priceRatio(args.techs, args.adoption);
+  const goodsRatio = priceRatio(args.techs, args.adoption, args.industry);
   const spongeFilled = SECTORS.map((_, index) => {
     const want = wantedRaw[index] ?? 0;
     const sponge = demand.sponge[index] ?? 0;
@@ -197,7 +208,7 @@ export function project(args: {
     (sum, sector, index) =>
       sum +
       (sector.employed +
-        sector.automatons * machineOutput(SECTORS[index]!, args.techs, args.adoption)) *
+        sector.automatons * machineOutput(SECTORS[index]!, args.techs, args.adoption, args.industry)) *
         (1 - cutOf(sector.id)),
     0,
   );
@@ -253,7 +264,8 @@ export function project(args: {
       Math.round(humanBase * incomeRate(args.policies)) +
       Math.round(heavyBase * INDUSTRY_RATE[asTaxBand(args.policies.taxHeavy)]) +
       Math.round(commerceBase * INDUSTRY_RATE[asTaxBand(args.policies.taxCommerce)]) +
-      profitTax;
+      profitTax +
+      Math.round(args.automationTax ?? 0);
     // Capital flight: a fat reserve while the wealthy are taxed hard means some of the base has already left.
     if (bands.rich === "high" && (args.treasury ?? 0) > 400_000_000) {
       const flight = (args.treasury ?? 0) > 800_000_000 ? 0.9 : 0.94;
@@ -290,6 +302,7 @@ export function project(args: {
       ),
       homes: Math.round(homebuildCost(args.policies, args.pop, args.techs) * cola),
       worksOffice: Math.round(worksOfficeCost(args.policies, args.pop) * cola),
+      automationSubsidies: Math.round(args.automationSubsidies ?? 0),
     };
     const spending = spendTotal(spend);
     return { avgWage, profit, taxRevenue, spend, spending, firmPaid };
@@ -313,7 +326,11 @@ export function project(args: {
       unemployment,
       covers,
       goodsRatio,
-      prevGoodsRatio: priceRatio(args.prevTechs ?? args.techs, args.prevAdoption ?? args.adoption),
+      prevGoodsRatio: priceRatio(
+        args.prevTechs ?? args.techs,
+        args.prevAdoption ?? args.adoption,
+        args.prevIndustry ?? args.industry,
+      ),
       gdp: wageBill0 + first.profit,
       deficit: first.spending - first.taxRevenue,
       transfers: first.spend.stipend + first.spend.dividend + first.spend.works,
@@ -336,12 +353,14 @@ export function project(args: {
   let frozen = 0;
   let aiJobs = 0;
   for (const sector of SECTORS) {
-    const now = firmOnlyShare(sector, args.techs, args.adoption);
-    const before = Math.max(
-      0,
-      (args.prevAdoption?.[sector.id] ?? args.adoption?.[sector.id] ?? 0) -
-        intensityOf(sector, args.techs),
-    );
+    const now = firmOnlyShare(sector, args.techs, args.adoption, args.industry);
+    const before = args.industry
+      ? firmOnlyShare(sector, args.techs, args.prevAdoption, args.prevIndustry ?? args.industry)
+      : Math.max(
+          0,
+          (args.prevAdoption?.[sector.id] ?? args.adoption?.[sector.id] ?? 0) -
+            intensityOf(sector, args.techs),
+        );
     aiJobs += scaleNow(sector) * now;
     frozen += scaleNow(sector) * Math.max(0, now - before);
   }
@@ -367,7 +386,7 @@ export function project(args: {
   const output = Math.round(
     sectors.reduce((sum, sector, index) => {
       const def = SECTORS[index]!;
-      const each = Math.min(AI_GDP_WEIGHT, machineOutput(def, args.techs, args.adoption));
+      const each = Math.min(AI_GDP_WEIGHT, machineOutput(def, args.techs, args.adoption, args.industry));
       return sum + (sector.employed + sector.automatons * each) * def.baseWage;
     }, 0),
   );
@@ -409,7 +428,7 @@ export function project(args: {
       laidOff: Math.round(automatons * (trainsNow(args.policies) ? 0.45 : 0.82)),
       retraining: trainsNow(args.policies)
         ? Math.round(
-            automatons * absorption(args.techs, args.policies, args.extra?.retrainYears ?? 99),
+            automatons * absorption(args.techs, args.policies, args.extra?.retrainYears ?? 99, args.industry),
           )
         : 0,
       tenders: Math.round(automatons * 0.08),

@@ -18,6 +18,7 @@ import {
 import { homePrice } from "./environment.ts";
 import { asMigration, openingMigration } from "./housing.ts";
 import { asAi, blankTechFlags, cityAges, enactedTechMap, freshAi, freshTechs } from "./jobs.ts";
+import { asIndustry, freshIndustry, industryHistory } from "./industry.ts";
 import { debtOf, loansFromBalance } from "./loans.ts";
 import { clamp } from "./math.ts";
 import { cleanPolicies } from "./policies.ts";
@@ -115,6 +116,8 @@ export function openingState(charter: CharterId = "census"): Ledger {
     projects: [],
     energy: openingEnergy,
     ai: freshAi(),
+    industry: freshIndustry(),
+    automationTax: 0,
     jobs: census.jobs,
     unrest: freshUnrest(),
     migration: openingMigration(BASE_POP),
@@ -182,6 +185,7 @@ export function snapshot(state: Ledger): YearMark {
     powerCost: bill.power,
     waterCost: bill.water,
     wasteCost: bill.waste,
+    industries: state.industry ? industryHistory(state.industry, state.sectors) : undefined,
   };
 }
 
@@ -258,7 +262,9 @@ export function ensureTrail(state: TrailInput): Ledger {
   const debt = debtOf(loans);
   const covers =
     state.covers ?? coverOf(state.population, state.employed, works, state.year, 0, energy);
-  const history = (state.history?.length ? state.history : []).map((mark, index, all) => {
+  const industry = asIndustry(state.industry, state.techs, asAi(state.ai).adoption);
+  const rawHistory = state.history?.length ? state.history : [];
+  const history = rawHistory.map((mark, index, all) => {
     const isCurrent = index === all.length - 1 && mark.year === state.year;
     const laborForce =
       typeof mark.laborForce === "number"
@@ -266,8 +272,13 @@ export function ensureTrail(state: TrailInput): Ledger {
         : isCurrent
           ? state.laborForce
           : Math.round(mark.population * PARTICIPATION);
+    const isLatest = index === all.length - 1 && mark.year === state.year;
+    const industries =
+      mark.industries ??
+      (isLatest && state.sectors ? industryHistory(industry, state.sectors) : undefined);
     return {
       ...mark,
+      industries,
       laborForce,
       inflation: mark.inflation ?? INFLATION_TARGET,
       priceIndex: mark.priceIndex ?? PRICE_CENSUS,
@@ -294,6 +305,7 @@ export function ensureTrail(state: TrailInput): Ledger {
     projects,
     energy,
     ai: asAi(state.ai),
+    industry,
     jobs: asJobs(state.jobs, state),
     unrest: asUnrest(state.unrest, state.stability),
     migration: asMigration(state.migration, state.population, policies.gates),
@@ -315,6 +327,11 @@ export function ensureTrail(state: TrailInput): Ledger {
           ...state.shadow,
           policies: cleanPolicies(state.shadow.policies),
           ai: asAi(state.shadow.ai),
+          industry: asIndustry(
+            state.shadow.industry,
+            state.shadow.techs,
+            asAi(state.shadow.ai).adoption,
+          ),
           jobs: asJobs(state.shadow.jobs, state.shadow),
           unrest: asUnrest(state.shadow.unrest, state.shadow.stability),
           migration: asMigration(

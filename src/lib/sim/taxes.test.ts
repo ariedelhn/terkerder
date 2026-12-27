@@ -30,7 +30,17 @@ function run(start: Ledger, years: number, each?: (state: Ledger) => Ledger): Le
 }
 
 function withSiteMachines(state: Ledger): Ledger {
-  return { ...state, techs: { ...state.techs, housing: { ...state.techs.housing, on: true, activeYears: 3 } } };
+  // Item #7: Site machines are housing's deep rollout.
+  const industry = state.industry!;
+  return {
+    ...state,
+    techs: { ...state.techs, housing: { ...state.techs.housing, on: true, activeYears: 3 } },
+    industry: {
+      ...industry,
+      adoption: { ...industry.adoption, housing: Math.max(industry.adoption.housing, 0.5) },
+      deep: { ...industry.deep, housing: Math.max(industry.deep.housing, 0.5) },
+    },
+  };
 }
 
 test("tax anger: a middle-class raise costs stability at once, scaled by the hike, and fades over 2-3 years", () => {

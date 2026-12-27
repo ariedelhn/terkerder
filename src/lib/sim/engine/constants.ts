@@ -630,3 +630,44 @@ export const SECTOR_SHORT: Record<SectorId, string> = {
 export const MAX_EMERGENCY_LOANS_PER_YEAR = 8;
 
 export const MAX_AUTO_LOANS = 10;
+
+/**
+ * Industry automation model (roadmap item #7, Step A starting numbers; Step C tunes them).
+ * dropIn: ceiling of drop-in AI. deep: ceiling once firms start the named deep rollout.
+ * speed: drop-in pace per year at full maturity. deepSpeed: deep-rollout pace.
+ * deepStart: year the deep phase can begin on Neutral. late: extra yearly climb in years 40-120.
+ */
+export const INDUSTRY_MODEL: Record<
+  SectorId,
+  { dropIn: number; deep: number; speed: number; deepSpeed: number; deepStart: number; late: number }
+> = {
+  office: { dropIn: 0.55, deep: 0.7, speed: 0.05, deepSpeed: 0.035, deepStart: 12, late: 0 },
+  services: { dropIn: 0.3, deep: 0.45, speed: 0.018, deepSpeed: 0.02, deepStart: 16, late: 0.002 },
+  transport: { dropIn: 0.3, deep: 0.75, speed: 0.015, deepSpeed: 0.03, deepStart: 18, late: 0.002 },
+  food: { dropIn: 0.28, deep: 0.5, speed: 0.013, deepSpeed: 0.02, deepStart: 18, late: 0.002 },
+  energy: { dropIn: 0.22, deep: 0.65, speed: 0.01, deepSpeed: 0.022, deepStart: 20, late: 0.003 },
+  housing: { dropIn: 0.14, deep: 0.5, speed: 0.006, deepSpeed: 0.018, deepStart: 28, late: 0.004 },
+  health: { dropIn: 0.1, deep: 0.22, speed: 0.004, deepSpeed: 0.01, deepStart: 30, late: 0 },
+  education: { dropIn: 0.08, deep: 0.25, speed: 0.003, deepSpeed: 0.01, deepStart: 32, late: 0 },
+  government: { dropIn: 0.1, deep: 0.35, speed: 0, deepSpeed: 0.01, deepStart: 99, late: 0 },
+  law: { dropIn: 0.05, deep: 0.18, speed: 0, deepSpeed: 0.008, deepStart: 99, late: 0 },
+};
+
+export const PRIVATE_STANCE_PACE = { tax: 0.65, neutral: 1, subsidize: 1.4 } as const;
+
+/** Share of an industry's machine profit collected when its automation is taxed. */
+export const INDUSTRY_TAX_SHARE = 0.08;
+
+/** Share of an industry's wage bill paid each year while its automation is subsidized. */
+export const INDUSTRY_SUBSIDY_SHARE = 0.03;
+
+/** Years for a public modernization program to reach about 98% of its deep ceiling. */
+export const PUBLIC_MODERNIZE_YEARS = 6;
+
+/** Yearly census cost of a public modernization program while it rolls out, at the opening city size. */
+export const PUBLIC_MODERNIZE_COST: Record<"government" | "health" | "education" | "law", number> = {
+  government: 6_000_000,
+  health: 5_000_000,
+  education: 4_000_000,
+  law: 2_000_000,
+};

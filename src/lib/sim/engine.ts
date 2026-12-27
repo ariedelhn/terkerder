@@ -224,6 +224,26 @@ export {
   toggleTech,
 } from "./engine/actions.ts";
 export { applyPolicy, markProtestSeen } from "./engine/actions.ts";
+export { setIndustryAutomationStance, setPublicModernization } from "./engine/actions.ts";
+export {
+  PRIVATE_INDUSTRY_IDS,
+  PUBLIC_INDUSTRY_IDS,
+  asIndustry,
+  freshIndustry,
+  industryCrews,
+  industryHistory,
+  industryMachineOutput,
+  industryMoney,
+  isPrivateIndustry,
+  isPublicIndustry,
+  stepIndustry,
+} from "./engine/industry.ts";
+export {
+  INDUSTRY_MODEL,
+  INDUSTRY_SUBSIDY_SHARE,
+  INDUSTRY_TAX_SHARE,
+  PRIVATE_STANCE_PACE,
+} from "./engine/constants.ts";
 
 export {
   BASE_BUILD_CREWS,
@@ -244,3 +264,13 @@ export { cancelProject } from "./engine/actions.ts";
 export type { BuildProject, CrewsSummary, WorksOffice } from "./engine/types.ts";
 
 export { incomeReplacement } from "./engine/settle.ts";
+
+export type {
+  IndustryBook,
+  IndustryHistory,
+  IndustryYear,
+  PrivateIndustryId,
+  PrivateStance,
+  PublicIndustryId,
+  PublicStance,
+} from "./engine/types.ts";

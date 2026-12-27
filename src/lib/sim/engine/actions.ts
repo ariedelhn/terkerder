@@ -12,7 +12,18 @@ import {
   projectSpec,
   syncWorksStaged,
 } from "./projects.ts";
-import type { BuildProject, Ledger, ServiceId, TechId } from "./types.ts";
+import type {
+  BuildProject,
+  Ledger,
+  PrivateIndustryId,
+  PrivateStance,
+  PublicIndustryId,
+  PublicStance,
+  ServiceId,
+  TechId,
+} from "./types.ts";
+import { asIndustry, asPrivateStance, asPublicStance, isPrivateIndustry, isPublicIndustry } from "./industry.ts";
+import { asAi } from "./jobs.ts";
 import { asPlant } from "./utilities.ts";
 
 export function stageService(state: Ledger, id: ServiceId, kind: "crew" | "auto" = "crew"): Ledger {
@@ -214,4 +225,40 @@ export function shouldShowProtest(state: Ledger): boolean {
     (flare && flare.year === state.year && !flare.seen) ||
       (state.unrest?.wave && state.unrest.wave.yearsLeft > 0),
   );
+}
+
+function industryOf(state: Ledger) {
+  return asIndustry(state.industry, state.techs, asAi(state.ai).adoption);
+}
+
+/**
+ * Private industry stance: tax, neutral, or subsidize automation. Takes effect at the next year close.
+ * Public sectors ignore this; use setPublicModernization for them.
+ */
+export function setIndustryAutomationStance(
+  state: Ledger,
+  id: PrivateIndustryId,
+  stance: PrivateStance,
+): Ledger {
+  if (!isPrivateIndustry(id)) return state;
+  const industry = industryOf(state);
+  const mode = asPrivateStance(stance);
+  if (industry.stance[id] === mode) return state;
+  return { ...state, industry: { ...industry, stance: { ...industry.stance, [id]: mode } } };
+}
+
+/**
+ * Public sector choice: hold or modernize. Government, law enforcement, health, and education.
+ * Takes effect at the next year close.
+ */
+export function setPublicModernization(
+  state: Ledger,
+  id: PublicIndustryId,
+  stance: PublicStance,
+): Ledger {
+  if (!isPublicIndustry(id)) return state;
+  const industry = industryOf(state);
+  const mode = asPublicStance(stance);
+  if (industry.civic[id] === mode) return state;
+  return { ...state, industry: { ...industry, civic: { ...industry.civic, [id]: mode } } };
 }

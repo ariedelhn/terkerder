@@ -23,6 +23,7 @@ import {
   TECHS,
   TEEN_LOOK,
 } from "./constants.ts";
+import { deepProgress, industryMachineOutput } from "./industry.ts";
 import { clamp, clampNum, peopleScale, ramp, scaleOf, scaleTo, sumOf, wave } from "./math.ts";
 import { asHomebuild, asOwnership, asPublicHiring, asTaxBand } from "./normalize.ts";
 import { dealOf, taxBrackets, trainsNow } from "./policies.ts";
@@ -31,6 +32,7 @@ import type {
   AiState,
   Demand,
   DemandExtra,
+  IndustryBook,
   JobsGap,
   Ledger,
   Policies,
@@ -285,12 +287,18 @@ export function worksJobCount(pop: number): number {
   return Math.round(1500 * scale) + Math.round(700 * scale);
 }
 
-/** Share of a sector's work done by machines: the player's automation or firms' own AI, whichever is further along. */
+/**
+ * Share of a sector's work done by machines.
+ * With an industry book (item #7) this is the industry's one adoption level; without one it falls back
+ * to the older rule: the player's automation or firms' own AI, whichever is further along.
+ */
 export function displacedShare(
   sector: SectorDef,
   techs: Record<TechId, TechState>,
   adoption?: Record<SectorId, number> | null,
+  industry?: IndustryBook | null,
 ): number {
+  if (industry) return clampNum(industry.adoption[sector.id] ?? 0, 0, 1);
   return Math.max(intensityOf(sector, techs), adoption?.[sector.id] ?? 0);
 }
 
@@ -299,7 +307,11 @@ export function machineOutput(
   sector: SectorDef,
   techs: Record<TechId, TechState>,
   adoption?: Record<SectorId, number> | null,
+  industry?: IndustryBook | null,
 ): number {
+  if (industry) {
+    return industryMachineOutput(industry.adoption[sector.id] ?? 0, industry.deep[sector.id] ?? 0);
+  }
   const gone = displacedShare(sector, techs, adoption);
   if (gone <= 0) return AUTOMATON_OUTPUT;
   const firm = firmOnlyShare(sector, techs, adoption) / gone;
@@ -311,8 +323,23 @@ export function firmOnlyShare(
   sector: SectorDef,
   techs: Record<TechId, TechState>,
   adoption?: Record<SectorId, number> | null,
+  industry?: IndustryBook | null,
 ): number {
+  if (industry) {
+    const gone = industry.adoption[sector.id] ?? 0;
+    return Math.max(0, gone - (industry.deep[sector.id] ?? 0));
+  }
   return Math.max(0, (adoption?.[sector.id] ?? 0) - intensityOf(sector, techs));
+}
+
+/** Deep-rollout share for the wage premium, from the industry book or the old techs. */
+export function deepShareOf(
+  sector: SectorDef,
+  techs: Record<TechId, TechState>,
+  industry?: IndustryBook | null,
+): number {
+  if (industry) return sector.exposure * deepProgress(sector.id, industry.deep[sector.id] ?? 0);
+  return intensityOf(sector, techs);
 }
 
 /**
@@ -389,7 +416,22 @@ export function absorption(
   techs: Record<TechId, TechState>,
   policies: Policies,
   tenure = 99,
+  industry?: IndustryBook | null,
 ): number {
+  if (industry) {
+    let years = 0;
+    let weight = 0;
+    for (const sector of SECTORS) {
+      const progress = deepProgress(sector.id, industry.deep[sector.id] ?? 0);
+      if (progress <= 0) continue;
+      years += (1 + progress * 4) * sector.baseSlots;
+      weight += sector.baseSlots;
+    }
+    if (weight <= 0) return dealOf(policies) === "offramp" ? 0.5 * retrainRamp(tenure) : 0;
+    if (!trainsNow(policies)) return 0;
+    const avgYears = years / weight;
+    return (1 - Math.pow(0.7, avgYears)) * 0.55 * retrainRamp(tenure);
+  }
   if (!trainsNow(policies)) return 0;
   let years = 0;
   let weight = 0;
@@ -409,15 +451,16 @@ export function absorption(
 export function priceRatio(
   techs: Record<TechId, TechState>,
   adoption?: Record<SectorId, number> | null,
+  industry?: IndustryBook | null,
 ): number {
   let base = 0;
   let output = 0;
   for (const sector of SECTORS) {
-    const gone = displacedShare(sector, techs, adoption);
+    const gone = displacedShare(sector, techs, adoption, industry);
     const humans = sector.baseSlots * (1 - gone);
     const machines = gone > 0 && gone < 0.98 ? sector.baseSlots * gone : 0;
     base += sector.baseSlots;
-    output += humans + machines * machineOutput(sector, techs, adoption);
+    output += humans + machines * machineOutput(sector, techs, adoption, industry);
   }
   if (base <= 0) return 1;
   return clamp(1 / Math.pow(output / base, 0.35), 0.55, 1.08);
@@ -433,6 +476,7 @@ export function desiredSlots(
   energy?: EnergyState | null,
   adoption?: Record<SectorId, number> | null,
   extra?: DemandExtra,
+  industry?: IndustryBook | null,
 ): Demand {
   const forces = yearForces(year);
   const gateRamp0 =
@@ -441,17 +485,17 @@ export function desiredSlots(
   const gateRamp = gateRamp0 > 0 ? gateRamp0 * (extra?.jobRamp ?? 1) : gateRamp0;
   // Newcomers still settling in spend less, so the jobs they bring lag them.
   const demandPop = Math.max(1, extra?.demandPop ?? pop);
-  const cheap = clamp(1 - priceRatio(techs, adoption), 0, 0.45);
+  const cheap = clamp(1 - priceRatio(techs, adoption, industry), 0, 0.45);
   const tenure = extra?.retrainYears ?? 99;
   const protestDrag = 1 - clamp(extra?.programSlowdown ?? 0, 0, 0.45);
-  const absorb = absorption(techs, policies, tenure) * protestDrag;
+  const absorb = absorption(techs, policies, tenure, industry) * protestDrag;
   const trainRamp = retrainRamp(tenure);
   let displacedJobs = 0;
   let machineTotal = 0;
   let officeDisplaced = 0;
   const ownMachines = SECTORS.map((sector) => {
     const scale = peopleScale(demandPop, JOB_ELASTICITY[sector.id]);
-    const gone = displacedShare(sector, techs, adoption);
+    const gone = displacedShare(sector, techs, adoption, industry);
     const machines = sector.baseSlots * scale * gone;
     displacedJobs += sector.baseSlots * scale * gone;
     if (sector.id === "office") officeDisplaced = sector.baseSlots * scale * gone;
@@ -482,7 +526,7 @@ export function desiredSlots(
   const commerceTax = asTaxBand(policies.taxCommerce);
   const program = asHomebuild(policies.homebuild);
   const slots = SECTORS.map((sector, index) => {
-    const gone = displacedShare(sector, techs, adoption);
+    const gone = displacedShare(sector, techs, adoption, industry);
     let slots =
       sector.baseSlots * peopleScale(demandPop, JOB_ELASTICITY[sector.id]) * forces.slot[sector.id];
     slots *= 1 - gone;
@@ -505,7 +549,10 @@ export function desiredSlots(
     if (sector.id === "housing" && policies.works) slots += 1500 * people;
     // Home building crews; site machines need far fewer.
     if (sector.id === "housing" && program !== "off")
-      slots += HOMEBUILD[program].jobs * people * (techs.housing?.on ? 0.4 : 1);
+      slots +=
+        HOMEBUILD[program].jobs *
+        people *
+        ((industry ? (industry.deep.housing ?? 0) > 0 : techs.housing?.on) ? 0.4 : 1);
     if (sector.id === "housing" && (extra?.constructionJobs ?? 0) > 0)
       slots += extra!.constructionJobs!;
     if (sector.id === "health" && policies.works) slots += 400 * people;

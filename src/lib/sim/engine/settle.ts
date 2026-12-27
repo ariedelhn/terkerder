@@ -37,12 +37,20 @@ import {
   enactedTechMap,
   freshTechs,
   jobsGap,
-  nextAdoption,
+
   richTenure,
   tickTechs,
   trainingTenure,
   yearForces,
 } from "./jobs.ts";
+import {
+  asIndustry,
+  industryMoney,
+  industryStanceDiffer,
+  industryStanceLabels,
+  mirrorTechs,
+  stepIndustry,
+} from "./industry.ts";
 import { coverOverdraft, debtOf, serviceLoans } from "./loans.ts";
 import { clamp, ramp } from "./math.ts";
 import { asHomebuild, asPolice, asPublicHiring, asTaxBand, asWorksOffice } from "./normalize.ts";
@@ -212,19 +220,53 @@ function statuteLabels(state: Ledger, nextTechs: Record<TechId, TechState>): str
 function settle(
   state: Ledger,
   policies: Policies,
-  techs: Record<TechId, TechState>,
+  techsIn: Record<TechId, TechState>,
   book: boolean,
 ): Ledger {
+  const industry0 = asIndustry(state.industry, state.techs, asAi(state.ai).adoption);
+  // The real close applies the chosen stances; the shadow city keeps the stances in force before the change.
+  const stanceNow = book ? industry0.stance : industry0.enactedStance;
+  const civicNow = book ? industry0.civic : industry0.enactedCivic;
+  const stepped = stepIndustry(
+    industry0,
+    state.year + 1,
+    policies,
+    state.unemployment,
+    stanceNow,
+    civicNow,
+    waveDamage(asUnrest(state.unrest, state.stability).wave, asPolice(policies.police)).buildSlowdown,
+  );
+  const industry = book
+    ? stepped
+    : { ...stepped, stance: { ...industry0.stance }, civic: { ...industry0.civic } };
+  const techs = mirrorTechs(techsIn, industry);
   const population = nextPopulation({ ...state, policies });
   const newTechNames = TECHS.filter(
     (tech) => state.techs[tech.id].activeYears === 0 && techs[tech.id].activeYears === 1,
   ).map((tech) => tech.name);
-  const deepening = TECHS.some(
-    (tech) => ramp(techs[tech.id].activeYears) > ramp(state.techs[tech.id].activeYears),
-  );
+  const deepening =
+    TECHS.some(
+      (tech) => ramp(techs[tech.id].activeYears) > ramp(state.techs[tech.id].activeYears),
+    ) ||
+    SECTORS.some((sector) => {
+      // Compare this year's adoption with the machine share already reflected in last year's jobs,
+      // so a sudden jump (a loaded or seeded state) is not smoothed away by the gentle hiring cap.
+      const prev = state.sectors.find((snap) => snap.id === sector.id);
+      const humans = prev?.employed ?? 0;
+      const machines = prev?.automatons ?? 0;
+      const reflected = humans + machines > 0 ? machines / (humans + machines) : 0;
+      const before = reflected;
+      return (industry.adoption[sector.id] ?? 0) - before > 0.03;
+    });
   const energy0 = asEnergy(state.energy, asPlant(state.works.power));
   const projects0 = asProjects(state.projects, state.works, energy0, state.techs, state.year);
-  const crews = crewsSummary({ ...state, policies, techs: state.techs, projects: projects0 });
+  const crews = crewsSummary({
+    ...state,
+    policies,
+    techs: state.techs,
+    projects: projects0,
+    industry: industry0,
+  });
   const committed = book
     ? tickProjects(projects0, state.works, energy0, crews.speed, crews.costMultiplier)
     : {
@@ -271,7 +313,13 @@ function settle(
   const gentle = !deepening && !protest && !hiringWave && worstCover(covers) >= 0.95;
   const prevEmployed = new Map(state.sectors.map((sector) => [sector.id, sector.employed]));
   const ai0 = asAi(state.ai);
-  const adoption = nextAdoption(ai0.adoption, state.year + 1, policies, state.unemployment);
+  // Firms' own AI, kept for older charts and labels: the drop-in part of each industry's automation.
+  const adoption = { ...ai0.adoption };
+  for (const sector of SECTORS) {
+    const gone = industry.adoption[sector.id] ?? 0;
+    adoption[sector.id] = Math.max(0, gone - (industry.deep[sector.id] ?? 0));
+  }
+  const money = industryMoney(industry, state.sectors, stanceNow, civicNow, state.population);
   const econ = project({
     pop: population,
     policies,
@@ -299,6 +347,10 @@ function settle(
     treasury: state.treasury,
     adoption,
     prevAdoption: ai0.adoption,
+    industry,
+    prevIndustry: industry0,
+    automationTax: money.tax,
+    automationSubsidies: money.subsidy + money.modernization,
     prevYouthGap: ai0.youthGap,
     extra: {
       gateRamp: migration.gateRamp,
@@ -390,6 +442,7 @@ function settle(
   const labels = book
     ? [
         ...statuteLabels(state, techs),
+        ...industryStanceLabels(industry0, industry),
         ...openedPlants,
         ...researchLabels,
         ...(protest ? ["Protest"] : []),
@@ -424,6 +477,10 @@ function settle(
     sectors: withCrews.sectors,
     policies,
     techs,
+    industry: book
+      ? industry
+      : { ...industry, stance: { ...industry0.stance }, civic: { ...industry0.civic } },
+    automationTax: money.tax,
     works: syncWorksStaged(finalWorks, finalProjects),
     projects: finalProjects,
     energy: finalEnergy,
@@ -495,7 +552,8 @@ export function advance(input: Ledger): Ledger {
   const techs = tickTechs(state.techs);
   const labels = statuteLabels(state, techs);
   const closed = settle(state, state.policies, techs, true);
-  if (labels.length > 0) {
+  const stanceChanged = Boolean(state.industry && industryStanceDiffer(state.industry));
+  if (labels.length > 0 || stanceChanged) {
     const shadow = settle(state, state.enacted, holdTechs(state), false);
     return { ...closed, shadow, pace: [snapshot(shadow)] };
   }

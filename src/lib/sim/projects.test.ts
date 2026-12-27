@@ -12,12 +12,11 @@ import {
   incomeReplacement,
   openingState,
   projectSpec,
-  rolloutCrews,
   serviceOutlook,
   siteMachinesActive,
   stagePower,
   stageService,
-  toggleTech,
+  setIndustryAutomationStance,
   worksOfficeCost,
   type Ledger,
 } from "./engine.ts";
@@ -27,6 +26,23 @@ function withResearch(state: Ledger, ids: ResearchId[]): Ledger {
   const research = { ...state.energy.research };
   for (const id of ids) research[id] = researchDef(id).years;
   return { ...state, energy: { ...state.energy, research } };
+}
+
+
+/** Test helper: put industries straight into deep automation, as the old player toggles did. */
+function forceDeep(state: Ledger, ids: readonly string[], share?: number): Ledger {
+  const industry = state.industry!;
+  const adoption = { ...industry.adoption };
+  const deep = { ...industry.deep };
+  const techs = { ...state.techs };
+  for (const id of ids) {
+    const key = id as keyof typeof adoption;
+    const level = share ?? 0.5;
+    adoption[key] = Math.max(adoption[key] ?? 0, level);
+    deep[key] = Math.max(deep[key] ?? 0, level);
+    techs[key] = { on: true, activeYears: 3 };
+  }
+  return { ...state, techs, industry: { ...industry, adoption, deep } };
 }
 
 test("project build times, yearly cost split, and crew requirements match spec", () => {
@@ -126,11 +142,8 @@ test("overload raises construction cost (+15% per extra crew) and slows project 
 test("Site machines halves utility build time (min 1 yr) and build cost once active", () => {
   let s = withResearch(openingState(), ["solar", "upkeep", "tidal"]);
   assert.equal(siteMachinesActive(s.techs), false);
-  // Toggling Site machines without advancing does not activate it yet.
-  s = toggleTech(s, "housing");
-  assert.equal(siteMachinesActive(s.techs), false);
-
-  // Advance 1 year so Site machines is active (activeYears === 1).
+  // Item #7: Site machines arrive when housing's deep rollout (Site machines) spreads.
+  s = forceDeep(s, ["housing"], 0.2);
   s = advance(s);
   assert.equal(siteMachinesActive(s.techs), true);
 
@@ -166,20 +179,19 @@ test("Site machines halves utility build time (min 1 yr) and build cost once act
   assert.ok(built.spend.construction < 45_000_000, `halved cost ~36M, got ${built.spend.construction}`);
 });
 
-test("private automation rollouts reserve 1 crew while ramping and cost the city no money", () => {
+test("subsidized private automation reserves 1 crew per industry; neutral adoption uses none", () => {
   const base = openingState();
-  let s = toggleTech(toggleTech(base, "transport"), "food");
-  assert.equal(rolloutCrews(s.techs), 2);
+  // Natural private adoption on Neutral uses no city Build crews.
+  const neutral = advance(base);
+  assert.equal(crewsSummary(neutral).bySource.rollouts, 0);
+
+  let s = setIndustryAutomationStance(setIndustryAutomationStance(base, "transport", "subsidize"), "food", "subsidize");
   assert.equal(crewsSummary(s).bySource.rollouts, 2);
 
-  // Advance 1 year: still rolling out (activeYears === 1 < 3), no construction cost charged.
   s = advance(s);
-  assert.equal(s.spend.construction, 0, "private rollouts cost the city 0 construction coins");
-  assert.equal(rolloutCrews(s.techs), 2);
-
-  // Advance 2 more years -> activeYears === 3 -> rollout complete, crews freed.
-  s = advance(advance(s));
-  assert.equal(rolloutCrews(s.techs), 0);
+  assert.equal(s.spend.construction, 0, "subsidized automation costs no construction coins");
+  assert.equal(crewsSummary(s).bySource.rollouts, 2);
+  assert.ok((s.spend.automationSubsidies ?? 0) > 0, "subsidies are on the books");
 });
 
 test("Public works office grows Build crews and adds budget cost; homebuilding uses 1 or 2 crews; research uses 0", () => {
@@ -262,8 +274,7 @@ test("cancelProject frees crews and constructionJobs adds temporary housing jobs
 
 test("income decides protest risk: job loss with income replaced hurts stability far less than job loss without support", () => {
   // Automate 4 big sectors quickly in Year 1.
-  const automate = (s: Ledger) =>
-    toggleTech(toggleTech(toggleTech(toggleTech(s, "transport"), "food"), "services"), "office");
+  const automate = (s: Ledger) => forceDeep(s, ["transport", "food", "services", "office"], 0.6);
 
   let noSupport = automate(openingState());
   let withSupport = applyPolicy(

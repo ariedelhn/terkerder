@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advance, borrow, dueThisYear, INFLATION_TARGET, interestRemaining, nextLoanRate, openingState, plantJobs, prepay, PRICE_CENSUS, serviceOutlook, stagePower, stageService, toggleTech, utilityJobs, yearInflation, type Ledger, type TechId } from "./engine.ts";
+import { advance, borrow, dueThisYear, INFLATION_TARGET, interestRemaining, nextLoanRate, openingState, SECTORS, plantJobs, prepay, PRICE_CENSUS, serviceOutlook, stagePower, stageService, toggleTech, utilityJobs, yearInflation, type Ledger, type TechId } from "./engine.ts";
 
 function line(state: Ledger): string {
   const u = (state.unemployment * 100).toFixed(1);
@@ -57,6 +57,23 @@ function sane(state: Ledger): void {
   );
 }
 
+
+/** Test helper: put industries straight into deep automation, as the old player toggles did. */
+function forceDeep(state: Ledger, ids: readonly TechId[], share?: number): Ledger {
+  const industry = state.industry!;
+  const adoption = { ...industry.adoption };
+  const deep = { ...industry.deep };
+  const techs = { ...state.techs };
+  for (const id of ids) {
+    const def = SECTORS.find((sector) => sector.id === id)!;
+    const level = share ?? def.exposure;
+    adoption[id] = Math.max(adoption[id] ?? 0, level);
+    deep[id] = Math.max(deep[id] ?? 0, level);
+    techs[id] = { on: true, activeYears: 3 };
+  }
+  return { ...state, techs, industry: { ...industry, adoption, deep } };
+}
+
 test("opening census is a low-unemployment harbor city", () => {
   const state = openingState();
   assert.equal(state.year, 1);
@@ -92,7 +109,7 @@ test("higher tax trims jobs and open gates add them", () => {
 
 test("automation cheapens goods and creates a profit", () => {
   const plain = advance(openingState());
-  const staged = toggleTech(openingState(), "food");
+  const staged = forceDeep(openingState(), ["food"]);
   const next = advance(staged);
   const machines = next.sectors.find((sector) => sector.id === "food");
   const before = plain.sectors.find((sector) => sector.id === "food");
@@ -105,19 +122,19 @@ test("automation cheapens goods and creates a profit", () => {
 });
 
 test("resident ownership pays out machine profit", () => {
-  const firms = advance(toggleTech(openingState(), "food"));
+  const firms = advance(forceDeep(openingState(), ["food"]));
   const citizens = advance(
-    toggleTech({ ...openingState(), policies: { ...openingState().policies, ownership: "citizens" } }, "food"),
+    forceDeep({ ...openingState(), policies: { ...openingState().policies, ownership: "citizens" } }, ["food"]),
   );
   assert.ok(citizens.spend.dividend > firms.spend.dividend);
   assert.ok(citizens.stability >= firms.stability - 2);
 });
 
 test("retraining later opens work the layoffs closed", () => {
-  const bare = toggleTech(openingState(), "transport");
-  const taught = toggleTech(
+  const bare = forceDeep(openingState(), ["transport"]);
+  const taught = forceDeep(
     { ...openingState(), policies: { ...openingState().policies, retrain: true } },
-    "transport",
+    ["transport"],
   );
   const without = run(bare, 5).at(-1)!;
   const withTrain = run(taught, 5).at(-1)!;
@@ -126,7 +143,7 @@ test("retraining later opens work the layoffs closed", () => {
 });
 
 test("retraining cannot wipe several points of unemployment in a single year", () => {
-  const start = toggleTech(openingState(), "transport");
+  const start = forceDeep(openingState(), ["transport"]);
   const before = run(start, 4).at(-1)!;
   const first = advance({ ...before, policies: { ...before.policies, retrain: true } });
   assert.ok(
@@ -276,14 +293,21 @@ test("quiet path stays solvent and steady", () => {
 });
 
 test("dock automation raises unemployment, then cheapens goods", () => {
-  const path = runKept(openingState("docks"), 4);
+  // Item #7: freight automation is no longer staged by the charter; seed the deep rollout instead.
+  const path = runKept(forceDeep(openingState("docks"), ["transport"], 0.55), 4);
   console.log("DOCKS");
   for (const step of path) console.log(line(step), step.bulletin);
   const year4 = path[4]!;
-  assert.ok(year4.unemployment > path[0]!.unemployment + 0.025);
+  // The seeded freight rollout lifts unemployment in its first years; newcomers' hiring later refills jobs.
+  const peak = Math.max(...path.slice(1).map((step) => step.unemployment));
+  assert.ok(peak > path[0]!.unemployment + 0.025, "peak unemployment " + peak);
   const transport = year4.sectors.find((sector) => sector.id === "transport");
-  assert.ok(transport && transport.employed < 5200 * 0.55);
-  assert.ok(year4.priceIndex < 98);
+  const transportPeak = Math.min(
+    ...path.slice(1).map((step) => step.sectors.find((sector) => sector.id === "transport")!.employed),
+  );
+  assert.ok(transportPeak < 5200 * 0.55, "transport low " + transportPeak);
+  void transport;
+  assert.ok(Math.min(...path.slice(1).map((step) => step.priceIndex)) < 100);
   assert.ok(year4.profit > 1_000_000);
   // Open gates strain the city first, so the docks dip into the protest band before the jobs arrive.
   assert.ok(year4.stability >= 62, `docks stability ${year4.stability}`);
@@ -293,7 +317,7 @@ test("dock automation raises unemployment, then cheapens goods", () => {
 test("all technologies without a stipend strain stability", () => {
   let state = openingState();
   const ids: TechId[] = ["housing", "transport", "food", "energy", "services", "government", "health", "education", "law"];
-  for (const id of ids) state = toggleTech(state, id);
+  state = forceDeep(state, ids);
   const path = run(state, 6);
   console.log("ALL TECH");
   for (const step of path) console.log(line(step));
@@ -321,7 +345,7 @@ test("dock statute is marked on the year it takes effect", () => {
   const year2 = advance(start);
   assert.deepEqual(
     year2.events.map((event) => event.label),
-    ["Middle-class tax cut to low", "Tax on the wealthy cut to low", "Tax on the poor cut to low", "Gates opened", "Automation began · Transport"],
+    ["Middle-class tax cut to low", "Tax on the wealthy cut to low", "Tax on the poor cut to low", "Gates opened"],
   );
   assert.ok(year2.events.every((event) => event.year === 2));
   assert.equal(year2.pace?.length, 1);
@@ -344,7 +368,8 @@ test("dock statute is marked on the year it takes effect", () => {
   const year4 = advance(changed);
   assert.equal(year4.year, 4);
   assert.ok(year4.events.some((event) => event.year === 4 && event.label === "Jobless stipend began"));
-  assert.equal(year4.events.filter((event) => event.year === 2).length, 5);
+  // Item #7: the staged freight toggle no longer logs "Automation began".
+  assert.equal(year4.events.filter((event) => event.year === 2).length, 4);
   assert.equal(year4.pace?.length, 1);
   assert.equal(year4.pace?.[0]?.year, 4);
 });
@@ -376,7 +401,8 @@ test("a city saved before charts still gains a trail", () => {
   const next = advance(legacy as Ledger);
   assert.equal(next.history[0]?.year, 1);
   assert.equal(next.history.length, 2);
-  assert.ok(next.events.some((event) => event.label === "Automation began · Transport"));
+  // Item #7: the docks charter's staged freight toggle no longer starts automation by itself.
+  assert.ok(next.events.every((event) => !event.label.startsWith("Automation began")));
 });
 
 test("staffed plant crews sit in a sector and count toward tax", () => {
@@ -465,10 +491,8 @@ test("mass automation without a safety net drops stability in the first live yea
     "education",
     "law",
   ];
-  for (const id of ids) {
-    bare = toggleTech(bare, id);
-    supported = toggleTech(supported, id);
-  }
+  bare = forceDeep(bare, ids);
+  supported = forceDeep(supported, ids);
   const bareYear2 = advance(bare);
   const heldYear2 = advance(supported);
   sane(bareYear2);

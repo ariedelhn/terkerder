@@ -37,6 +37,7 @@ import type {
   TechState,
   Works,
 } from "./types.ts";
+import { industryCrews } from "./industry.ts";
 import { waveDamage } from "./unrest.ts";
 import { asPlant, serviceCapacity } from "./utilities.ts";
 
@@ -232,7 +233,9 @@ export function syncWorksStaged(works: Works, projects: readonly BuildProject[])
 /** Compute available Build crews, used crews, overload speed, and overload cost multiplier. */
 export function crewsSummary(
   state: Pick<Ledger, "population" | "policies" | "techs" | "year"> &
-    Partial<Pick<Ledger, "projects" | "works" | "energy" | "events" | "enacted" | "unrest" | "protest">>,
+    Partial<
+    Pick<Ledger, "projects" | "works" | "energy" | "events" | "enacted" | "unrest" | "protest" | "industry">
+  >,
 ): CrewsSummary {
   const pop = Math.max(0, state.population);
   const base = BASE_BUILD_CREWS;
@@ -259,7 +262,12 @@ export function crewsSummary(
         ? asProjects(undefined, state.works, state.energy, state.techs, state.year)
         : [];
   const plants = projects.reduce((sum, p) => sum + p.crews, 0);
-  const rollouts = rolloutCrews(state.techs);
+  // Item #7: only subsidized private industries and active public modernization use Build crews.
+  // Old saves that still carry player rollouts keep their rollout crews until those rollouts finish.
+  const industry = state.industry ? industryCrews(state.industry) : null;
+  const rollouts = industry
+    ? industry.subsidies + industry.civic
+    : rolloutCrews(state.techs);
   const homebuild = homebuildCrews(state.policies);
   const used = plants + rollouts + homebuild;
   const over = Math.max(0, used - available);
