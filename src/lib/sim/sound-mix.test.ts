@@ -339,3 +339,31 @@ test("barricades and protest fires count as protest activity on screen", () => {
     "barricade in view should be heard, got " + withBarricade.protest,
   );
 });
+
+test("pickProtestChantClip favors clear chants at low tiers and garbled ones at high tiers", async () => {
+  const { pickProtestChantClip } = await import("./sound-mix.ts");
+  const count = (tier: number) => {
+    const counts = [0, 0, 0, 0, 0];
+    let prev = 0;
+    let seed = 12345;
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    for (let i = 0; i < 4000; i++) {
+      const clip = pickProtestChantClip(tier, prev, rnd);
+      assert.ok(clip >= 1 && clip <= 4);
+      assert.notEqual(clip, prev, "chant should not repeat straight away");
+      counts[clip]! += 1;
+      prev = clip;
+    }
+    return counts;
+  };
+  const low = count(1);
+  assert.equal(low[4], 0, "tier 1 never uses the garbled chant");
+  assert.ok(low[1]! + low[2]! > low[3]! * 2, "tier 1 favors clear chants");
+  const high = count(4);
+  assert.ok(high[3]! + high[4]! > high[1]! + high[2]!, "tier 4 favors slurred/garbled chants");
+  assert.ok(high[4]! > 0 && high[1]! > 0, "tier 4 still mixes all chants");
+  assert.equal(pickProtestChantClip(2, 0, () => 0), 1);
+});

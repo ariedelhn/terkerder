@@ -296,3 +296,33 @@ export function classifyYearOutcome(prev: Ledger, next: Ledger): YearSoundOutcom
 
   return { gameOver, blackout, shortfall, milestone, protestTier };
 }
+
+/**
+ * Protest crowd chant clips (public/audio/protest-chant-N.mp3):
+ * 1 "They took our jobs!", 2 "They took— they took our jobs!",
+ * 3 "Dey terk er jerbs!", 4 "Ter-ker-der! Der-ka-derr!".
+ */
+export const PROTEST_CHANT_CLIPS = 4;
+
+/**
+ * Pick which recorded chant the crowd shouts next. Small protests (tier 1-2) mostly shout the
+ * clear "They took our jobs!" lines with an occasional slurred "Dey terk er jerbs!"; big protests
+ * (tier 3-4) lean heavily on the slurred and fully garbled "Ter-ker-der!" chants. The previous
+ * clip is never repeated straight away.
+ */
+export function pickProtestChantClip(
+  tier: number,
+  previous: number,
+  random: () => number = Math.random,
+): number {
+  const weights = tier >= 3 ? [0.15, 0.15, 0.32, 0.38] : [0.42, 0.4, 0.18, 0];
+  if (previous >= 1 && previous <= PROTEST_CHANT_CLIPS) weights[previous - 1] = 0;
+  const total = weights.reduce((a, b) => a + b, 0);
+  let roll = random() * total;
+  for (let i = 0; i < weights.length; i++) {
+    roll -= weights[i]!;
+    if (roll < 0 && weights[i]! > 0) return i + 1;
+  }
+  for (let i = weights.length - 1; i >= 0; i--) if (weights[i]! > 0) return i + 1;
+  return 1;
+}

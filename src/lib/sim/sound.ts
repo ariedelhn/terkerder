@@ -3,7 +3,9 @@ import {
   DEFAULT_SOUND_SETTINGS,
   SILENT_MIX,
   SOUND_STORAGE_KEY,
+  PROTEST_CHANT_CLIPS,
   parseSoundSettings,
+  pickProtestChantClip,
   serializeSoundSettings,
   type SoundMix,
   type SoundSettings,
@@ -35,6 +37,7 @@ type DebugWin = Window & {
     mix: () => SoundMix;
     events: string[];
     state: () => string;
+    chantsLoaded?: () => number;
   };
 };
 
@@ -70,6 +73,43 @@ const PROTEST_CHANT_THRESHOLD = 0.18;
 const PROTEST_CLOSE_LEVEL = 0.6;
 let variantCounter = 0;
 
+// Recorded crowd chants ("They took our jobs!" ... "Ter-ker-der!"), loaded lazily on first enable.
+const chantBuffers: (AudioBuffer | null)[] = Array.from({ length: PROTEST_CHANT_CLIPS }, () => null);
+let chantLoadStarted = false;
+let chantLoadsSettled = 0;
+let lastChantClip = 0;
+/** Peak gain of a recorded chant at full protest intensity (clips are mastered near -1 dBFS). */
+const CHANT_CLIP_GAIN = 0.95;
+
+function chantClipUrl(n: number): string {
+  const base = import.meta.env.BASE_URL || "/";
+  return `${base.endsWith("/") ? base : `${base}/`}audio/protest-chant-${n}.mp3`;
+}
+
+function preloadChantClips(c: AudioContext) {
+  if (chantLoadStarted || typeof fetch !== "function") return;
+  chantLoadStarted = true;
+  for (let n = 1; n <= PROTEST_CHANT_CLIPS; n++) {
+    fetch(chantClipUrl(n))
+      .then((res) => {
+        if (!res.ok) throw new Error(`chant ${n}: HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((data) => c.decodeAudioData(data))
+      .then((buf) => {
+        chantBuffers[n - 1] = buf;
+        logEvent(`protest-chant-loaded-${n}`);
+      })
+      .catch(() => {
+        // Offline or blocked: the procedural chant keeps playing instead.
+        logEvent(`protest-chant-missing-${n}`);
+      })
+      .finally(() => {
+        chantLoadsSettled += 1;
+      });
+  }
+}
+
 function loadSettings(): SoundSettings {
   if (typeof window === "undefined") return { ...DEFAULT_SOUND_SETTINGS };
   try {
@@ -101,6 +141,7 @@ function exposeDebug() {
     mix: () => ({ ...currentMix }),
     events: eventLog,
     state: () => ctx?.state ?? "uninitialized",
+    chantsLoaded: () => chantBuffers.filter(Boolean).length,
   };
 }
 
@@ -136,6 +177,7 @@ function ensureContext(): AudioContext | null {
 
     beds = createAmbienceBeds(ctx, ambienceGain, ctx.currentTime);
     oneShotNoise = createNoiseBuffer(ctx, "pink", 2, 777);
+    preloadChantClips(ctx);
 
     const now = ctx.currentTime;
     nextHonkAt = now + 2.5;
@@ -231,11 +273,76 @@ function tickOneShots() {
   }
 }
 
-function fireChant(at: number, intensity: number, tier: number) {
+/** Subtle drum thump under a recorded chant (tier 2 and up), on the chant's stressed beats. */
+function chantDrum(c: AudioContext, dest: AudioNode, t: number, level: number, tier: number) {
+  const drum = c.createOscillator();
+  drum.type = "sine";
+  drum.frequency.setValueAtTime(112, t);
+  drum.frequency.exponentialRampToValueAtTime(58, t + 0.16);
+  const g = c.createGain();
+  const vol = level * (tier >= 3 ? 0.26 : 0.18);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+  drum.connect(g).connect(dest);
+  drum.start(t);
+  drum.stop(t + 0.22);
+}
+
+function fireChant(at: number, intensity: number, tier: number, waitedMs = 0) {
   if (!ctx || !ambienceGain || !oneShotNoise) return;
-  triggerProtestChantBurst(ctx, ambienceGain, at, oneShotNoise, intensity, tier);
+  // The first chant can come right as sound turns on, before the clips finish loading.
+  // Give them a moment (up to ~1.5 s) so the recorded crowd plays instead of the fallback.
+  if (
+    chantLoadStarted &&
+    chantLoadsSettled < PROTEST_CHANT_CLIPS &&
+    !chantBuffers.some(Boolean) &&
+    waitedMs < 1500 &&
+    typeof window !== "undefined"
+  ) {
+    window.setTimeout(() => fireChant(Math.max(at, (ctx?.currentTime ?? 0) + 0.05), intensity, tier, waitedMs + 150), 150);
+    return;
+  }
+  const clip = pickProtestChantClip(tier, lastChantClip);
+  // Prefer the chosen clip; if it has not loaded, use any other loaded clip before falling back.
+  let chosen = chantBuffers[clip - 1] ? clip : 0;
+  if (!chosen) {
+    for (let n = 1; n <= PROTEST_CHANT_CLIPS; n++) {
+      if (chantBuffers[n - 1] && n !== lastChantClip) {
+        chosen = n;
+        break;
+      }
+    }
+  }
+  const buffer = chosen ? chantBuffers[chosen - 1] : null;
+  if (buffer) {
+    const level = Math.min(1, Math.max(0.35, intensity));
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.setValueAtTime(randRange(0.94, 1.06), at);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(CHANT_CLIP_GAIN * (0.55 + 0.45 * level), at);
+    src.connect(g).connect(ambienceGain);
+    src.start(at);
+    src.onended = () => {
+      try {
+        src.disconnect();
+        g.disconnect();
+      } catch {
+        // already disconnected
+      }
+    };
+    if (tier >= 2) {
+      chantDrum(ctx, ambienceGain, at + 0.02, level, tier);
+      chantDrum(ctx, ambienceGain, at + Math.min(0.9, buffer.duration * 0.55), level * 0.8, tier);
+    }
+    lastChantClip = chosen;
+    logEvent(`protest-chant-${chosen}`);
+  } else {
+    triggerProtestChantBurst(ctx, ambienceGain, at, oneShotNoise, intensity, tier);
+    logEvent("protest-chant");
+  }
   lastChantAt = ctx.currentTime;
-  logEvent("protest-chant");
 }
 
 /**
