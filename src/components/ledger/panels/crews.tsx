@@ -2,6 +2,7 @@ import { Hammer, PauseCircle, Sparkles, X } from "lucide-react";
 import {
   crewsSummary,
   homebuildCrews,
+  utilityAutopilotRollouts,
   INDUSTRY_MODEL,
   PRIVATE_INDUSTRY_IDS,
   PUBLIC_INDUSTRY_IDS,
@@ -207,8 +208,16 @@ export function ProjectsList({
     }
   }
   const homesCrews = homebuildCrews(ledger.policies);
+  const pilotRollouts = utilityAutopilotRollouts(ledger);
 
-  if (projects.length === 0 && rollouts.length === 0 && industryRollouts.length === 0 && homesCrews === 0) return null;
+  if (
+    projects.length === 0 &&
+    rollouts.length === 0 &&
+    industryRollouts.length === 0 &&
+    homesCrews === 0 &&
+    pilotRollouts.length === 0
+  )
+    return null;
 
   const crews = crewsSummary(ledger);
   const paused = buildsPaused(ledger);
@@ -224,7 +233,7 @@ export function ProjectsList({
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-sans text-base font-semibold">Projects in progress</h3>
         <span className="text-xs text-subtle tabular-nums">
-          {projects.length + rollouts.length + industryRollouts.length} active
+          {projects.length + rollouts.length + industryRollouts.length + pilotRollouts.length} active
         </span>
       </div>
 
@@ -332,6 +341,22 @@ export function ProjectsList({
             </div>
           );
         })}
+
+        {pilotRollouts.map((r) => (
+          <div
+            key={"autopilot-" + r.id}
+            data-testid={"autopilot-rollout-" + r.id}
+            className="rounded-lg border border-border bg-background/60 px-3 py-2.5"
+          >
+            <p className="text-sm font-semibold text-foreground">{r.label}</p>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div className="h-full rounded-full bg-gold" style={{ width: "50%" }} />
+            </div>
+            <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
+              Year 1 of 1 · goes live next year · 1 crew
+            </p>
+          </div>
+        ))}
 
         {homesCrews > 0 ? (
           <p className="text-xs text-muted-foreground tabular-nums">

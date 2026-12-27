@@ -13,6 +13,7 @@ export function Outlay({ ledger }: { ledger: Ledger }) {
     ["Home building", ledger.spend.homes ?? 0],
     ["Public hiring", ledger.spend.publicJobs ?? 0],
     ["Automation subsidies", ledger.spend.automationSubsidies ?? 0],
+    ["Utilities autopilot", ledger.spend.utilitiesAuto ?? 0],
     ["Loan interest", ledger.spend.interest],
     ["Loan principal", ledger.spend.principal],
   ].filter((row, index) => index === 0 || (row[1] as number) > 0);

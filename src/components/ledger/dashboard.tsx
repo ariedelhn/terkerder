@@ -678,6 +678,7 @@ export function Dashboard() {
                       onOpenResearch={() => game.selectTab("research")}
                       onBorrow={game.takeLoan}
                       onPrepay={game.repayLoan}
+                      onAutopilot={game.setAutopilot}
                     />
                   ) : null}
                   {game.tab === "policy" ? (

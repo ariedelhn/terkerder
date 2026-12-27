@@ -9,12 +9,14 @@ import {
   setResearch,
   stagePower,
   stageService,
+  setUtilityAutopilot,
   setIndustryAutomationStance,
   setPublicModernization,
   type CharterId,
   type Ledger,
   type Policies,
   type ServiceId,
+  type UtilityAutoChoice,
   type PrivateIndustryId,
   type PrivateStance,
   type PublicIndustryId,
@@ -173,6 +175,9 @@ export function useGame() {
   function pickResearch(id: ResearchId | null) {
     setLedger((current) => setResearch(current, id));
   }
+  function setAutopilot(id: ServiceId, choice: UtilityAutoChoice) {
+    setLedger((current) => setUtilityAutopilot(current, id, choice));
+  }
   function setPrivateStance(id: PrivateIndustryId, stance: PrivateStance) {
     setLedger((current) => setIndustryAutomationStance(current, id, stance));
   }
@@ -241,6 +246,7 @@ export function useGame() {
     pickResearch,
     setPrivateStance,
     setCivicStance,
+    setAutopilot,
     startCharter,
     loadSlot,
     deleteSlot,

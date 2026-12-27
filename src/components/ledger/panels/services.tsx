@@ -47,6 +47,16 @@ import { formatMarks } from "@/lib/sim/format";
 import { SERVICE_ICON, SERVICE_TONE } from "./styles";
 import { formatService } from "./service-format";
 import { CrewsBar, formatYears, incomingNotice, ProjectsList } from "./crews";
+import {
+  AutopilotBuildsNote,
+  UtilitiesAutopilotCard,
+} from "./autopilot-card";
+import { asUtilitiesAuto } from "@/lib/sim/engine";
+
+function autopilotLive(ledger: Ledger, id: ServiceId): boolean {
+  return asUtilitiesAuto(ledger.utilitiesAuto)[id].phase === "on";
+}
+import type { UtilityAutoChoice } from "@/lib/sim/engine";
 export function CityList({
   ledger,
   onStage,
@@ -56,6 +66,7 @@ export function CityList({
   onOpenResearch,
   onBorrow,
   onPrepay,
+  onAutopilot,
 }: {
   ledger: Ledger;
   onStage: (id: ServiceId, kind: "crew" | "auto") => void;
@@ -65,6 +76,7 @@ export function CityList({
   onOpenResearch: () => void;
   onBorrow: () => void;
   onPrepay: (id: string, amount: number) => void;
+  onAutopilot?: (id: ServiceId, choice: UtilityAutoChoice) => void;
 }) {
   const loans = ledger.loans ?? [];
   const nextRate = nextLoanRate(loans.length);
@@ -74,6 +86,7 @@ export function CityList({
   return (
     <div className="flex flex-col gap-3">
       <CrewsBar ledger={ledger} />
+      {onAutopilot ? <UtilitiesAutopilotCard ledger={ledger} onChoice={onAutopilot} /> : null}
       <ProjectsList ledger={ledger} onCancel={onCancelProject} />
       <p className="text-sm text-muted-foreground" data-testid="crime">
         Crime is {ledger.crime}.
@@ -139,6 +152,9 @@ export function CityList({
                 </p>
               </div>
             </div>
+            {autopilotLive(ledger, def.id) ? (
+              <AutopilotBuildsNote id={def.id} />
+            ) : (
             <div className="mt-4 flex flex-col gap-2">
               {(["crew", "auto"] as const).map((mode) => {
                 const auto = mode === "auto";
@@ -190,6 +206,7 @@ export function CityList({
                 );
               })}
             </div>
+            )}
           </article>
         );
       })}
@@ -357,6 +374,10 @@ export function PowerCard({
         </div>
       </div>
 
+      {autopilotLive(ledger, "power") ? (
+        <AutopilotBuildsNote id="power" />
+      ) : (
+      <>
       <div className="mt-4 grid grid-cols-3 gap-2" role="tablist" aria-label="Plant type">
         {POWER_KINDS.map((kind) => {
           const open = kindUnlocked(energy, kind);
@@ -454,6 +475,9 @@ export function PowerCard({
             </p>
           ) : null}
         </div>
+      )}
+
+      </>
       )}
 
       {oilCount(energy) > 0 ? (
