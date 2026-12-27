@@ -63,7 +63,7 @@ export function industryLineMoney(ledger: Ledger, id: SectorId): IndustryLineMon
   if (isPrivateIndustry(id)) {
     const mode = book.stance[id] ?? "neutral";
     if (mode === "tax") {
-      const each = industryMachineOutput(adoption, book.deep[id] ?? 0);
+      const each = industryMachineOutput(adoption, book.deep[id] ?? 0, id);
       const machineProfit = Math.max(0, snap.automatons) * Math.min(3, each) * snap.wage;
       return { ...none, tax: Math.round(machineProfit * INDUSTRY_TAX_SHARE) };
     }

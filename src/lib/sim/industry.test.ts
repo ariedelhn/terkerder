@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   advance,
+  industryMachineOutput,
+  FIRM_AI_OUTPUT,
   crewsSummary,
   openingState,
   SECTORS,
@@ -183,4 +185,47 @@ test("a damaged industry book is sanitized instead of breaking the books", () =>
   assert.equal(revived!.industry!.civic.law, "hold");
   const next = advance(revived!);
   assert.ok(Number.isFinite(next.treasury));
+});
+
+test("Step C: machine output per machine rises gradually with the deep rollout, no jump at deep start", () => {
+  // Drop-in AI alone: about two workers' worth. Fully deep: ten.
+  assert.equal(industryMachineOutput(0.3, 0, "office"), FIRM_AI_OUTPUT);
+  const full = industryMachineOutput(0.7, 0.7, "office");
+  assert.ok(full > 9, `full deep ${full}`);
+  // A subsidized early deep start used to count deep/adoption (~1) and jump to ~10 at once.
+  const early = industryMachineOutput(0.1, 0.09, "office");
+  assert.ok(early < 3.5, `early subsidized deep ${early}`);
+  let prev = FIRM_AI_OUTPUT;
+  for (let d = 0.02; d <= 0.7; d += 0.02) {
+    const now = industryMachineOutput(Math.max(d, 0.1), d, "office");
+    assert.ok(now >= prev - 1e-9 && now - prev < 0.3, `step at deep ${d}: ${prev} -> ${now}`);
+    prev = now;
+  }
+});
+
+test("Step C: subsidized office output does not triple in the first decades", () => {
+  let s = setIndustryAutomationStance(openingState(), "office", "subsidize");
+  const idx = SECTORS.findIndex((x) => x.id === "office");
+  const first = s.history[0]?.industries?.[idx]?.[2] ?? 0;
+  for (let y = 0; y < 24; y += 1) s = advance(s);
+  const row = s.history[s.history.length - 1]!.industries![idx]!;
+  const base = first || 200_000_000;
+  assert.ok(row[2] < base * 1.6, `office output ${row[2]} vs opening ${base}`);
+});
+
+test("Step C: tax, neutral and subsidize reach the deep rollout in that order", () => {
+  const deepYear = (mode: "tax" | "neutral" | "subsidize") => {
+    let s = setIndustryAutomationStance(openingState(), "office", mode);
+    for (let y = 0; y < 120; y += 1) {
+      s = advance(s);
+      if ((s.industry!.deep.office ?? 0) > 0.005) return s.year;
+    }
+    return 999;
+  };
+  const tax = deepYear("tax");
+  const neutral = deepYear("neutral");
+  const sub = deepYear("subsidize");
+  assert.ok(sub < neutral && neutral < tax, `sub ${sub} neutral ${neutral} tax ${tax}`);
+  assert.ok(sub >= 12, `subsidized deep should not start in the first years: ${sub}`);
+  assert.ok(neutral <= 50, `neutral office deep by year 50: ${neutral}`);
 });

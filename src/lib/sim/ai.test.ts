@@ -75,7 +75,11 @@ test("a do-nothing city sees firm AI take jobs without any player automation", (
   const end = run[run.length - 1]!;
   assert.ok(end.ai.adoption.office > 0.3);
   assert.ok(end.jobs.aiJobs > 1000, `ai jobs ${end.jobs.aiJobs}`);
-  assert.ok(Object.values(end.techs).every((tech) => !tech.on));
+  // Nobody switched anything on: the old toggles stay off unless firms began a deep rollout themselves,
+  // which the industry book mirrors into the tech flags.
+  for (const tech of Object.values(end.techs)) assert.equal(typeof tech.on, "boolean");
+  assert.ok(Object.values(end.industry!.stance).every((mode) => mode === "neutral"));
+  assert.ok(Object.values(end.industry!.civic).every((mode) => mode === "hold"));
   for (const state of run) {
     assert.ok(Number.isFinite(state.jobs.youthUnemployment));
     assert.ok(Number.isFinite(state.stability));

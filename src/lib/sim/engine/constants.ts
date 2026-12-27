@@ -653,6 +653,18 @@ export const INDUSTRY_MODEL: Record<
   law: { dropIn: 0.05, deep: 0.18, speed: 0, deepSpeed: 0.008, deepStart: 99, late: 0 },
 };
 
+/** Deep rollout pace multiplier (was 3 in Steps A/B; eased so the deep phase arrives gradually). */
+export const DEEP_ROLLOUT_MULT = 2;
+
+/** Share of the drop-in ceiling an industry must reach before firms start the deep rollout. */
+export const DEEP_OPEN_SHARE = 0.5;
+
+/** Years earlier a subsidized private industry may start its deep rollout. */
+export const SUBSIDY_DEEP_LEAD = 4;
+
+/** Years later a taxed private industry starts its deep rollout. */
+export const TAX_DEEP_DELAY = 4;
+
 export const PRIVATE_STANCE_PACE = { tax: 0.65, neutral: 1, subsidize: 1.4 } as const;
 
 /** Share of an industry's machine profit collected when its automation is taxed. */

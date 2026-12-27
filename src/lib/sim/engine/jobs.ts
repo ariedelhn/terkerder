@@ -310,7 +310,7 @@ export function machineOutput(
   industry?: IndustryBook | null,
 ): number {
   if (industry) {
-    return industryMachineOutput(industry.adoption[sector.id] ?? 0, industry.deep[sector.id] ?? 0);
+    return industryMachineOutput(industry.adoption[sector.id] ?? 0, industry.deep[sector.id] ?? 0, sector.id);
   }
   const gone = displacedShare(sector, techs, adoption);
   if (gone <= 0) return AUTOMATON_OUTPUT;

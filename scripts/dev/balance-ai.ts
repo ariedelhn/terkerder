@@ -6,8 +6,11 @@ import {
   setResearch,
   stagePower,
   stageService,
-  toggleTech,
-  TECHS,
+  setIndustryAutomationStance,
+  setPublicModernization,
+  PRIVATE_INDUSTRY_IDS,
+  PUBLIC_INDUSTRY_IDS,
+  SECTORS,
   jobsGap,
   housingPressure,
   type Ledger,
@@ -74,16 +77,35 @@ function fiscal(s: Ledger): Ledger {
 const ALL_LOW = { tax: "low", taxRich: "low", taxPoor: "low" } as const;
 const ALL_HIGH = { tax: "high", taxRich: "high", taxPoor: "high" } as const;
 
+type PrivateStance = "tax" | "neutral" | "subsidize";
+type PublicStance = "hold" | "modernize";
+
+/** Set every private industry to one stance. */
+function privateAll(s: Ledger, stance: PrivateStance): Ledger {
+  let state = s;
+  for (const id of PRIVATE_INDUSTRY_IDS) state = setIndustryAutomationStance(state, id, stance);
+  return state;
+}
+
+/** Set every city service to Hold or Modernize. */
+function civicAll(s: Ledger, stance: PublicStance): Ledger {
+  let state = s;
+  for (const id of PUBLIC_INDUSTRY_IDS) state = setPublicModernization(state, id, stance);
+  return state;
+}
+
+/** Old toggle plans, mapped to the new levers: private industries subsidized, city services modernized. */
 function techOn(s: Ledger, ids: string[]): Ledger {
   let state = s;
   for (const id of ids) {
-    const t = state.techs[id as keyof typeof state.techs];
-    if (t && !t.on) state = toggleTech(state, id as never);
+    if ((PUBLIC_INDUSTRY_IDS as readonly string[]).includes(id))
+      state = setPublicModernization(state, id as never, "modernize");
+    else state = setIndustryAutomationStance(state, id as never, "subsidize");
   }
   return state;
 }
 
-const ALL = TECHS.map((t) => t.id as string);
+const ALL = SECTORS.map((t) => t.id as string);
 
 const plans: Plan[] = [
   {
@@ -286,10 +308,109 @@ const plans: Plan[] = [
   },
 ];
 
+/** careful+react budget and safety net, reused by the stance comparison plans. */
+function carefulReact(s: Ledger): Ledger {
+  let st = s;
+  if (s.year === 3) st = setPol(st, { retrain: true, publicHiring: "some", aiLevy: true });
+  if (s.unemployment > 0.085 && !st.policies.stipend) st = setPol(st, { stipend: true });
+  if (s.unemployment < 0.06 && st.policies.stipend) st = setPol(st, { stipend: false });
+  st = setPol(st, { police: s.unrest.wave != null ? "strong" : "normal" });
+  const sinking = s.debt > 150_000_000 && s.taxRevenue < s.spending;
+  if (sinking) st = setPol(st, { publicHiring: "off", retrain: false });
+  else if (s.debt === 0 && s.treasury > 300_000_000 && s.year > 3) st = setPol(st, { publicHiring: "some", retrain: true });
+  st = fiscal(st);
+  return keepUp(st, false);
+}
+
+const stancePlans: Plan[] = [
+  { name: "stance-careful+react", build: true, each: (s) => carefulReact(s) },
+  {
+    // Tax every private industry from year 3; city services stay on Hold.
+    name: "stance-tax-slowdown",
+    build: true,
+    each: (s) => carefulReact(s.year >= 3 ? privateAll(s, "tax") : s),
+  },
+  {
+    // Subsidize every private industry from year 3, with retraining, stipend and dividend as the safety net.
+    name: "stance-subsidize-net",
+    build: true,
+    each: (s) => {
+      let st = s;
+      if (s.year >= 3) {
+        st = privateAll(st, "subsidize");
+        st = setPol(st, { retrain: true });
+      }
+      if (s.unemployment > 0.085 && !st.policies.stipend) st = setPol(st, { stipend: true });
+      // A dividend paid before machines earn much just borrows; start it once machine profit can carry it.
+      if (s.year >= 15 && s.profit > 1_000_000_000 && !st.policies.dividend) st = setPol(st, { dividend: true });
+      st = setPol(st, { police: s.unrest.wave != null ? "strong" : "normal" });
+      st = fiscal(st);
+      return keepUp(st, false);
+    },
+  },
+  {
+    // Subsidize fast with no safety net at all.
+    name: "stance-subsidize-none",
+    build: true,
+    each: (s) => keepUp(s.year >= 3 ? privateAll(s, "subsidize") : s, false),
+  },
+  {
+    // Hands off: Neutral everywhere, city services on Hold, no income support.
+    name: "stance-neutral-nothing",
+    build: true,
+    each: (s) => keepUp(s, false),
+  },
+  {
+    // Well-managed utopia: citizen ownership, dividend, retraining, stipend, open gates later; private Neutral, city Hold.
+    name: "stance-utopia-hold",
+    build: true,
+    each: (s) => {
+      let st = s;
+      if (s.year === 3) st = setPol(st, { retrain: true, stipend: true, publicHiring: "some" });
+      if (s.year === 8) st = setPol(st, { ownership: "citizens" });
+      // Pay the dividend once machine profit is large enough to fund it.
+      if (s.year >= 15 && s.profit > 1_000_000_000 && !st.policies.dividend) st = setPol(st, { dividend: true });
+      if (s.year === 40) st = setPol(st, { gates: "open", homebuild: "big" });
+      st = setPol(st, { police: s.unrest.wave != null ? "strong" : "normal" });
+      // Keep the books balanced: raise taxes while in debt, ease them only when the reserve is flush.
+      st = fiscal(st);
+      if (s.debt > 0 && st.policies.tax !== "high") st = setPol(st, { tax: st.policies.tax === "low" ? "mid" : "high" });
+      return keepUp(st, false);
+    },
+  },
+  {
+    // Same utopia plan, but the city modernizes its own services from year 10.
+    name: "stance-utopia-modernize",
+    build: true,
+    each: (s) => {
+      let st = s.year >= 10 ? civicAll(s, "modernize") : s;
+      if (s.year === 3) st = setPol(st, { retrain: true, stipend: true, publicHiring: "some" });
+      if (s.year === 8) st = setPol(st, { ownership: "citizens" });
+      // Pay the dividend once machine profit is large enough to fund it.
+      if (s.year >= 15 && s.profit > 1_000_000_000 && !st.policies.dividend) st = setPol(st, { dividend: true });
+      if (s.year === 40) st = setPol(st, { gates: "open", homebuild: "big" });
+      st = setPol(st, { police: s.unrest.wave != null ? "strong" : "normal" });
+      // Keep the books balanced: raise taxes while in debt, ease them only when the reserve is flush.
+      st = fiscal(st);
+      if (s.debt > 0 && st.policies.tax !== "high") st = setPol(st, { tax: st.policies.tax === "low" ? "mid" : "high" });
+      return keepUp(st, false);
+    },
+  },
+  {
+    // careful+react, city services modernized from year 10.
+    name: "stance-careful-modernize",
+    build: true,
+    each: (s) => carefulReact(s.year >= 10 ? civicAll(s, "modernize") : s),
+  },
+];
+plans.push(...stancePlans);
+
 const years = Number(process.argv[2] ?? 50);
 const verbose = process.argv.includes("-v");
 const milestones = process.argv.includes("--milestones");
 const marks = [10, 25, 50, 100, 150];
+const curvePlans = new Set(stancePlans.map((p) => p.name));
+const curveMarks = [1, 10, 20, 30, 50, 75, 100, 150];
 for (const plan of plans) {
   let s = openingState();
   const rows: Ledger[] = [];
@@ -304,6 +425,32 @@ for (const plan of plans) {
         `  ${plan.name} y${s.year} u=${(s.unemployment * 100).toFixed(1)} yu=${((a.youthUnemployment ?? 0) * 100).toFixed(1)} stab=${s.stability} rsv=${(s.treasury / 1e6).toFixed(0)}m debt=${(s.debt / 1e6).toFixed(0)}m infl=${(s.inflation * 100).toFixed(1)} cpi=${Math.round(s.priceIndex)} pop=${s.population} ai=${a.aiJobs} frz=${a.frozen} pub=${a.publicJobs} desk=${a.officeJobless} down=${a.downshift} gap=${gap?.gap} el=${gap?.elasticity.toFixed(2)} office=${(s.ai.adoption.office*100).toFixed(0)}%`,
       );
     }
+  }
+  if (milestones && curvePlans.has(plan.name) && rows.length > 0) {
+    const opening = openingState().history[0];
+    console.log("  per industry, expected/actual jobs · output · automation (year: exp/act · out · auto):");
+    for (let i = 0; i < SECTORS.length; i += 1) {
+      const parts = curveMarks
+        .filter((m) => m <= years)
+        .map((m) => {
+          const mark = m === 1 ? opening : rows.find((r) => r.year === m)?.history.at(-1);
+          const row = mark?.industries?.[i];
+          return row
+            ? `${m}: ${row[0]}/${row[1]} · ${Math.round(row[2] / 1e6)}m · ${Math.round(row[3] * 100)}%`
+            : `${m}: -`;
+        });
+      console.log(`    ${SECTORS[i]!.id.padEnd(11)} ${parts.join("  |  ")}`);
+    }
+    const money = rows.filter((r) => curveMarks.includes(r.year));
+    console.log(
+      "  automation money: " +
+        money
+          .map(
+            (r) =>
+              `${r.year}: tax +${((r.automationTax ?? 0) / 1e6).toFixed(1)}m, subsidies -${((r.spend.automationSubsidies ?? 0) / 1e6).toFixed(1)}m, cpi ${Math.round(r.priceIndex)}`,
+          )
+          .join("  |  "),
+    );
   }
   const stab = rows.map((r) => r.stability);
   const avg = stab.reduce((a, b) => a + b, 0) / stab.length;

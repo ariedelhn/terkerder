@@ -9,6 +9,7 @@ import {
   dealOf,
   POLICE,
   SECTORS,
+  PRIVATE_INDUSTRY_IDS,
   TECHS,
   UNREST_LINES,
   SERVICES,
@@ -230,12 +231,21 @@ export function robotAdvice(ledger: Ledger): Advisor {
     if (furthest && furthest.share > 0.05) status = worst(status, "watch");
   }
 
-  // Sectors where people still do all the work and the player could switch on machines.
-  const manual = TECHS.filter((tech) => !ledger.techs[tech.id]?.on)
+  // Private industries still mostly done by people, where a subsidy would speed automation.
+  const book = ledger.industry;
+  const manual = TECHS.filter((tech) =>
+    book
+      ? (PRIVATE_INDUSTRY_IDS as readonly string[]).includes(tech.sectorId) &&
+        (book.adoption[tech.sectorId] ?? 0) < 0.1 &&
+        book.stance[tech.sectorId as keyof typeof book.stance] !== "subsidize"
+      : !ledger.techs[tech.id]?.on,
+  )
     .map((tech) => ({ tech, snap: ledger.sectors.find((row) => row.id === tech.sectorId) }))
     .filter((row) => row.snap && row.snap.employed > 0)
     .sort((a, b) => b.snap!.employed - a.snap!.employed)[0];
-  const automated = TECHS.filter((tech) => ledger.techs[tech.id]?.on);
+  const automated = book
+    ? SECTORS.filter((sector) => (book.deep[sector.id] ?? 0) > 0.01)
+    : TECHS.filter((tech) => ledger.techs[tech.id]?.on);
   if (automated.length > 0 && ledger.unemployment > 0.1) {
     status = worst(status, ledger.unemployment > 0.15 ? "alert" : "watch");
     tips.push(
@@ -244,7 +254,9 @@ export function robotAdvice(ledger: Ledger): Advisor {
   } else if (manual) {
     const name = SECTORS.find((s) => s.id === manual.tech.sectorId)!.name;
     tips.push(
-      `Most human labor: ${name.toLowerCase()}, ${formatInt(manual.snap!.employed)} people. ${manual.tech.name} would hand it to machines at ten times the goods. Those crews would need new jobs first.`,
+      book
+        ? `Most human labor: ${name.toLowerCase()}, ${formatInt(manual.snap!.employed)} people. Firms will bring AI there on their own; subsidizing speeds it up, taxing slows it and earns revenue. Displaced crews need new jobs first.`
+        : `Most human labor: ${name.toLowerCase()}, ${formatInt(manual.snap!.employed)} people. ${manual.tech.name} would hand it to machines at ten times the goods. Those crews would need new jobs first.`,
     );
   }
 

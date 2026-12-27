@@ -2,6 +2,10 @@ import {
   AUTOMATON_OUTPUT,
   FIRM_AI_OUTPUT,
   INDUSTRY_MODEL,
+  SUBSIDY_DEEP_LEAD,
+  DEEP_OPEN_SHARE,
+  DEEP_ROLLOUT_MULT,
+  TAX_DEEP_DELAY,
   INDUSTRY_SUBSIDY_SHARE,
   INDUSTRY_TAX_SHARE,
   LEVY_PACE,
@@ -180,9 +184,13 @@ export function deepFraction(adoption: number, deep: number): number {
 }
 
 /** Goods per machine: drop-in AI about two workers' worth, deep rebuilt lines ten. */
-export function industryMachineOutput(adoption: number, deep: number): number {
+export function industryMachineOutput(adoption: number, deep: number, id?: SectorId): number {
   if (adoption <= 0) return AUTOMATON_OUTPUT;
-  const frac = deepFraction(adoption, deep);
+  // Step C: blend by how far the deep rebuilt lines have gone toward this industry's deep ceiling,
+  // so a subsidized early deep start raises output gradually instead of jumping to ~10 at once.
+  const frac = id
+    ? clampNum(Math.max(0, deep) / Math.max(0.01, INDUSTRY_MODEL[id].deep), 0, 1)
+    : deepFraction(adoption, deep);
   return FIRM_AI_OUTPUT + frac * (AUTOMATON_OUTPUT - FIRM_AI_OUTPUT);
 }
 
@@ -244,18 +252,14 @@ export function stepIndustry(
       const room = 1 - adoption / model.dropIn;
       adoption = Math.min(model.dropIn, adoption + model.speed * pace * mult * room);
     }
-    const shift = mode === "subsidize" ? -3 : mode === "tax" ? 4 : 0;
+    const shift = mode === "subsidize" ? -SUBSIDY_DEEP_LEAD : mode === "tax" ? TAX_DEEP_DELAY : 0;
     const ceiling = Math.max(model.deep, before);
-    // Subsidized industries can start the deep rollout early: the subsidy pays for the rebuilt lines.
-    const deepOpen =
-      mode === "subsidize" ||
-      (year >= model.deepStart + shift && adoption >= model.dropIn * 0.8);
+    // Subsidized industries can start the deep rollout a few years early: the subsidy pays for the rebuilt lines.
+    const deepOpen = year >= model.deepStart + shift && adoption >= model.dropIn * DEEP_OPEN_SHARE;
     if (deepOpen && adoption < ceiling) {
       const room = 1 - adoption / ceiling;
-      // A subsidy pays for the rebuilt lines, so a subsidized deep rollout moves at least at a
-      // steady clip even before AI is fully mature (about the old 3-year rollout pace).
-      const deepPace = mode === "subsidize" ? Math.max(pace * mult, 0.9) : pace * mult;
-      const gain = Math.min(ceiling - adoption, model.deepSpeed * 3 * deepPace * Math.max(0.15, room));
+      const deepPace = pace * mult;
+      const gain = Math.min(ceiling - adoption, model.deepSpeed * DEEP_ROLLOUT_MULT * deepPace * Math.max(0.15, room));
       adoption += gain;
       deep += gain;
     }
@@ -348,7 +352,7 @@ export function industryMoney(
     if (isPrivateIndustry(id)) {
       const mode = stance[id] ?? "neutral";
       if (mode === "tax") {
-        const output = industryMachineOutput(book.adoption[id] ?? 0, book.deep[id] ?? 0);
+        const output = industryMachineOutput(book.adoption[id] ?? 0, book.deep[id] ?? 0, id);
         const machineProfit = Math.max(0, snap.automatons) * Math.min(3, output) * snap.wage;
         tax += machineProfit * INDUSTRY_TAX_SHARE;
       } else if (mode === "subsidize") {
@@ -386,7 +390,7 @@ export function industryHistory(
     if (machines <= 0 && adoption > 0 && adoption < 0.98)
       machines = Math.round((actual * adoption) / (1 - adoption));
     const expected = actual + machines;
-    const each = industryMachineOutput(adoption, book.deep[sector.id] ?? 0);
+    const each = industryMachineOutput(adoption, book.deep[sector.id] ?? 0, sector.id);
     const output = Math.round((actual + machines * each) * sector.baseWage);
     return [expected, actual, output, Math.round(adoption * 1000) / 1000];
   });
