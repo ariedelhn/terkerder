@@ -34,6 +34,7 @@ import { RESEARCH, kindUnlocked, oilCount, oilShare, researchStatus } from "./en
 import { formatInt, formatMarks, formatPct, formatSignedPct } from "./format.ts";
 import { policeCost } from "./events.ts";
 import { HISTORIAN_NAME, HISTORIAN_ROLE, writeChronicle } from "./chronicle.ts";
+import { demandOf, pct as demandPct, privateSoldShare, weakestPrivate } from "./demand-view.ts";
 
 export type AdvisorId = "stability" | "robot" | "energy" | "treasury" | "historian";
 export type AdvisorStatus = "calm" | "watch" | "alert";
@@ -260,6 +261,19 @@ export function robotAdvice(ledger: Ledger): Advisor {
     );
   }
 
+  if (ledger.hasClosedYear && ledger.demand) {
+    const book = demandOf(ledger);
+    const sold = privateSoldShare(book);
+    const weak = weakestPrivate(book, 0.9);
+    if (sold < 0.95 || weak) {
+      const where = weak ? " Weakest: " + weak.name.toLowerCase() + ", " + demandPct(weak.soldShare) + " sold." : "";
+      tips.unshift(
+        "Beep. My cousins made more than buyers took: firms earned " + demandPct(sold) + " of private output value." + where + " Unsold goods are not profit. Shoppers need income, or the surplus needs a buyer.",
+      );
+      status = worst(status, sold < 0.75 ? "alert" : "watch");
+    }
+  }
+
   return { id: "robot", name: "B0-LT “Bolt”", role: "Automation droid", status, tips: tips.slice(0, 2) };
 }
 
@@ -418,6 +432,24 @@ export function treasuryAdvice(ledger: Ledger): Advisor {
     tips.push(`Prices fell ${formatSignedPct(ledger.inflation)}. Falling prices mean weak spending; people hold off buying.`);
   }
   if (tips.length === 0) tips.push(`The books are open for year ${ledger.year}. Reserve ${formatMarks(ledger.treasury)}, no debt.`);
+  if (ledger.hasClosedYear && ledger.demand) {
+    const book = demandOf(ledger);
+    const sold = privateSoldShare(book);
+    const savings = ledger.spend.civicSavings ?? 0;
+    if (sold < 0.95 || book.spendPower < 0.85) {
+      const weak = weakestPrivate(book, 0.9);
+      const where = weak ? " " + weak.name + " sold only " + demandPct(weak.soldShare) + "." : "";
+      tips.unshift(
+        "Firms earned " + demandPct(sold) + " of what private industry produced, and household spending power is " + demandPct(book.spendPower) + " of the founding level." + where + " Unsold output shrinks profit and profit tax. A stipend or dividend puts money back in shoppers' hands.",
+      );
+      status = worst(status, sold < 0.75 || book.spendPower < 0.7 ? "alert" : "watch");
+    } else if (savings > 0) {
+      tips.push(
+        "Automated city services saved " + formatMarks(savings) + " of cost last year. That surplus is not sold; it lowers what the city spends.",
+      );
+    }
+  }
+
   return { id: "treasury", name: "Felix Moreau", role: "Treasurer", status, tips: tips.slice(0, 2) };
 }
 

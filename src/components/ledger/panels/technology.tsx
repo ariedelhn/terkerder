@@ -19,6 +19,7 @@ import { formatInt, formatMarks } from "@/lib/sim/format";
 import { CrewsBar } from "./crews";
 import { IndustryJobsChart, IndustryLegend } from "@/components/ledger/industry-chart";
 import { SECTOR_ICON, SECTOR_TEXT } from "./styles";
+import { DemandBadge } from "@/components/ledger/demand-badge";
 
 const PRIVATE_OPTIONS: readonly { id: PrivateStance; label: string }[] = [
   { id: "tax", label: "Tax" },
@@ -117,6 +118,9 @@ function IndustryCard({
             >
               {isPrivate ? "Private" : "City"}
             </span>
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <DemandBadge ledger={ledger} id={id} />
           </div>
           <p className="mt-0.5 text-sm tabular-nums text-muted-foreground" data-testid={`industry-adoption-${id}`}>
             <span className="font-semibold text-foreground">{Math.round(adoption * 100)}% automated</span>

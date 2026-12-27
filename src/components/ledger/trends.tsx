@@ -12,6 +12,7 @@ import {
 import type { Ledger, StatuteEvent } from "@/lib/sim/engine";
 import { formatInt, formatMarks, formatPct, formatSignedInt, formatSignedMarks, formatSignedPct, formatSignedPoints, formatSignedPp } from "@/lib/sim/format";
 import { IndustryJobsView } from "./industry-jobs";
+import { DemandChart } from "./demand-chart";
 import { bookChartRows, chartRows, jobsGapRows, latestGap, statuteGroups, type SeriesId } from "@/lib/sim/trends";
 
 const SERIES: readonly { id: SeriesId; label: string; stroke: string }[] = [
@@ -112,6 +113,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
   const [wageView, setWageView] = useState<"job" | "person">("job");
   const [mounted, setMounted] = useState(false);
   const [industryView, setIndustryView] = useState(false);
+  const [demandView, setDemandView] = useState(false);
   const quiet = useQuietMotion();
   useEffect(() => setMounted(true), []);
 
@@ -182,7 +184,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
   return (
     <section className="min-w-0 rounded-xl border border-border bg-card px-4 py-4" aria-label="Trends" data-testid="trends">
       <div className="flex items-end justify-between gap-3">
-        <h2 className="font-sans text-sm font-medium text-muted-foreground">{industryView ? "Jobs by industry" : heading}</h2>
+        <h2 className="font-sans text-sm font-medium text-muted-foreground">{demandView ? "Demand & spending power" : industryView ? "Jobs by industry" : heading}</h2>
         {ledger.history.length > 1 ? (
           <p className="text-sm text-subtle tabular-nums">
             Year {ledger.history[0]!.year}–{ledger.history[ledger.history.length - 1]!.year}
@@ -191,7 +193,9 @@ export function Trends({ ledger }: { ledger: Ledger }) {
           <p className="text-sm text-subtle">Year {ledger.year}</p>
         )}
       </div>
-      {industryView ? (
+      {demandView ? (
+        <DemandChart ledger={ledger} mounted={mounted} quiet={quiet} />
+      ) : industryView ? (
         <p className="mt-2 text-sm text-muted-foreground" data-testid="trend-note">
           Pick an industry to compare the jobs it would have without automation with the people it employs.
         </p>
@@ -237,6 +241,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
               onClick={() => {
                 setSeriesId(item.id);
                 setIndustryView(false);
+                setDemandView(false);
               }}
             >
               {item.label}
@@ -246,15 +251,31 @@ export function Trends({ ledger }: { ledger: Ledger }) {
         <button
           type="button"
           role="radio"
-          aria-checked={industryView}
+          aria-checked={industryView && !demandView}
           data-testid="series-industry-jobs"
-          className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${industryView ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
-          onClick={() => setIndustryView(true)}
+          className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${industryView && !demandView ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
+          onClick={() => {
+            setIndustryView(true);
+            setDemandView(false);
+          }}
         >
           Jobs by industry
         </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={demandView}
+          data-testid="series-demand"
+          className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${demandView ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
+          onClick={() => {
+            setDemandView(true);
+            setIndustryView(false);
+          }}
+        >
+          Demand & spending power
+        </button>
       </div>
-      {industryView ? (
+      {demandView ? null : industryView ? (
         <IndustryJobsView ledger={ledger} />
       ) : (
         <>

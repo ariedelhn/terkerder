@@ -3,6 +3,7 @@ import { SECTORS, type Ledger, type SectorId } from "@/lib/sim/engine";
 import { industrySeries } from "@/lib/sim/industry-charts";
 import { formatInt } from "@/lib/sim/format";
 import { IndustryJobsChart, IndustryLegend } from "./industry-chart";
+import { DemandBadge } from "./demand-badge";
 
 export function IndustryJobsView({ ledger }: { ledger: Ledger }) {
   const [picked, setPicked] = useState<SectorId>("office");
@@ -71,6 +72,9 @@ export function IndustryJobsView({ ledger }: { ledger: Ledger }) {
                   <span className="truncate font-semibold">{item.name}</span>
                   {end ? <span className="shrink-0 tabular-nums text-subtle">{Math.round(end.automation * 100)}%</span> : null}
                 </span>
+                <span className="mt-1 flex">
+                  <DemandBadge ledger={ledger} id={item.id} compact />
+                </span>
                 <IndustryJobsChart points={rows} size="mini" showOutput label={item.name} />
               </button>
             );
@@ -79,9 +83,12 @@ export function IndustryJobsView({ ledger }: { ledger: Ledger }) {
       ) : null}
 
       <div className={showAll ? "min-[600px]:hidden" : ""}>
-        <h3 className="mt-3 font-sans text-lg font-semibold" data-testid="industry-chart-title">
-          {sector.name}
-        </h3>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <h3 className="font-sans text-lg font-semibold" data-testid="industry-chart-title">
+            {sector.name}
+          </h3>
+          <DemandBadge ledger={ledger} id={sector.id} />
+        </div>
         {last ? (
           <p className="mt-1 text-sm tabular-nums text-muted-foreground" data-testid="industry-chart-summary">
             <span className="font-semibold text-danger">{formatInt(missing)}</span> fewer jobs than without

@@ -1,5 +1,12 @@
 import { type Ledger } from "@/lib/sim/engine";
 import { formatMarks } from "@/lib/sim/format";
+import {
+  demandHint,
+  demandOf,
+  pct,
+  privateSoldShare,
+  soldTone,
+} from "@/lib/sim/demand-view";
 export function Outlay({ ledger }: { ledger: Ledger }) {
   const rows = [
     ["Standing services", ledger.spend.standing],
@@ -51,6 +58,50 @@ export function Outlay({ ledger }: { ledger: Ledger }) {
           Firm payments come out of machine profit, not the reserve.
         </p>
       ) : null}
+    </section>
+  );
+}
+
+const TONE_TEXT = { ok: "text-ok", warn: "text-warn", bad: "text-danger" } as const;
+
+/** Policy row: household spending power and the share of private output that was sold. */
+export function DemandRow({ ledger }: { ledger: Ledger }) {
+  const book = demandOf(ledger);
+  const sold = privateSoldShare(book);
+  const powerTone = book.spendPower < 0.75 ? "bad" : book.spendPower < 0.9 ? "warn" : "ok";
+  const savings = ledger.spend.civicSavings ?? 0;
+  return (
+    <section
+      className="rounded-xl border border-border bg-card px-4 py-4"
+      aria-label="Demand"
+      data-testid="policy-demand"
+    >
+      <h3 className="font-sans text-sm font-medium text-muted-foreground">Demand · last closed year</h3>
+      <dl className="mt-3 grid grid-cols-2 gap-3">
+        <div className="min-w-0">
+          <dt className="text-sm text-muted-foreground">Spending power</dt>
+          <dd className={`font-sans text-2xl font-semibold tabular-nums ${TONE_TEXT[powerTone]}`} data-testid="demand-power">
+            {pct(book.spendPower)}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-sm text-muted-foreground">Private output sold</dt>
+          <dd className={`font-sans text-2xl font-semibold tabular-nums ${TONE_TEXT[soldTone(sold)]}`} data-testid="demand-sold">
+            {pct(sold)}
+          </dd>
+        </div>
+      </dl>
+      <p className="mt-2 text-sm text-muted-foreground" data-testid="demand-hint">
+        {demandHint(book)}
+      </p>
+      {savings > 0 ? (
+        <p className="mt-1 text-sm tabular-nums text-muted-foreground" data-testid="demand-civic-savings">
+          Automated city services saved <span className="text-water">{formatMarks(savings)}</span> of cost.
+        </p>
+      ) : null}
+      <p className="mt-1 text-xs text-subtle">
+        Spending power is last year's household income per resident, compared with the founding (100%).
+      </p>
     </section>
   );
 }

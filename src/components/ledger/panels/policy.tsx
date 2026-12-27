@@ -41,7 +41,7 @@ import {
   TECH_DETAIL,
   WORKS_OFFICE_CHOICES,
 } from "./policy-options";
-import { Outlay } from "./policy-parts";
+import { DemandRow, Outlay } from "./policy-parts";
 import { asHiring, displacedWorkers, publicPay } from "./policy-helpers";
 export function PolicyList({
   ledger,
@@ -333,6 +333,7 @@ export function PolicyList({
         </div>
       </fieldset>
 
+      {ledger.hasClosedYear ? <DemandRow ledger={ledger} /> : null}
       {ledger.hasClosedYear ? <Outlay ledger={ledger} /> : null}
     </div>
   );
