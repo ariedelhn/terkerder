@@ -20,13 +20,21 @@ import type {
   PublicIndustryId,
   PublicStance,
   ServiceId,
+  UtilityAutoChoice,
   TechId,
 } from "./types.ts";
 import { asIndustry, asPrivateStance, asPublicStance, isPrivateIndustry, isPublicIndustry } from "./industry.ts";
 import { asAi } from "./jobs.ts";
 import { asPlant } from "./utilities.ts";
+import { asUtilitiesAuto } from "./utilities-autopilot.ts";
+
+/** While a utility's autopilot is live, every new plant of that utility is automated. */
+function autopilotForcesAuto(state: Ledger, id: ServiceId): boolean {
+  return asUtilitiesAuto(state.utilitiesAuto)[id].phase === "on";
+}
 
 export function stageService(state: Ledger, id: ServiceId, kind: "crew" | "auto" = "crew"): Ledger {
+  if (autopilotForcesAuto(state, id)) kind = "auto";
   if (id === "power" && state.energy)
     return stagePower(state, state.energy.stagedKind ?? "oil", kind);
   const energy = asEnergy(state.energy, asPlant(state.works.power));
@@ -68,6 +76,7 @@ export function stageService(state: Ledger, id: ServiceId, kind: "crew" | "auto"
  * (solar allows three a year) and then cancels. Locked types are ignored.
  */
 export function stagePower(state: Ledger, kind: PowerKind, mode: "crew" | "auto" = "crew"): Ledger {
+  if (autopilotForcesAuto(state, "power")) mode = "auto";
   const energy = asEnergy(state.energy, asPlant(state.works.power));
   const projects = asProjects(state.projects, state.works, energy, state.techs, state.year);
   const queued = projects.filter((p) => p.kind === "power" && p.progress === 0);
@@ -245,6 +254,23 @@ export function setIndustryAutomationStance(
   const mode = asPrivateStance(stance);
   if (industry.stance[id] === mode) return state;
   return { ...state, industry: { ...industry, stance: { ...industry.stance, [id]: mode } } };
+}
+
+/**
+ * Utilities autopilot switch for one utility (power, water, or waste).
+ * Turning it on starts a 1-year rollout at the next year close; it goes live at the close after.
+ * Turning it off during the rollout cancels it (setup fee not refunded). Turning a live one off
+ * returns manual building; plants already automated stay automated.
+ */
+export function setUtilityAutopilot(
+  state: Ledger,
+  id: ServiceId,
+  choice: UtilityAutoChoice | boolean,
+): Ledger {
+  const book = asUtilitiesAuto(state.utilitiesAuto);
+  const want: UtilityAutoChoice = choice === true || choice === "auto" ? "auto" : "manual";
+  if (book[id].choice === want) return { ...state, utilitiesAuto: book };
+  return { ...state, utilitiesAuto: { ...book, [id]: { ...book[id], choice: want } } };
 }
 
 /**

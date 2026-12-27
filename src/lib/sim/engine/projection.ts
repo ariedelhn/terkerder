@@ -105,6 +105,8 @@ export function project(args: {
   automationTax?: number;
   /** Automation subsidies and public modernization cost this year, added to spending. */
   automationSubsidies?: number;
+  /** Utilities autopilot setup and yearly fees this year, census coins (scaled by prices here). */
+  utilitiesAuto?: number;
 }): Project {
   const gateRamp =
     args.extra?.gateRamp ??
@@ -303,6 +305,7 @@ export function project(args: {
       homes: Math.round(homebuildCost(args.policies, args.pop, args.techs) * cola),
       worksOffice: Math.round(worksOfficeCost(args.policies, args.pop) * cola),
       automationSubsidies: Math.round(args.automationSubsidies ?? 0),
+      utilitiesAuto: Math.round((args.utilitiesAuto ?? 0) * cola),
     };
     const spending = spendTotal(spend);
     return { avgWage, profit, taxRevenue, spend, spending, firmPaid };

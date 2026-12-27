@@ -19,6 +19,7 @@ import { homePrice } from "./environment.ts";
 import { asMigration, openingMigration } from "./housing.ts";
 import { asAi, blankTechFlags, cityAges, enactedTechMap, freshAi, freshTechs } from "./jobs.ts";
 import { asIndustry, freshIndustry, industryHistory } from "./industry.ts";
+import { asUtilitiesAuto, freshUtilitiesAuto } from "./utilities-autopilot.ts";
 import { debtOf, loansFromBalance } from "./loans.ts";
 import { clamp } from "./math.ts";
 import { cleanPolicies } from "./policies.ts";
@@ -117,6 +118,7 @@ export function openingState(charter: CharterId = "census"): Ledger {
     energy: openingEnergy,
     ai: freshAi(),
     industry: freshIndustry(),
+    utilitiesAuto: freshUtilitiesAuto(),
     automationTax: 0,
     jobs: census.jobs,
     unrest: freshUnrest(),
@@ -263,6 +265,7 @@ export function ensureTrail(state: TrailInput): Ledger {
   const covers =
     state.covers ?? coverOf(state.population, state.employed, works, state.year, 0, energy);
   const industry = asIndustry(state.industry, state.techs, asAi(state.ai).adoption);
+  const utilitiesAuto = asUtilitiesAuto(state.utilitiesAuto);
   const rawHistory = state.history?.length ? state.history : [];
   const history = rawHistory.map((mark, index, all) => {
     const isCurrent = index === all.length - 1 && mark.year === state.year;
@@ -306,6 +309,7 @@ export function ensureTrail(state: TrailInput): Ledger {
     energy,
     ai: asAi(state.ai),
     industry,
+    utilitiesAuto,
     jobs: asJobs(state.jobs, state),
     unrest: asUnrest(state.unrest, state.stability),
     migration: asMigration(state.migration, state.population, policies.gates),
@@ -327,6 +331,7 @@ export function ensureTrail(state: TrailInput): Ledger {
           ...state.shadow,
           policies: cleanPolicies(state.shadow.policies),
           ai: asAi(state.shadow.ai),
+          utilitiesAuto: asUtilitiesAuto(state.shadow.utilitiesAuto),
           industry: asIndustry(
             state.shadow.industry,
             state.shadow.techs,

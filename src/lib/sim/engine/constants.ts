@@ -216,6 +216,15 @@ export const AUTO_JOB_SHARE = 0.1;
 
 export const AUTO_COST_SHARE = 0.5;
 
+/** Utilities autopilot setup fee per utility, paid in the rollout year (census coins, scaled by city size). */
+export const UTILITY_AUTOPILOT_SETUP = 12_000_000;
+/** Utilities autopilot yearly fee per live utility (census coins, scaled by city size). */
+export const UTILITY_AUTOPILOT_FEE = 2_000_000;
+/** Projected cover the autopilot keeps: capacity including builds under way, over next year's demand. */
+export const UTILITY_AUTOPILOT_HEADROOM = 1.15;
+/** The autopilot starts no build while the reserve is below this (census coins, scaled by prices). */
+export const UTILITY_AUTOPILOT_RESERVE_FLOOR = 100_000_000;
+
 export const SERVICES: readonly {
   id: ServiceId;
   name: string;

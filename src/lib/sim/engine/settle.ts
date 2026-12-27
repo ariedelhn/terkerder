@@ -77,6 +77,18 @@ import {
   tickProjects,
 } from "./projects.ts";
 import {
+  asUtilitiesAuto,
+  automateUtilityPlants,
+  automateUtilityProjects,
+  planAutopilotBuilds,
+  stepUtilitiesAuto,
+  utilityAutopilotBill,
+  utilityAutopilotLabels,
+  utilityJobsLost,
+  UTILITY_IDS,
+} from "./utilities-autopilot.ts";
+import type { ServiceId, UtilitiesAuto } from "./types.ts";
+import {
   asPlant,
   asShortYears,
   businessClimate,
@@ -258,20 +270,85 @@ function settle(
       const before = reflected;
       return (industry.adoption[sector.id] ?? 0) - before > 0.03;
     });
-  const energy0 = asEnergy(state.energy, asPlant(state.works.power));
-  const projects0 = asProjects(state.projects, state.works, energy0, state.techs, state.year);
+  // Utilities autopilot: apply the switches, convert plants of utilities going live.
+  const pilot0 = asUtilitiesAuto(state.utilitiesAuto);
+  const pilotStep = stepUtilitiesAuto(pilot0, state.year + 1, book);
+  // Utilities live after this close plan builds; one switched off at this close does not.
+  const pilotLive = UTILITY_IDS.filter((id) => pilotStep.next[id].phase === "on");
+  const energyStart = asEnergy(state.energy, asPlant(state.works.power));
+  let worksStart = state.works;
+  let energyBase = energyStart;
+  let projectsStart = asProjects(state.projects, state.works, energyStart, state.techs, state.year);
+  const jobsLost: Partial<Record<ServiceId, number>> = {};
+  for (const id of pilotStep.activated) {
+    jobsLost[id] = utilityJobsLost(id, worksStart, energyBase);
+    const converted = automateUtilityPlants(id, worksStart, energyBase);
+    worksStart = converted.works;
+    energyBase = converted.energy;
+    projectsStart = automateUtilityProjects(id, projectsStart);
+  }
+  const pilotBill = book
+    ? utilityAutopilotBill(
+        {
+          started: pilotStep.started,
+          // The yearly fee starts with the first live year, the close that puts it live.
+          liveDuringYear: [...pilotStep.liveDuringYear, ...pilotStep.activated],
+        },
+        state.population,
+      )
+    : { setup: 0, fees: 0 };
+  const pausedLastYear =
+    state.hasClosedYear &&
+    (state.projects ?? []).length > 0 &&
+    state.spend.construction <= 0 &&
+    state.events.some((e) => e.year === state.year && e.label === "Austerity") &&
+    (state.projects ?? []).some((p) => p.startedYear < state.year);
+  const crewsBefore = crewsSummary({
+    ...state,
+    policies,
+    techs: state.techs,
+    projects: projectsStart,
+    industry: industry0,
+    utilitiesAuto: pilot0,
+  });
+  const plan = book
+    ? planAutopilotBuilds({
+        works: worksStart,
+        energy: energyBase,
+        projects: projectsStart,
+        live: pilotLive,
+        population: state.population,
+        employed: state.employed,
+        year: state.year,
+        machines: machineCount(state) + stagedMachines({ techs }),
+        nextPopulation: nextPopulation({ ...state, policies }),
+        techs,
+        treasury: state.treasury + state.taxRevenue - state.spending,
+        cola: Math.max(0.1, (state.priceIndex ?? PRICE_CENSUS) / PRICE_CENSUS),
+        crewsAvailable: crewsBefore.available,
+        crewsUsed: crewsBefore.used,
+        buildsPausedLastYear: pausedLastYear,
+      })
+    : { projects: projectsStart, started: [], paused: {} };
+  const pilotNext: UtilitiesAuto = { ...pilotStep.next };
+  for (const id of UTILITY_IDS) {
+    pilotNext[id] = { ...pilotNext[id], paused: plan.paused[id] ?? null };
+  }
+  const energy0 = energyBase;
+  const projects0 = plan.projects;
   const crews = crewsSummary({
     ...state,
     policies,
     techs: state.techs,
     projects: projects0,
     industry: industry0,
+    utilitiesAuto: pilot0,
   });
   const committed = book
-    ? tickProjects(projects0, state.works, energy0, crews.speed, crews.costMultiplier)
+    ? tickProjects(projects0, worksStart, energy0, crews.speed, crews.costMultiplier)
     : {
         projects: projects0,
-        works: state.works,
+        works: worksStart,
         energy: energy0,
         constructionCost: 0,
         opened: [] as string[],
@@ -351,6 +428,7 @@ function settle(
     prevIndustry: industry0,
     automationTax: money.tax,
     automationSubsidies: money.subsidy + money.modernization,
+    utilitiesAuto: pilotBill.setup + pilotBill.fees,
     prevYouthGap: ai0.youthGap,
     extra: {
       gateRamp: migration.gateRamp,
@@ -385,7 +463,8 @@ function settle(
     if (pausedBuild) {
       // Pause builds in place: keep prior progress intact and spend nothing on construction this year.
       finalProjects = projects0;
-      finalWorks = syncWorksStaged(state.works, projects0);
+      // Keep autopilot builds queued this year, paused at their start, like player builds.
+      finalWorks = syncWorksStaged(worksStart, projects0);
       finalEnergy = { ...energy0, oilPrice, retire: 0 };
       openedPlants = [];
       trimmed.spend.construction = 0;
@@ -443,6 +522,7 @@ function settle(
     ? [
         ...statuteLabels(state, techs),
         ...industryStanceLabels(industry0, industry),
+        ...utilityAutopilotLabels(pilotStep, jobsLost, plan),
         ...openedPlants,
         ...researchLabels,
         ...(protest ? ["Protest"] : []),
@@ -483,6 +563,9 @@ function settle(
     automationTax: money.tax,
     works: syncWorksStaged(finalWorks, finalProjects),
     projects: finalProjects,
+    utilitiesAuto: book
+      ? pilotNext
+      : { ...pilotNext, ...keepChoices(pilot0, pilotNext) },
     energy: finalEnergy,
     ai: { adoption, youthGap: withCrews.youthGap },
     jobs: withCrews.jobs,
@@ -545,6 +628,13 @@ function settle(
     history: [...state.history, snapshot(built)],
     events: [...state.events, ...labels.map((label) => ({ year, label }))],
   };
+}
+
+/** Shadow city: keep the player's pending autopilot switches as they were chosen. */
+function keepChoices(before: UtilitiesAuto, after: UtilitiesAuto): Partial<UtilitiesAuto> {
+  const out: Partial<UtilitiesAuto> = {};
+  for (const id of UTILITY_IDS) out[id] = { ...after[id], choice: before[id].choice };
+  return out;
 }
 
 export function advance(input: Ledger): Ledger {

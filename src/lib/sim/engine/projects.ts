@@ -38,6 +38,7 @@ import type {
   Works,
 } from "./types.ts";
 import { industryCrews } from "./industry.ts";
+import { asUtilitiesAuto, utilityAutopilotCrews } from "./utilities-autopilot.ts";
 import { waveDamage } from "./unrest.ts";
 import { asPlant, serviceCapacity } from "./utilities.ts";
 
@@ -234,7 +235,7 @@ export function syncWorksStaged(works: Works, projects: readonly BuildProject[])
 export function crewsSummary(
   state: Pick<Ledger, "population" | "policies" | "techs" | "year"> &
     Partial<
-    Pick<Ledger, "projects" | "works" | "energy" | "events" | "enacted" | "unrest" | "protest" | "industry">
+    Pick<Ledger, "projects" | "works" | "energy" | "events" | "enacted" | "unrest" | "protest" | "industry" | "utilitiesAuto">
   >,
 ): CrewsSummary {
   const pop = Math.max(0, state.population);
@@ -268,8 +269,10 @@ export function crewsSummary(
   const rollouts = industry
     ? industry.subsidies + industry.civic
     : rolloutCrews(state.techs);
+  // Utilities autopilot rollouts use 1 Build crew each during their rollout year.
+  const pilotRollouts = utilityAutopilotCrews(state.utilitiesAuto ? asUtilitiesAuto(state.utilitiesAuto) : undefined);
   const homebuild = homebuildCrews(state.policies);
-  const used = plants + rollouts + homebuild;
+  const used = plants + rollouts + homebuild + pilotRollouts;
   const over = Math.max(0, used - available);
   const baseSpeed = over > 0 ? Math.max(0.25, available / used) : 1;
   const waveSlow = waveDamage(state.unrest?.wave ?? null, asPolice(state.policies.police)).buildSlowdown;

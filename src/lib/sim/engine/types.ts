@@ -210,9 +210,31 @@ export type SpendParts = {
   worksOffice?: number;
   /** Subsidies for private automation plus public modernization programs. Missing on older saves. */
   automationSubsidies?: number;
+  /** Utilities autopilot setup and yearly fees. Missing on older saves. */
+  utilitiesAuto?: number;
 };
 
 export type ServiceId = "power" | "water" | "waste";
+
+/** Utilities autopilot switch chosen by the player for one utility. */
+export type UtilityAutoChoice = "manual" | "auto";
+
+/** Utilities autopilot phase in force: manual, rolling out (1 year), or live. */
+export type UtilityAutoPhase = "manual" | "rolling" | "on";
+
+export type UtilityAutoState = {
+  /** Player's switch. Takes effect at the next year close. */
+  choice: UtilityAutoChoice;
+  /** Phase in force now. */
+  phase: UtilityAutoPhase;
+  /** Year the current rollout began, or null. */
+  startedYear: number | null;
+  /** Why the live autopilot started no build at the last close, if it wanted one. */
+  paused: "crews" | "reserve" | null;
+};
+
+/** Utilities autopilot (roadmap item #2), one switch per utility. Missing on older saves: all manual. */
+export type UtilitiesAuto = Record<ServiceId, UtilityAutoState>;
 
 export type ServicePlant = {
   plants: number;
@@ -406,6 +428,8 @@ export type Ledger = {
   ai: AiState;
   /** Industry automation levels and stances. Missing on older saves: rebuilt on load. */
   industry?: IndustryBook;
+  /** Utilities autopilot per utility. Missing on older saves: all manual. */
+  utilitiesAuto?: UtilitiesAuto;
   /** Automation tax collected from taxed private industries this year. Missing on older saves. */
   automationTax?: number;
   /** This year's AI and labor detail: youth jobless, frozen hiring, public jobs, downshift. */

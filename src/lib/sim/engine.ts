@@ -275,3 +275,28 @@ export type {
   PublicIndustryId,
   PublicStance,
 } from "./engine/types.ts";
+
+export { setUtilityAutopilot } from "./engine/actions.ts";
+export {
+  asUtilitiesAuto,
+  freshUtilitiesAuto,
+  planAutopilotBuilds,
+  stepUtilitiesAuto,
+  utilityAutopilotCrews,
+  utilityAutopilotLabels,
+  utilityAutopilotRollouts,
+  utilityAutopilotStatus,
+  UTILITY_IDS,
+} from "./engine/utilities-autopilot.ts";
+export {
+  UTILITY_AUTOPILOT_FEE,
+  UTILITY_AUTOPILOT_HEADROOM,
+  UTILITY_AUTOPILOT_RESERVE_FLOOR,
+  UTILITY_AUTOPILOT_SETUP,
+} from "./engine/constants.ts";
+export type {
+  UtilitiesAuto,
+  UtilityAutoChoice,
+  UtilityAutoPhase,
+  UtilityAutoState,
+} from "./engine/types.ts";
