@@ -11,6 +11,7 @@ import {
 } from "recharts";
 import type { Ledger, StatuteEvent } from "@/lib/sim/engine";
 import { formatInt, formatMarks, formatPct, formatSignedInt, formatSignedMarks, formatSignedPct, formatSignedPoints, formatSignedPp } from "@/lib/sim/format";
+import { IndustryJobsView } from "./industry-jobs";
 import { bookChartRows, chartRows, jobsGapRows, latestGap, statuteGroups, type SeriesId } from "@/lib/sim/trends";
 
 const SERIES: readonly { id: SeriesId; label: string; stroke: string }[] = [
@@ -110,6 +111,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
   const [seriesId, setSeriesId] = useState<SeriesId>("unemployment");
   const [wageView, setWageView] = useState<"job" | "person">("job");
   const [mounted, setMounted] = useState(false);
+  const [industryView, setIndustryView] = useState(false);
   const quiet = useQuietMotion();
   useEffect(() => setMounted(true), []);
 
@@ -180,7 +182,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
   return (
     <section className="min-w-0 rounded-xl border border-border bg-card px-4 py-4" aria-label="Trends" data-testid="trends">
       <div className="flex items-end justify-between gap-3">
-        <h2 className="font-sans text-sm font-medium text-muted-foreground">{heading}</h2>
+        <h2 className="font-sans text-sm font-medium text-muted-foreground">{industryView ? "Jobs by industry" : heading}</h2>
         {ledger.history.length > 1 ? (
           <p className="text-sm text-subtle tabular-nums">
             Year {ledger.history[0]!.year}–{ledger.history[ledger.history.length - 1]!.year}
@@ -189,6 +191,12 @@ export function Trends({ ledger }: { ledger: Ledger }) {
           <p className="text-sm text-subtle">Year {ledger.year}</p>
         )}
       </div>
+      {industryView ? (
+        <p className="mt-2 text-sm text-muted-foreground" data-testid="trend-note">
+          Pick an industry to compare the jobs it would have without automation with the people it employs.
+        </p>
+      ) : (
+        <>
       {lastGap ? (
         <p className="mt-1 font-sans text-2xl font-semibold tabular-nums" data-testid="trend-value">
           <span className={lastGap.income - lastGap.expenses > 0 ? "text-danger" : "text-ok"}>
@@ -213,9 +221,12 @@ export function Trends({ ledger }: { ledger: Ledger }) {
         {note}
       </p>
 
+        </>
+      )}
+
       <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4" role="radiogroup" aria-label="Which figure to chart">
         {SERIES.map((item) => {
-          const selected = item.id === series.id;
+          const selected = !industryView && item.id === series.id;
           return (
             <button
               key={item.id}
@@ -223,13 +234,30 @@ export function Trends({ ledger }: { ledger: Ledger }) {
               role="radio"
               aria-checked={selected}
               className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${selected ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
-              onClick={() => setSeriesId(item.id)}
+              onClick={() => {
+                setSeriesId(item.id);
+                setIndustryView(false);
+              }}
             >
               {item.label}
             </button>
           );
         })}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={industryView}
+          data-testid="series-industry-jobs"
+          className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${industryView ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
+          onClick={() => setIndustryView(true)}
+        >
+          Jobs by industry
+        </button>
       </div>
+      {industryView ? (
+        <IndustryJobsView ledger={ledger} />
+      ) : (
+        <>
 
       {series.id === "avgWage" ? (
         <div className="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Wage view">
@@ -420,6 +448,9 @@ export function Trends({ ledger }: { ledger: Ledger }) {
           ))}
         </ul>
       ) : null}
+
+        </>
+      )}
 
       {startedLate ? (
         <p className="mt-3 text-sm text-subtle">The line starts at year {ledger.history[0]!.year}. Earlier years were not kept.</p>

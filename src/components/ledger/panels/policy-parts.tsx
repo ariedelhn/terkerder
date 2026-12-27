@@ -12,6 +12,7 @@ export function Outlay({ ledger }: { ledger: Ledger }) {
     ["Firms paid · dividend", ledger.firmPaid?.dividend ?? 0],
     ["Home building", ledger.spend.homes ?? 0],
     ["Public hiring", ledger.spend.publicJobs ?? 0],
+    ["Automation subsidies", ledger.spend.automationSubsidies ?? 0],
     ["Loan interest", ledger.spend.interest],
     ["Loan principal", ledger.spend.principal],
   ].filter((row, index) => index === 0 || (row[1] as number) > 0);
@@ -24,6 +25,12 @@ export function Outlay({ ledger }: { ledger: Ledger }) {
       <h3 className="font-sans text-sm font-medium text-muted-foreground">
         Last closed year · crypto coins
       </h3>
+      {(ledger.automationTax ?? 0) > 0 ? (
+        <p className="mt-2 text-sm tabular-nums text-muted-foreground" data-testid="automation-tax-note">
+          Tax income includes <span className="text-ok">{formatMarks(ledger.automationTax ?? 0)}</span> of
+          automation tax from taxed industries.
+        </p>
+      ) : null}
       <dl className="mt-3 flex flex-col gap-3">
         {rows.map(([label, amount]) => (
           <div key={String(label)} className="flex items-baseline justify-between gap-3 text-base">

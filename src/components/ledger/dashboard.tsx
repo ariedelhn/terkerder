@@ -691,7 +691,8 @@ export function Dashboard() {
                     />
                   ) : null}
                   {game.tab === "technology" ? (
-                    <TechList ledger={game.ledger} onToggle={game.toggleAutomation} />
+                    <TechList ledger={game.ledger} onPrivateStance={game.setPrivateStance}
+                      onPublicStance={game.setCivicStance} />
                   ) : null}
                 </div>
 

@@ -2,12 +2,17 @@ import { Hammer, PauseCircle, Sparkles, X } from "lucide-react";
 import {
   crewsSummary,
   homebuildCrews,
+  INDUSTRY_MODEL,
+  PRIVATE_INDUSTRY_IDS,
+  PUBLIC_INDUSTRY_IDS,
+  sectorDef,
   ROLLOUT_YEARS,
   SERVICES,
   siteMachinesActive,
   TECHS,
   type BuildProject,
   type Ledger,
+  type SectorId,
   type ServiceId,
 } from "@/lib/sim/engine";
 import { POWER_TYPES } from "@/lib/sim/energy";
@@ -181,13 +186,29 @@ export function ProjectsList({
   onCancel?: (projectId: string) => void;
 }) {
   const projects = ledger.projects ?? [];
-  const rollouts = TECHS.filter((t) => {
-    const s = ledger.techs[t.id];
-    return s?.on && s.activeYears < ROLLOUT_YEARS;
-  });
+  const book = ledger.industry;
+  const rollouts = book
+    ? []
+    : TECHS.filter((t) => {
+        const s = ledger.techs[t.id];
+        return s?.on && s.activeYears < ROLLOUT_YEARS;
+      });
+  const industryRollouts: { id: SectorId; label: string; pct: number }[] = [];
+  if (book) {
+    for (const id of PRIVATE_INDUSTRY_IDS) {
+      const a = book.adoption[id] ?? 0;
+      if (book.stance[id] === "subsidize" && a < INDUSTRY_MODEL[id].deep - 0.005)
+        industryRollouts.push({ id, label: `${sectorDef(id).name} · subsidized automation`, pct: a / INDUSTRY_MODEL[id].deep });
+    }
+    for (const id of PUBLIC_INDUSTRY_IDS) {
+      const a = book.adoption[id] ?? 0;
+      if (book.civic[id] === "modernize" && a < INDUSTRY_MODEL[id].deep - 0.005)
+        industryRollouts.push({ id, label: `${sectorDef(id).name} · city modernization`, pct: a / INDUSTRY_MODEL[id].deep });
+    }
+  }
   const homesCrews = homebuildCrews(ledger.policies);
 
-  if (projects.length === 0 && rollouts.length === 0 && homesCrews === 0) return null;
+  if (projects.length === 0 && rollouts.length === 0 && industryRollouts.length === 0 && homesCrews === 0) return null;
 
   const crews = crewsSummary(ledger);
   const paused = buildsPaused(ledger);
@@ -203,7 +224,7 @@ export function ProjectsList({
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-sans text-base font-semibold">Projects in progress</h3>
         <span className="text-xs text-subtle tabular-nums">
-          {projects.length + rollouts.length} active
+          {projects.length + rollouts.length + industryRollouts.length} active
         </span>
       </div>
 
@@ -288,6 +309,25 @@ export function ProjectsList({
               <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
                 {done === 0 ? "Starts next year" : `Year ${done} of ${ROLLOUT_YEARS}`} ·{" "}
                 {formatYears(left)} left · 1 crew · no city cost
+              </p>
+            </div>
+          );
+        })}
+
+        {industryRollouts.map((r) => {
+          const pct = Math.min(100, Math.round(r.pct * 100));
+          return (
+            <div
+              key={r.id}
+              data-testid={`industry-rollout-${r.id}`}
+              className="rounded-lg border border-border bg-background/60 px-3 py-2.5"
+            >
+              <p className="text-sm font-semibold text-foreground">{r.label}</p>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div className="h-full rounded-full bg-gold" style={{ width: `${Math.max(pct, 8)}%` }} />
+              </div>
+              <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
+                {pct}% of full rollout · 1 crew
               </p>
             </div>
           );

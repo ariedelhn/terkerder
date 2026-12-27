@@ -9,12 +9,16 @@ import {
   setResearch,
   stagePower,
   stageService,
-  toggleTech,
+  setIndustryAutomationStance,
+  setPublicModernization,
   type CharterId,
   type Ledger,
   type Policies,
   type ServiceId,
-  type TechId,
+  type PrivateIndustryId,
+  type PrivateStance,
+  type PublicIndustryId,
+  type PublicStance,
 } from "@/lib/sim/engine";
 import { applyPolicy, markProtestSeen } from "@/lib/sim/engine/actions";
 import type { PowerKind, ResearchId } from "@/lib/sim/energy";
@@ -169,8 +173,11 @@ export function useGame() {
   function pickResearch(id: ResearchId | null) {
     setLedger((current) => setResearch(current, id));
   }
-  function toggleAutomation(id: TechId) {
-    setLedger((current) => toggleTech(current, id));
+  function setPrivateStance(id: PrivateIndustryId, stance: PrivateStance) {
+    setLedger((current) => setIndustryAutomationStance(current, id, stance));
+  }
+  function setCivicStance(id: PublicIndustryId, stance: PublicStance) {
+    setLedger((current) => setPublicModernization(current, id, stance));
   }
 
   function startCharter(charter: CharterId) {
@@ -232,7 +239,8 @@ export function useGame() {
     takeLoan,
     repayLoan,
     pickResearch,
-    toggleAutomation,
+    setPrivateStance,
+    setCivicStance,
     startCharter,
     loadSlot,
     deleteSlot,
