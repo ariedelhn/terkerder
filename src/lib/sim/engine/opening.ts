@@ -19,6 +19,7 @@ import { homePrice } from "./environment.ts";
 import { asMigration, openingMigration } from "./housing.ts";
 import { asAi, blankTechFlags, cityAges, enactedTechMap, freshAi, freshTechs } from "./jobs.ts";
 import { asIndustry, freshIndustry, industryHistory } from "./industry.ts";
+import { asDemand, asDemandYear, demandYear, normalDemand } from "./demand.ts";
 import { asUtilitiesAuto, freshUtilitiesAuto } from "./utilities-autopilot.ts";
 import { debtOf, loansFromBalance } from "./loans.ts";
 import { clamp } from "./math.ts";
@@ -120,6 +121,7 @@ export function openingState(charter: CharterId = "census"): Ledger {
     industry: freshIndustry(),
     utilitiesAuto: freshUtilitiesAuto(),
     automationTax: 0,
+    demand: census.demand ?? normalDemand(),
     jobs: census.jobs,
     unrest: freshUnrest(),
     migration: openingMigration(BASE_POP),
@@ -188,6 +190,7 @@ export function snapshot(state: Ledger): YearMark {
     waterCost: bill.water,
     wasteCost: bill.waste,
     industries: state.industry ? industryHistory(state.industry, state.sectors) : undefined,
+    demand: state.demand ? demandYear(state.demand) : undefined,
   };
 }
 
@@ -266,6 +269,7 @@ export function ensureTrail(state: TrailInput): Ledger {
     state.covers ?? coverOf(state.population, state.employed, works, state.year, 0, energy);
   const industry = asIndustry(state.industry, state.techs, asAi(state.ai).adoption);
   const utilitiesAuto = asUtilitiesAuto(state.utilitiesAuto);
+  const demand = asDemand(state.demand);
   const rawHistory = state.history?.length ? state.history : [];
   const history = rawHistory.map((mark, index, all) => {
     const isCurrent = index === all.length - 1 && mark.year === state.year;
@@ -279,8 +283,11 @@ export function ensureTrail(state: TrailInput): Ledger {
     const industries =
       mark.industries ??
       (isLatest && state.sectors ? industryHistory(industry, state.sectors) : undefined);
+    const markDemand =
+      asDemandYear(mark.demand) ?? (isLatest && state.demand ? demandYear(demand) : undefined);
     return {
       ...mark,
+      demand: markDemand,
       industries,
       laborForce,
       inflation: mark.inflation ?? INFLATION_TARGET,
@@ -310,6 +317,7 @@ export function ensureTrail(state: TrailInput): Ledger {
     ai: asAi(state.ai),
     industry,
     utilitiesAuto,
+    demand,
     jobs: asJobs(state.jobs, state),
     unrest: asUnrest(state.unrest, state.stability),
     migration: asMigration(state.migration, state.population, policies.gates),
@@ -332,6 +340,7 @@ export function ensureTrail(state: TrailInput): Ledger {
           policies: cleanPolicies(state.shadow.policies),
           ai: asAi(state.shadow.ai),
           utilitiesAuto: asUtilitiesAuto(state.shadow.utilitiesAuto),
+          demand: asDemand(state.shadow.demand),
           industry: asIndustry(
             state.shadow.industry,
             state.shadow.techs,

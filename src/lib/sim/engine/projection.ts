@@ -41,10 +41,21 @@ import {
   yearForces,
 } from "./jobs.ts";
 import { clamp, peopleScale, sumOf, wave } from "./math.ts";
+import {
+  computeDemand,
+  householdIncome,
+  CIVIC_SAVE_PER_MACHINE,
+  DEMAND_MODEL,
+  GLUT_COOLING,
+  profitPriceFactor,
+  realizedUnits,
+  spendingPower,
+} from "./demand.ts";
 import { asOwnership, asPolice, asTaxBand } from "./normalize.ts";
 import { dealOf, incomeRate, taxBrackets, trainsNow } from "./policies.ts";
 import { nextPriceIndex, nextWageScale, yearInflation } from "./prices.ts";
 import type {
+  DemandBook,
   DemandExtra,
   FirmPaid,
   IndustryBook,
@@ -107,6 +118,18 @@ export function project(args: {
   automationSubsidies?: number;
   /** Utilities autopilot setup and yearly fees this year, census coins (scaled by prices here). */
   utilitiesAuto?: number;
+  /**
+   * Last year's closed books, for spending power (roadmap #4). Spending power follows last year's
+   * household income, so profit, dividend and demand cannot loop inside one year.
+   * Missing (opening census, older callers): spending power is normal.
+   */
+  prevHouseholds?: {
+    sectors: SectorSnap[];
+    spend: SpendParts;
+    firmPaid?: FirmPaid;
+    priceIndex: number;
+    population: number;
+  } | null;
 }): Project {
   const gateRamp =
     args.extra?.gateRamp ??
@@ -206,14 +229,41 @@ export function project(args: {
   });
   const publicJobs = Math.round(sumOf(spongeFilled));
   const automatons = sectors.reduce((sum, sector) => sum + sector.automatons, 0);
-  const outputUnits = sectors.reduce(
-    (sum, sector, index) =>
-      sum +
-      (sector.employed +
-        sector.automatons * machineOutput(SECTORS[index]!, args.techs, args.adoption, args.industry)) *
-        (1 - cutOf(sector.id)),
-    0,
-  );
+  const supplyBySector = sectors.map((sector, index) => {
+    const keep = 1 - cutOf(sector.id);
+    return {
+      id: sector.id,
+      supply:
+        (sector.employed +
+          sector.automatons * machineOutput(SECTORS[index]!, args.techs, args.adoption, args.industry)) *
+        keep,
+      humans: sector.employed * keep,
+      machines: sector.automatons * keep,
+    };
+  });
+  // Demand curves: only what the city can buy (plus capped exports) earns revenue.
+  const prevBooks = args.prevHouseholds ?? null;
+  const spendPower = spendingPower(prevBooks);
+  const demandBook: DemandBook = computeDemand({
+    sectors: supplyBySector,
+    population: args.pop,
+    spendPower,
+    householdIncome: prevBooks
+      ? householdIncome(prevBooks) /
+        Math.max(0.1, (prevBooks.priceIndex ?? PRICE_CENSUS) / PRICE_CENSUS) /
+        Math.max(1, prevBooks.population)
+      : undefined,
+  });
+  const outputUnits = realizedUnits(demandBook);
+  // City services: machine output beyond the worker each machine replaced is not sold.
+  // It saves cost instead, up to a modest amount per machine.
+  const civicSavedUnits = demandBook.sectors
+    .filter((row) => DEMAND_MODEL[row.id].civic)
+    .reduce((sum, row) => {
+      const src = supplyBySector.find((item) => item.id === row.id);
+      const machines = Math.max(0, src?.machines ?? 0);
+      return sum + CIVIC_SAVE_PER_MACHINE * Math.min(row.unsold, machines);
+    }, 0);
   const prevPrice = args.priceLevel ?? PRICE_CENSUS;
   const prevWageScale = args.wageScale ?? 1;
   const priceLevel0 = prevPrice;
@@ -231,7 +281,7 @@ export function project(args: {
   } {
     const wageBill = wageSectors.reduce((sum, sector) => sum + sector.employed * sector.wage, 0);
     const avgWage = employed > 0 ? wageBill / employed : 0;
-    const goods = outputUnits * avgWage * (priceIndex / (PRICE_CENSUS * Math.max(wageScale, 0.2)));
+    const goods = outputUnits * avgWage * profitPriceFactor(priceIndex, wageScale);
     const profit = Math.max(0, Math.round(goods - wageBill));
     let humanBase = 0;
     let heavyBase = 0;
@@ -306,6 +356,10 @@ export function project(args: {
       worksOffice: Math.round(worksOfficeCost(args.policies, args.pop) * cola),
       automationSubsidies: Math.round(args.automationSubsidies ?? 0),
       utilitiesAuto: Math.round((args.utilitiesAuto ?? 0) * cola),
+      civicSavings: Math.max(
+        0,
+        Math.round(civicSavedUnits * avgWage * profitPriceFactor(priceIndex, wageScale)),
+      ),
     };
     const spending = spendTotal(spend);
     return { avgWage, profit, taxRevenue, spend, spending, firmPaid };
@@ -340,8 +394,20 @@ export function project(args: {
       moneyFinancing,
       oilShock: args.oilShock,
     });
+    // Unsold output is a glut: it cools prices, so a city that cannot sell what it makes
+    // does not inflate its way into an endless debt spiral.
+    {
+      const glut = Math.max(0, 1 - demandBook.unitsSold);
+      inflation = Math.max(-0.08, inflation - Math.min(GLUT_COOLING * glut, 0.08));
+    }
     priceIndex = nextPriceIndex(priceLevel0, inflation);
     wageScale = nextWageScale(prevWageScale, inflation);
+    // Prices stop at their ceiling (1,000,000). Pay cannot keep compounding past that ceiling,
+    // or wages would outrun frozen prices and wipe out profit while public pay explodes.
+    if (inflation > 0 && priceIndex < priceLevel0 * (1 + inflation) - 1e-9) {
+      const priceLift = priceIndex / Math.max(priceLevel0, 1e-9);
+      wageScale = Math.min(wageScale, prevWageScale * Math.max(1, priceLift));
+    }
     const wageLift = wageScale / Math.max(prevWageScale, 1e-9);
     pricedSectors = sectors.map((sector) => ({
       ...sector,
@@ -425,6 +491,7 @@ export function project(args: {
     wageScale,
     goodsRatio,
     profit: priced.profit,
+    demand: demandBook,
     realWage: priceIndex > 0 ? priced.avgWage / (priceIndex / PRICE_CENSUS) : priced.avgWage,
     firmPaid: priced.firmPaid,
     transition: {

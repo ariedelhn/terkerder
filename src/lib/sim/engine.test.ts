@@ -310,7 +310,11 @@ test("dock automation raises unemployment, then cheapens goods", () => {
   assert.ok(Math.min(...path.slice(1).map((step) => step.priceIndex)) < 100);
   assert.ok(year4.profit > 1_000_000);
   // Open gates strain the city first, so the docks dip into the protest band before the jobs arrive.
-  assert.ok(year4.stability >= 62, `docks stability ${year4.stability}`);
+  // Demand curves: deep freight lines make more than the docks can sell, so profit and the reserve
+  // are thinner than before and stability dips further, but the city does not collapse.
+  assert.ok(year4.stability >= 40, `docks stability ${year4.stability}`);
+  const freight = year4.demand?.sectors.find((row) => row.id === "transport");
+  assert.ok(freight && freight.soldShare < 0.6, `freight sold share ${freight?.soldShare}`);
   sane(year4);
 });
 

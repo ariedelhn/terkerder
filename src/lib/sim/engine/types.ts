@@ -164,6 +164,42 @@ export type IndustryBook = {
   legacyTechs?: boolean;
 };
 
+/** Demand for one sector this year, in worker-years of goods (roadmap #4). */
+export type SectorDemand = {
+  id: SectorId;
+  /** Produced: people + machines, after protest cuts. */
+  supply: number;
+  /** Local demand: need for this population, scaled by spending power. */
+  demand: number;
+  soldLocal: number;
+  exported: number;
+  unsold: number;
+  /** Value earned, in worker-years: local sales after any glut discount + exports at the export price. */
+  realized: number;
+  /** Share of this sector's output value that was earned, 0..1. The "Sold %" badge reads this. */
+  soldShare: number;
+};
+
+/** City demand this year (roadmap #4). Missing on older saves: read as normal, 100% sold. */
+export type DemandBook = {
+  /** Last year's real household income per resident vs the census, clamped 0.4..1.35. */
+  spendPower: number;
+  /** City-wide share of output value earned, 0..1. */
+  soldShare: number;
+  /** City-wide share of output units sold locally or exported, 0..1. */
+  unitsSold: number;
+  /** Last year's real household income per resident, census coins. */
+  householdIncome: number;
+  /** SECTORS order. */
+  sectors: SectorDemand[];
+};
+
+/**
+ * Compact yearly demand record: [spendingPower, soldShare, unitsSold, ...soldShare per sector in SECTORS order].
+ * Missing on years saved before demand curves existed.
+ */
+export type DemandYear = number[];
+
 /** [expectedJobs, actualJobs, output, automation] for one industry. */
 export type IndustryYear = [number, number, number, number];
 
@@ -212,6 +248,11 @@ export type SpendParts = {
   automationSubsidies?: number;
   /** Utilities autopilot setup and yearly fees. Missing on older saves. */
   utilitiesAuto?: number;
+  /**
+   * Cost saved by automated city services (roadmap #4), stored as a positive number and subtracted
+   * from spending. Missing on older saves: 0.
+   */
+  civicSavings?: number;
 };
 
 export type ServiceId = "power" | "water" | "waste";
@@ -357,6 +398,8 @@ export type YearMark = {
    * Missing on years saved before industry automation existed.
    */
   industries?: IndustryHistory;
+  /** Demand record for this year. Missing on years saved before demand curves existed. */
+  demand?: DemandYear;
 };
 
 export type AiState = {
@@ -430,6 +473,8 @@ export type Ledger = {
   industry?: IndustryBook;
   /** Utilities autopilot per utility. Missing on older saves: all manual. */
   utilitiesAuto?: UtilitiesAuto;
+  /** Demand and spending power this year (roadmap #4). Missing on older saves: read as normal. */
+  demand?: DemandBook;
   /** Automation tax collected from taxed private industries this year. Missing on older saves. */
   automationTax?: number;
   /** This year's AI and labor detail: youth jobless, frozen hiring, public jobs, downshift. */
@@ -520,6 +565,8 @@ export type Project = {
   /** Automation abundance, 1 at the census. Used as a disinflationary force, not the CPI. */
   goodsRatio: number;
   profit: number;
+  /** Demand and spending power computed for this year (roadmap #4). */
+  demand: DemandBook;
   realWage: number;
   firmPaid: FirmPaid;
   transition: Transition;

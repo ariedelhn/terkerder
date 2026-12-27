@@ -429,6 +429,13 @@ function settle(
     automationTax: money.tax,
     automationSubsidies: money.subsidy + money.modernization,
     utilitiesAuto: pilotBill.setup + pilotBill.fees,
+    prevHouseholds: {
+      sectors: state.sectors,
+      spend: state.spend,
+      firmPaid: state.firmPaid,
+      priceIndex: state.priceIndex ?? PRICE_CENSUS,
+      population: state.population,
+    },
     prevYouthGap: ai0.youthGap,
     extra: {
       gateRamp: migration.gateRamp,
@@ -561,6 +568,7 @@ function settle(
       ? industry
       : { ...industry, stance: { ...industry0.stance }, civic: { ...industry0.civic } },
     automationTax: money.tax,
+    demand: withCrews.demand,
     works: syncWorksStaged(finalWorks, finalProjects),
     projects: finalProjects,
     utilitiesAuto: book

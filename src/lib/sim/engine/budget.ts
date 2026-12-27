@@ -64,7 +64,8 @@ export function spendTotal(spend: SpendParts): number {
     (spend.homes ?? 0) +
     (spend.worksOffice ?? 0) +
     (spend.automationSubsidies ?? 0) +
-    (spend.utilitiesAuto ?? 0)
+    (spend.utilitiesAuto ?? 0) -
+    (spend.civicSavings ?? 0)
   );
 }
 

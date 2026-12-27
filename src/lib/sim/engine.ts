@@ -300,3 +300,20 @@ export type {
   UtilityAutoPhase,
   UtilityAutoState,
 } from "./engine/types.ts";
+
+export {
+  asDemand,
+  asDemandYear,
+  computeDemand,
+  demandYear,
+  householdIncome,
+  normalDemand,
+  profitPriceFactor,
+  realizedUnits,
+  spendingPower,
+  DEMAND_CENSUS_INCOME,
+  DEMAND_HEADROOM,
+  DEMAND_MODEL,
+  PRICE_WAGE_PROFIT_CAP,
+} from "./engine/demand.ts";
+export type { DemandBook, DemandYear, SectorDemand } from "./engine/types.ts";

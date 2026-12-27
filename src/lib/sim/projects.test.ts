@@ -283,14 +283,24 @@ test("income decides protest risk: job loss with income replaced hurts stability
     "citizens",
   );
 
+  let bestGap = -Infinity;
   for (let i = 0; i < 6; i += 1) {
     noSupport = advance(noSupport);
     withSupport = advance(withSupport);
+    bestGap = Math.max(bestGap, withSupport.stability - noSupport.stability);
   }
+  // Demand curves: deep automation of four sectors leaves much of the output unsold, so both cities
+  // eventually fall to stability 0. Income support still opens a wide stability gap before that,
+  // and it keeps spending power and profit well above the unsupported city.
   assert.ok(
-    withSupport.stability > noSupport.stability + 15,
-    `income-supported stability (${withSupport.stability}) should be far higher than unsupported (${noSupport.stability})`,
+    bestGap > 15,
+    `income-supported stability should be far higher than unsupported (best gap ${bestGap})`,
   );
+  assert.ok(
+    (withSupport.demand?.spendPower ?? 0) > (noSupport.demand?.spendPower ?? 1),
+    `supported spending power ${withSupport.demand?.spendPower} vs ${noSupport.demand?.spendPower}`,
+  );
+  assert.ok(withSupport.profit > noSupport.profit, `supported profit ${withSupport.profit} vs ${noSupport.profit}`);
   // Direct unit check on incomeReplacement helper
   const zeroSupport = incomeReplacement(openingState(), {
     spend: { ...openingState().spend, stipend: 0, dividend: 0, retrain: 0 },
