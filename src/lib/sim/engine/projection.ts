@@ -235,7 +235,8 @@ export function project(args: {
       id: sector.id,
       supply:
         (sector.employed +
-          sector.automatons * machineOutput(SECTORS[index]!, args.techs, args.adoption, args.industry)) *
+          sector.automatons *
+            machineOutput(SECTORS[index]!, args.techs, args.adoption, args.industry)) *
         keep,
       humans: sector.employed * keep,
       machines: sector.automatons * keep,
@@ -358,7 +359,21 @@ export function project(args: {
       utilitiesAuto: Math.round((args.utilitiesAuto ?? 0) * cola),
       civicSavings: Math.max(
         0,
-        Math.round(civicSavedUnits * avgWage * profitPriceFactor(priceIndex, wageScale)),
+        Math.round(
+          civicSavedUnits *
+            avgWage *
+            profitPriceFactor(priceIndex, wageScale) *
+            civicSavingsKeep(
+              args.treasury ?? 0,
+              priceIndex,
+              Math.round(costs.standing * Math.max(wageScale, 0.2)) +
+                Math.round(
+                  args.pop *
+                    POLICE[asPolice(args.policies.police)].perCapita *
+                    Math.max(wageScale, 0.2),
+                ),
+            ),
+        ),
       ),
     };
     const spending = spendTotal(spend);
@@ -399,6 +414,11 @@ export function project(args: {
     {
       const glut = Math.max(0, 1 - demandBook.unitsSold);
       inflation = Math.max(-0.08, inflation - Math.min(GLUT_COOLING * glut, 0.08));
+      // A lasting glut in a city that can still pay its bills settles at a low price level
+      // instead of sliding to the floor. A city running a deficit keeps its own price path.
+      if (priceLevel0 < 70 && inflation < 0 && priced.spending <= priced.taxRevenue * 1.18) {
+        inflation = Math.min(0, inflation + 0.075 * clamp((70 - priceLevel0) / 50, 0, 1));
+      }
     }
     priceIndex = nextPriceIndex(priceLevel0, inflation);
     wageScale = nextWageScale(prevWageScale, inflation);
@@ -455,7 +475,10 @@ export function project(args: {
   const output = Math.round(
     sectors.reduce((sum, sector, index) => {
       const def = SECTORS[index]!;
-      const each = Math.min(AI_GDP_WEIGHT, machineOutput(def, args.techs, args.adoption, args.industry));
+      const each = Math.min(
+        AI_GDP_WEIGHT,
+        machineOutput(def, args.techs, args.adoption, args.industry),
+      );
       return sum + (sector.employed + sector.automatons * each) * def.baseWage;
     }, 0),
   );
@@ -498,10 +521,28 @@ export function project(args: {
       laidOff: Math.round(automatons * (trainsNow(args.policies) ? 0.45 : 0.82)),
       retraining: trainsNow(args.policies)
         ? Math.round(
-            automatons * absorption(args.techs, args.policies, args.extra?.retrainYears ?? 99, args.industry),
+            automatons *
+              absorption(args.techs, args.policies, args.extra?.retrainYears ?? 99, args.industry),
           )
         : 0,
       tenders: Math.round(automatons * 0.08),
     },
   };
+}
+
+/**
+ * Share of automated city-service savings that stays in the treasury.
+ * While the real reserve is modest, modernization savings relieve the budget.
+ * Once the real reserve is already large, those savings are spent on upkeep and renewal
+ * instead of piling up forever.
+ */
+export function civicSavingsKeep(treasury: number, priceIndex: number, operating: number): number {
+  const cola = Math.max(0.2, priceIndex / PRICE_CENSUS);
+  const real = Math.max(0, treasury) / cola;
+  const rich = clamp((real - 800_000_000) / 2_200_000_000, 0, 1);
+  // A reserve worth several years of city services is already large in nominal terms,
+  // even while prices are high. Savings then go to upkeep instead of being banked.
+  const years = operating > 0 ? Math.max(0, treasury) / operating : 0;
+  const piled = clamp((years - 2.2) / 1.6, 0, 1);
+  return 1 - Math.max(rich, piled);
 }
