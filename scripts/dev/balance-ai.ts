@@ -8,6 +8,10 @@ import {
   stageService,
   setIndustryAutomationStance,
   setPublicModernization,
+  setUtilityAutopilot,
+  asUtilitiesAuto,
+  crewsSummary,
+  plantJobs,
   PRIVATE_INDUSTRY_IDS,
   PUBLIC_INDUSTRY_IDS,
   SECTORS,
@@ -30,7 +34,10 @@ function setPol(s: Ledger, patch: Partial<Policies> & Record<string, unknown>): 
 
 function keepUp(s: Ledger, auto: boolean): Ledger {
   let state = s;
+  const pilot = asUtilitiesAuto(state.utilitiesAuto);
   for (const id of ["power", "water", "waste"] as const) {
+    // A live autopilot plans this utility's builds itself.
+    if (pilot[id].phase === "on") continue;
     const out = serviceOutlook(state, id);
     const plannedCover =
       out.nextDemand > 0 ? (out.capacity + (out.pipelineCapacity ?? 0)) / out.nextDemand : 1;
@@ -405,6 +412,40 @@ const stancePlans: Plan[] = [
 ];
 plans.push(...stancePlans);
 
+type ServiceId = "power" | "water" | "waste";
+
+/** Switch the chosen utilities' autopilot on once the city reaches fromYear. */
+function pilotFrom(s: Ledger, ids: readonly ServiceId[], fromYear: number): Ledger {
+  if (s.year < fromYear) return s;
+  let st = s;
+  for (const id of ids) st = setUtilityAutopilot(st, id, true);
+  return st;
+}
+
+const utopiaHold = stancePlans.find((p) => p.name === "stance-utopia-hold")!.each;
+const pilotPlans: Plan[] = [];
+for (const [base, each] of [
+  ["careful", carefulReact],
+  ["utopia", utopiaHold],
+] as const) {
+  for (const from of [18, 45]) {
+    const tag = from === 18 ? "mid" : "late";
+    pilotPlans.push({ name: "pilot-" + base + "-manual-" + tag, build: true, each: (s) => each(s) });
+    pilotPlans.push({
+      name: "pilot-" + base + "-ww-" + tag,
+      build: true,
+      each: (s) => each(pilotFrom(s, ["water", "waste"], from)),
+    });
+    pilotPlans.push({
+      name: "pilot-" + base + "-all-" + tag,
+      build: true,
+      each: (s) => each(pilotFrom(s, ["power", "water", "waste"], from)),
+    });
+  }
+}
+plans.push(...pilotPlans);
+const pilotNames = new Set(pilotPlans.map((p) => p.name));
+
 const years = Number(process.argv[2] ?? 50);
 const verbose = process.argv.includes("-v");
 const milestones = process.argv.includes("--milestones");
@@ -451,6 +492,63 @@ for (const plan of plans) {
           )
           .join("  |  "),
     );
+  }
+  if (pilotNames.has(plan.name) && rows.length > 0) {
+    const last = rows[rows.length - 1]!;
+    const short = (id: ServiceId) => rows.filter((r) => (r.covers?.[id] ?? 1) < 1 - 1e-9).length;
+    const shortAfter = (id: ServiceId, from: number) =>
+      rows.filter((r) => r.year > from && (r.covers?.[id] ?? 1) < 1 - 1e-9).length;
+    const minCover = (id: ServiceId) => Math.min(...rows.map((r) => r.covers?.[id] ?? 1));
+    const pilotSpend = rows.reduce((a, r) => a + (r.spend.utilitiesAuto ?? 0), 0);
+    const from = plan.name.endsWith("mid") ? 18 : 45;
+    const live = rows.find((r) => {
+      const b = asUtilitiesAuto(r.utilitiesAuto);
+      return b.water.phase === "on" || b.power.phase === "on" || b.waste.phase === "on";
+    });
+    const before = live ? rows.find((r) => r.year === live.year - 1) : undefined;
+    const paused = rows.filter((r) => {
+      const b = asUtilitiesAuto(r.utilitiesAuto);
+      return [b.power, b.water, b.waste].some((x) => x.paused != null);
+    }).length;
+    const crewShort = rows.filter((r) => {
+      const b = asUtilitiesAuto(r.utilitiesAuto);
+      return [b.power, b.water, b.waste].some((x) => x.paused === "crews");
+    }).length;
+    const overCrews = rows.filter((r) => crewsSummary(r).over > 0).length;
+    const jobs = (r: Ledger) => ({
+      power: plantJobs("power", r.works.power, r.energy),
+      water: plantJobs("water", r.works.water),
+      waste: plantJobs("waste", r.works.waste),
+    });
+    const stab = rows.map((r) => r.stability);
+    const waves = rows.filter((r) => r.unrest.wave && r.unrest.wave.started === r.year).length;
+    const jb = before ? jobs(before) : null;
+    const ja = live ? jobs(live) : null;
+    console.log(
+      plan.name.padEnd(26) + " stab avg " + (stab.reduce((a, b) => a + b, 0) / stab.length).toFixed(1) + " min " + Math.min(...stab) + " end " + last.stability +
+        " | u end " + (last.unemployment * 100).toFixed(1) + "% max " + (Math.max(...rows.map((r) => r.unemployment)) * 100).toFixed(1) + "%" +
+        " | pop " + last.population + " | rsv " + (last.treasury / 1e6).toFixed(0) + "m debt " + (last.debt / 1e6).toFixed(0) + "m | waves " + waves +
+        " | short yrs P/W/Wa " + short("power") + "/" + short("water") + "/" + short("waste") + " (after y" + from + ": " + shortAfter("power", from) + "/" + shortAfter("water", from) + "/" + shortAfter("waste", from) + ")" +
+        " | min cover P/W/Wa " + (minCover("power") * 100).toFixed(0) + "/" + (minCover("water") * 100).toFixed(0) + "/" + (minCover("waste") * 100).toFixed(0) + "%" +
+        " | pilot spend " + (pilotSpend / 1e6).toFixed(0) + "m | paused yrs " + paused + " (crews " + crewShort + ") | yrs over crews " + overCrews +
+        (live && before && jb && ja
+          ? " | live y" + live.year + ": u " + (before.unemployment * 100).toFixed(1) + "->" + (live.unemployment * 100).toFixed(1) + "% stab " + before.stability + "->" + live.stability + " plant jobs P " + jb.power + "->" + ja.power + " W " + jb.water + "->" + ja.water + " Wa " + jb.waste + "->" + ja.waste
+          : "") +
+        " | end plant jobs P/W/Wa " + jobs(last).power + "/" + jobs(last).water + "/" + jobs(last).waste,
+    );
+    if (milestones) {
+      for (const m of marks) {
+        const r = rows.find((x) => x.year === m);
+        if (!r) continue;
+        const b = asUtilitiesAuto(r.utilitiesAuto);
+        console.log(
+          "    y" + String(m).padEnd(3) + " stab " + String(r.stability).padStart(3) + " u " + (r.unemployment * 100).toFixed(1).padStart(4) + "% pop " + String(r.population).padStart(7) + " rsv " + (r.treasury / 1e6).toFixed(0).padStart(7) + "m" +
+            " cover P/W/Wa " + Math.round((r.covers?.power ?? 1) * 100) + "/" + Math.round((r.covers?.water ?? 1) * 100) + "/" + Math.round((r.covers?.waste ?? 1) * 100) + "%" +
+            " pilot " + b.power.phase[0] + b.water.phase[0] + b.waste.phase[0] + " spend " + ((r.spend.utilitiesAuto ?? 0) / 1e6).toFixed(1) + "m cpi " + Math.round(r.priceIndex) + " crews " + crewsSummary(r).used + "/" + crewsSummary(r).available,
+        );
+      }
+    }
+    continue;
   }
   const stab = rows.map((r) => r.stability);
   const avg = stab.reduce((a, b) => a + b, 0) / stab.length;

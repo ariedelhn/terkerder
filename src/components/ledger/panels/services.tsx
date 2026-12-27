@@ -363,7 +363,7 @@ export function PowerCard({
               ))}
           </p>
           <p className="text-sm text-subtle tabular-nums">
-            {plantJobs("power", plant, energy)} government jobs ·{" "}
+            {plantJobs("power", plant, energy)} Energy jobs ·{" "}
             {formatMarks(serviceBill(ledger.works, energy).power * cola)} a year
             {fuel > 0 ? `, ${formatMarks(fuel * cola)} of it imported oil` : ""}
           </p>
