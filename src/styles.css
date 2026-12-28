@@ -244,3 +244,29 @@
     max-width: min(44rem, calc(100dvh - var(--hud-top, 0px) - var(--hud-bottom, 0px) - 4rem));
   }
 }
+
+/* Books tab (roadmap #8): chart and breakdown stack on phones and in the desktop side panel,
+   and sit side by side when the panel itself is wide enough (tablet portrait). */
+.books-split {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 36rem) {
+  .books-split {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+#ledger-panel {
+  container-type: inline-size;
+}
+
+/* Landscape tablets and desktop: give the Books side panel more room for its chart. */
+@media (min-width: 960px) and (orientation: landscape) {
+  .screen-panel[data-books="true"] {
+    width: clamp(34rem, 52vw, 46rem);
+  }
+  .screen-panel[data-books="true"] .books-split {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}

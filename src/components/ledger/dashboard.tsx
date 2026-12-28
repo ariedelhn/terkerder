@@ -58,7 +58,7 @@ const menuItems: { id: Tab; label: string }[] = [
   { id: "people", label: "People" },
   { id: "figures", label: "Figures" },
   { id: "charts", label: "Charts" },
-  { id: "expenses", label: "Expenses" },
+  { id: "expenses", label: "Books" },
 ];
 
 export function Dashboard() {
@@ -471,6 +471,7 @@ export function Dashboard() {
               className="screen-panel pointer-events-auto absolute inset-x-2 top-2 bottom-2 mx-auto flex max-w-md flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0c1218]/80 shadow-xl"
               aria-label={panelTitle}
               data-testid="screen-panel"
+              data-books={game.tab === "expenses" ? "true" : undefined}
             >
               <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-1.5">
                 <h2 className="text-lg font-semibold">{panelTitle}</h2>
