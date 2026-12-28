@@ -499,7 +499,13 @@ function settle(
   // Tax hikes sting in the year they bite and fade over two or three years; cuts earn a small bump.
   const taxStep = taxChange(cleanPolicies(state.enacted ?? state.policies), policies);
   const taxAnger = Math.round(((unrest0.taxAnger ?? 0) * TAX_ANGER_FADE + taxStep.anger) * 10) / 10;
-  const strain = newcomerStrain(migration, population, policies.gates === "open");
+  const strain = newcomerStrain(
+    migration,
+    population,
+    policies.gates === "open",
+    withCrews.unemployment,
+    pressure,
+  );
   const rent = rentPain(homePrice({ migration }));
   const shortYears = nextShortYears(covers, state.shortYears);
   const air = pollutionMood(
@@ -1081,6 +1087,20 @@ function nextStability(
   }
   // Crowding and a heavy police hand.
   delta += fiscal.social ?? 0;
+  // Healthy-city stability recovery: when basics are genuinely sound, a dipped city
+  // gently recovers back toward 70 instead of staying stuck or bleeding down.
+  const coversOk = worstCover(prev.covers ?? { power: 1, water: 1, waste: 1 }) >= 1 && outages.total === 0;
+  const healthy =
+    prev.stability < 70 &&
+    u < 0.07 &&
+    coversOk &&
+    treasury >= 0 &&
+    !fiscal.austerity &&
+    !fiscal.rescued &&
+    econ.realWage >= prevReal * 0.97;
+  if (healthy) {
+    delta += Math.min(2, (70 - prev.stability) * 0.08);
+  }
   const shock =
     newTechCount >= 3 ||
     fiscal.austerity ||

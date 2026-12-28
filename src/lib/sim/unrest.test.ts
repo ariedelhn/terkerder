@@ -4,6 +4,7 @@ import {
   advance,
   crowdingPenalty,
   freshUnrest,
+  newcomerStrain,
   nextMigration,
   nextUnrest,
   openingMigration,
@@ -249,4 +250,85 @@ test("a double-tier drop starts one wave at the worst line", () => {
   assert.equal(step.unrest.flare?.line, 60);
   assert.equal(step.unrest.flare?.punished, true);
   assert.deepEqual(step.unrest.fired.slice(0, 3), [70, 65, 60]);
+});
+
+test("newcomerStrain: brief initial adjustment fades, and ongoing strain gates on unemployment or crowding", () => {
+  const baseMig = { newcomers: 1500, housing: 80_000, gateRamp: 1, price: 95, openYears: 1 };
+  const pop = 75_000; // 2% newcomer share, housing pressure 0.9375
+
+  // Initial adjustment fades cleanly over the first 3 open years when basics are healthy.
+  assert.equal(newcomerStrain({ ...baseMig, openYears: 1 }, pop, true, 0.03, 0.94), 1.5);
+  assert.equal(newcomerStrain({ ...baseMig, openYears: 2 }, pop, true, 0.03, 0.94), 1.0);
+  assert.equal(newcomerStrain({ ...baseMig, openYears: 3 }, pop, true, 0.03, 0.94), 0.5);
+  assert.equal(newcomerStrain({ ...baseMig, openYears: 4 }, pop, true, 0.03, 0.94), 0);
+  assert.equal(newcomerStrain({ ...baseMig, openYears: 10 }, pop, true, 0.06, 1.0), 0);
+
+  // High unemployment brings realistic ongoing newcomer strain.
+  const highUnemp = newcomerStrain({ ...baseMig, openYears: 6 }, pop, true, 0.14, 0.95);
+  assert.ok(highUnemp >= 2.5 && highUnemp <= 3.5, `expected high-unemployment strain, got ${highUnemp}`);
+
+  // Crowded housing brings realistic ongoing newcomer strain even when unemployment is low.
+  const crowded = newcomerStrain({ ...baseMig, openYears: 6 }, pop, true, 0.03, 1.06);
+  assert.ok(crowded >= 2.5 && crowded <= 3.5, `expected crowded-housing strain, got ${crowded}`);
+
+  // Multi-year open-gates run with home building, public works, and utilities kept up does not bleed to 0.
+  let s = openingState();
+  for (let y = 2; y <= 18; y += 1) {
+    if (y === 3) s = { ...s, policies: { ...s.policies, gates: "open", homebuild: "some" } };
+    if (y === 5) s = { ...s, policies: { ...s.policies, works: true } };
+    s = advance(keepUp(s));
+  }
+  assert.ok(s.stability >= 65, `healthy open-gates city should stay stable, got ${s.stability}`);
+});
+
+test("healthy-city stability recovery: pulls a dipped healthy city toward 70, but never rescues mismanaged cities", () => {
+  // Healthy dipped city: stability 58, low unemployment, full utilities, solid treasury.
+  const base = keepUp(openingState());
+  const dippedHealthy: Ledger = {
+    ...base,
+    stability: 58,
+    treasury: 100_000_000,
+    policies: { ...base.policies, works: true },
+  };
+  let s = dippedHealthy;
+  for (let i = 0; i < 6; i += 1) {
+    s = advance(keepUp(s));
+  }
+  assert.ok(s.stability > dippedHealthy.stability + 4, `expected gentle recovery from 58, got ${s.stability}`);
+  assert.ok(s.stability <= 75, `expected gentle pull toward 70, got ${s.stability}`);
+
+  // High unemployment (>= 7%) blocks recovery.
+  const highUnempCity: Ledger = {
+    ...dippedHealthy,
+    policies: { ...dippedHealthy.policies, works: false, taxCorp: "high", taxCommerce: "high" },
+    sectors: dippedHealthy.sectors.map((row) => ({ ...row, employed: Math.round(row.employed * 0.85) })),
+    unemployment: 0.14,
+  };
+  const afterHighUnemp = advance(keepUp(highUnempCity));
+  assert.ok(afterHighUnemp.unemployment >= 0.07, `expected high unemployment, got ${afterHighUnemp.unemployment}`);
+  assert.ok(afterHighUnemp.stability <= dippedHealthy.stability, `high unemployment should block recovery: ${afterHighUnemp.stability}`);
+
+  // Utility outage blocks recovery.
+  const outageCity: Ledger = {
+    ...dippedHealthy,
+    covers: { power: 0.85, water: 1, waste: 1 },
+    works: {
+      ...dippedHealthy.works,
+      power: { ...dippedHealthy.works.power, plants: 2 },
+    },
+    energy: {
+      ...dippedHealthy.energy,
+      fleet: { ...dippedHealthy.energy.fleet, oil: { crew: 2, auto: 0 } },
+    },
+  };
+  const afterOutage = advance(outageCity);
+  assert.ok(afterOutage.stability <= dippedHealthy.stability, `outage should block recovery: ${afterOutage.stability}`);
+
+  // Austerity / overdraft blocks recovery.
+  const overdraftCity: Ledger = {
+    ...dippedHealthy,
+    treasury: -50_000_000,
+  };
+  const afterOverdraft = advance(overdraftCity);
+  assert.ok(afterOverdraft.stability < dippedHealthy.stability, `overdraft should block recovery: ${afterOverdraft.stability}`);
 });

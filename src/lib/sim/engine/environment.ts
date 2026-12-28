@@ -60,8 +60,16 @@ export function newcomerStrain(
   migration: MigrationState,
   population: number,
   gatesOpen: boolean,
+  unemployment = 0,
+  housingPressure = 1,
 ): number {
   const share = migration.newcomers / Math.max(1, population);
-  const early = gatesOpen && (migration.openYears ?? 0) <= 2 ? 1.5 : 0;
-  return Math.min(3.5, share * 150) + early;
+  const openYears = migration.openYears ?? 0;
+  // Brief initial-adjustment bump when gates first open, fading cleanly over the first 3 open years.
+  const early = !gatesOpen ? 0 : openYears <= 1 ? 1.5 : openYears === 2 ? 1.0 : openYears === 3 ? 0.5 : 0;
+  // Ongoing newcomer strain scales with actual struggle: joblessness above 6% or housing crowding above 100%.
+  const jobStruggle = clamp((unemployment - 0.06) / 0.08, 0, 1);
+  const homeStruggle = clamp((housingPressure - 1) / 0.06, 0, 1);
+  const struggle = clamp(jobStruggle + homeStruggle, 0, 1);
+  return Math.min(3.5, share * 150) * struggle + early;
 }
