@@ -451,6 +451,10 @@ export type YearMark = {
   income?: IncomeParts;
   /** Spending groups for this year (roadmap #8). Missing on years saved before they existed. */
   spendGroups?: SpendGroups;
+  /** Housing stock: people the city's homes can hold (roadmap #9). Missing on years saved before it was recorded. */
+  housing?: number;
+  /** Recent arrivals still settling (roadmap #9). Missing on years saved before it was recorded. */
+  newcomers?: number;
 };
 
 export type AiState = {

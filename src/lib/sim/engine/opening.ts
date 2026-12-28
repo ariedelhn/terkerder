@@ -201,6 +201,9 @@ export function snapshot(state: Ledger): YearMark {
     income: asIncomeParts(state.income),
     // Opening census: no year has closed, so nothing was spent yet.
     spendGroups: state.hasClosedYear ? spendGroups(state.spend) : spendGroups(emptySpend()),
+    // Indicator only (roadmap #9): lets charts show housing supply by bracket for past years.
+    housing: state.migration?.housing,
+    newcomers: state.migration?.newcomers,
   };
 }
 

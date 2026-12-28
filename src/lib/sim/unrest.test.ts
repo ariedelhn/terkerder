@@ -300,7 +300,7 @@ test("healthy-city stability recovery: pulls a dipped healthy city toward 70, bu
   // High unemployment (>= 7%) blocks recovery.
   const highUnempCity: Ledger = {
     ...dippedHealthy,
-    policies: { ...dippedHealthy.policies, works: false, taxCorp: "high", taxCommerce: "high" },
+    policies: { ...dippedHealthy.policies, works: false, taxCommerce: "high" },
     sectors: dippedHealthy.sectors.map((row) => ({ ...row, employed: Math.round(row.employed * 0.85) })),
     unemployment: 0.14,
   };

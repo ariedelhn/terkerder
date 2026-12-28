@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { advance, openingState, waveFor, type Ledger } from "./engine.ts";
-import { advisors, energyAdvice, nextProtestLine, robotAdvice, stabilityAdvice, treasuryAdvice } from "./advisors.ts";
+import { advisors, energyAdvice, nextProtestLine, robotAdvice, stabilityAdvice, treasuryAdvice, urbanPlannerAdvice } from "./advisors.ts";
+import { housingBracketsOf } from "./engine.ts";
 
 function closed(): Ledger {
   return advance(openingState());
@@ -146,4 +147,100 @@ test("Tomás and Marisol name water and waste shortfalls", () => {
   const comfy = stabilityAdvice({ ...city, stability: 90, covers: { power: 0.95, water: 1, waste: 1 }, shortYears: { power: 1, water: 0, waste: 0 } });
   assert.equal(comfy.status, "calm");
   assert.ok(comfy.tips.some((tip) => /blackout/i.test(tip)));
+});
+
+test("urban planner: Elena Vasquez is ready for Step B but not yet in the card list", () => {
+  const list = advisors(closed());
+  assert.equal(list.length, 5);
+  assert.ok(!list.some((a) => (a.id as string) === "urban"));
+  const elena = urbanPlannerAdvice(closed());
+  assert.equal(elena.id, "urban");
+  assert.equal(elena.name, "Elena Vasquez");
+  assert.equal(elena.role, "Urban Planner");
+});
+
+test("urban planner is calm when every bracket has a home it can afford", () => {
+  const elena = urbanPlannerAdvice(closed());
+  assert.equal(elena.status, "calm");
+  assert.equal(elena.tips.length, 1);
+  assert.match(elena.tips[0]!, /^Every wealth bracket has a home it can afford\. Poor \d+%, middle \d+%, wealthy \d+%\.$/);
+});
+
+test("urban planner watches when the poor are a little short, and names the shortage", () => {
+  const city = closed();
+  const watch: Ledger = { ...city, migration: { ...city.migration, housing: city.population, price: 112 } };
+  const h = housingBracketsOf(watch);
+  assert.ok(h.brackets.poor.availability < 100 && h.brackets.poor.availability >= 90, String(h.brackets.poor.availability));
+  const elena = urbanPlannerAdvice(watch);
+  assert.equal(elena.status, "watch");
+  assert.equal(elena.tightest, "poor");
+  assert.equal(elena.tips.length, 2);
+  assert.match(elena.tips[0]!, /^Poor households have homes for \d+% of those who need one \(about [\d,]+ short\)\. Home prices are \d+\.$/);
+  assert.ok(elena.tips[0]!.includes(`${Math.round(h.brackets.poor.availability)}%`));
+});
+
+test("urban planner alerts when a bracket is under 90% or the city is crowded past 105%", () => {
+  const city = closed();
+  const tight: Ledger = { ...city, migration: { ...city.migration, housing: Math.round(city.population * 0.9), price: 150 } };
+  const elena = urbanPlannerAdvice(tight);
+  assert.equal(elena.status, "alert");
+  assert.match(elena.tips[0]!, /Poor households have homes for/);
+
+  // Crowded past 105% is an alert even if availability stays high.
+  const crowded: Ledger = { ...city, population: city.population, migration: { ...city.migration, housing: Math.round(city.population / 1.06), price: 60 } };
+  const hc = housingBracketsOf(crowded);
+  assert.ok(hc.pressure > 1.05);
+  assert.equal(urbanPlannerAdvice(crowded).status, "alert");
+});
+
+test("urban planner lever: suggests home building when off, stepping up from some, and machines or works when big", () => {
+  const city = closed();
+  const tightMig = { ...city.migration, housing: Math.round(city.population * 0.95), price: 120 };
+  const off = urbanPlannerAdvice({ ...city, migration: tightMig, policies: { ...city.policies, homebuild: "off" } });
+  assert.match(off.tips[1]!, /City home building is off\. "Some" adds 0\.7% homes a year for .+ and 1 Build crew; "big" adds 1\.4%/);
+
+  const some = urbanPlannerAdvice({ ...city, migration: tightMig, policies: { ...city.policies, homebuild: "some" } });
+  assert.match(some.tips[1]!, /set to "some"\. Moving to "big"/);
+
+  const big = urbanPlannerAdvice({
+    ...city,
+    migration: tightMig,
+    policies: { ...city.policies, homebuild: "big", works: false },
+    techs: { ...city.techs, housing: { ...city.techs.housing, on: false } },
+  });
+  assert.match(big.tips[1]!, /already on "big"\. Next: Site machines/);
+  assert.match(big.tips[1]!, /public works/);
+});
+
+test("urban planner points at affordability, not supply, when homes are spare but prices are high", () => {
+  const city = closed();
+  const spare: Ledger = { ...city, migration: { ...city.migration, housing: Math.round(city.population * 1.02), price: 190 } };
+  const h = housingBracketsOf(spare);
+  assert.ok(h.pressure < 1);
+  assert.ok(h.brackets.poor.availability < 100, String(h.brackets.poor.availability));
+  const elena = urbanPlannerAdvice(spare);
+  assert.notEqual(elena.status, "calm");
+  assert.match(elena.tips[1]!, /Homes are not the shortage/);
+  assert.match(elena.tips[1]!, /stipend/i);
+});
+
+test("urban planner tips never contain broken numbers, and reading them changes nothing", () => {
+  let s = openingState();
+  for (let i = 0; i < 30; i++) {
+    s = advance({ ...s, policies: { ...s.policies, gates: "open" } });
+    const before = JSON.stringify(s);
+    const elena = urbanPlannerAdvice(s);
+    assert.equal(JSON.stringify(s), before);
+    assert.ok(["calm", "watch", "alert"].includes(elena.status));
+    assert.ok(elena.tips.length >= 1 && elena.tips.length <= 2);
+    for (const tip of elena.tips) assert.ok(!/NaN|undefined|Infinity/.test(tip), tip);
+  }
+});
+
+test("urban planner handles a legacy city without migration detail", () => {
+  const city = closed();
+  const legacy = { ...city, migration: undefined } as unknown as Ledger;
+  const elena = urbanPlannerAdvice(legacy);
+  assert.ok(["calm", "watch", "alert"].includes(elena.status));
+  for (const tip of elena.tips) assert.ok(!/NaN|undefined|Infinity/.test(tip), tip);
 });

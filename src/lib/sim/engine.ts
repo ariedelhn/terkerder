@@ -215,6 +215,21 @@ export {
   nextMigration,
 } from "./engine/housing.ts";
 export {
+  BRACKET_HEADCOUNT,
+  BRACKET_ORDER,
+  BRACKET_LABEL,
+  BRACKET_RELATIVE_INCOME,
+  HOUSING_AFFORD,
+  affordableShare,
+  housingByBracket,
+  housingBracketsOf,
+  housingBracketsOfMark,
+  housingBracketSeries,
+  type BracketHousing,
+  type HousingBrackets,
+  type HousingInputs,
+} from "./engine/housing-brackets.ts";
+export {
   stageService,
   stagePower,
   retireOil,

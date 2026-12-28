@@ -19,6 +19,12 @@ import {
   asShortYears,
   crewsSummary,
   crowdingPenalty,
+  AUTO_BUILD_SPEED,
+  BRACKET_LABEL,
+  HOMEBUILD,
+  homebuildCost,
+  homebuildCrews,
+  housingBracketsOf,
   homePrice,
   housingPressure,
   rentPain,
@@ -27,6 +33,8 @@ import {
   serviceOutlook,
   utilityShortPain,
   waveDamage,
+  type Bracket,
+  type HousingBrackets,
   type Ledger,
   type SectorId,
 } from "./engine.ts";
@@ -461,6 +469,107 @@ export function historianAdvice(ledger: Ledger): Advisor {
     role: HISTORIAN_ROLE,
     status: book.status,
     tips: [book.highlight],
+  };
+}
+
+export const URBAN_PLANNER_NAME = "Elena Vasquez";
+export const URBAN_PLANNER_ROLE = "Urban Planner";
+
+/** Elena's advice. Kept apart from `Advisor` so the card list and portraits stay unchanged until Step B. */
+export type UrbanPlannerAdvice = {
+  id: "urban";
+  name: string;
+  role: string;
+  status: AdvisorStatus;
+  tips: string[];
+  /** Bracket with the lowest availability this year. */
+  tightest: Bracket;
+  housing: HousingBrackets;
+};
+
+const avail = (n: number) => `${Math.round(n)}%`;
+const people = (n: number) => formatInt(Math.max(0, Math.round(n)));
+const priceText = (n: number) => String(Math.round(n));
+const plural = (b: Bracket) => (b === "middle" ? "Middle-class households" : `${BRACKET_LABEL[b]} households`);
+
+/** Worst bracket decides: Calm if every bracket has >= 100%, Watch if the lowest is 90-100%, Alert below 90% or if the city is crowded past 105%. */
+export function urbanPlannerStatus(housing: HousingBrackets): AdvisorStatus {
+  const lowest = housing.brackets[housing.tightest].availability;
+  if (lowest < 90 || housing.pressure > 1.05) return "alert";
+  if (lowest < 100) return "watch";
+  return "calm";
+}
+
+function buildLever(ledger: Ledger, housing: HousingBrackets): string {
+  const program = asHomebuild(ledger.policies.homebuild);
+  const machines = Boolean(ledger.techs?.housing?.on);
+  const spare = housing.pressure < 1;
+  const price = housing.homePrice;
+  const poor = housing.brackets.poor;
+  const middle = housing.brackets.middle;
+  const affordabilityBinds =
+    spare && price > 100 && (poor.affordableShare < 0.999 || middle.affordableShare < 0.999) &&
+    (poor.short > 0 || middle.short > 0 || poor.availability < 100 || middle.availability < 100);
+
+  if (affordabilityBinds) {
+    const stipend = ledger.policies.stipend
+      ? "The stipend is already on; keeping it on helps those incomes."
+      : "A stipend helps those incomes reach a home.";
+    return `Homes are not the shortage: the city has homes for ${people(housing.stock)} people and ${people(housing.population)} live here. Prices are: at a home price index of ${priceText(price)}, poor households can afford ${avail(poor.affordableShare * 100)} of homes. ${stipend}`;
+  }
+
+  if (program === "off") {
+    const some = homebuildCost({ homebuild: "some" }, ledger.population, ledger.techs);
+    const big = homebuildCost({ homebuild: "big" }, ledger.population, ledger.techs);
+    return `City home building is off. "Some" adds ${formatPct(HOMEBUILD.some.build * (machines ? AUTO_BUILD_SPEED : 1))} homes a year for ${formatMarks(some)} and ${homebuildCrews({ homebuild: "some" })} Build crew; "big" adds ${formatPct(HOMEBUILD.big.build * (machines ? AUTO_BUILD_SPEED : 1))} for ${formatMarks(big)} and ${homebuildCrews({ homebuild: "big" })} crews.`;
+  }
+  if (program === "some") {
+    const extra = homebuildCost({ homebuild: "big" }, ledger.population, ledger.techs) - homebuildCost({ homebuild: "some" }, ledger.population, ledger.techs);
+    return `City home building is set to "some". Moving to "big" doubles the yearly build, for ${formatMarks(extra)} more a year and ${homebuildCrews({ homebuild: "big" })} Build crews.`;
+  }
+  const options: string[] = [];
+  if (!machines) options.push("Site machines build homes 50% faster and cut the city's building cost");
+  if (!ledger.policies.works) options.push("public works adds 0.4% more homes a year");
+  if (options.length === 0) {
+    return `City home building is already on "big", with Site machines and public works. Building is at full speed; more homes will arrive over the next few years.`;
+  }
+  return `City home building is already on "big". Next: ${options.join("; ")}.`;
+}
+
+/**
+ * Elena Vasquez, Urban Planner (roadmap #9). Reads housing by bracket; changes nothing in the simulation.
+ * Not yet part of `advisors()`: Step B adds her card and portrait.
+ */
+export function urbanPlannerAdvice(ledger: Ledger): UrbanPlannerAdvice {
+  const housing = housingBracketsOf(ledger);
+  const status = urbanPlannerStatus(housing);
+  const tips: string[] = [];
+  if (status === "calm") {
+    tips.push(
+      `Every wealth bracket has a home it can afford. Poor ${avail(housing.brackets.poor.availability)}, middle ${avail(housing.brackets.middle.availability)}, wealthy ${avail(housing.brackets.rich.availability)}.`,
+    );
+  } else {
+    const tight = housing.brackets[housing.tightest];
+    const who = plural(tight.bracket);
+    if (tight.availability < 100) {
+      tips.push(
+        `${who} have homes for ${avail(tight.availability)} of those who need one (about ${people(tight.short)} short). Home prices are ${priceText(housing.homePrice)}.`,
+      );
+    } else {
+      tips.push(
+        `The city is crowded: ${people(housing.population)} people and homes for ${people(housing.stock)}. ${who} are the tightest bracket at ${avail(tight.availability)}. Home prices are ${priceText(housing.homePrice)}.`,
+      );
+    }
+    tips.push(buildLever(ledger, housing));
+  }
+  return {
+    id: "urban",
+    name: URBAN_PLANNER_NAME,
+    role: URBAN_PLANNER_ROLE,
+    status,
+    tips: tips.slice(0, 2),
+    tightest: housing.tightest,
+    housing,
   };
 }
 
