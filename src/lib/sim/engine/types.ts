@@ -206,6 +206,53 @@ export type IndustryYear = [number, number, number, number];
 /** Per-industry yearly snapshot, in SECTORS order. */
 export type IndustryHistory = IndustryYear[];
 
+/**
+ * Where the city's income came from in one closed year (roadmap #8), in nominal coins.
+ * Both views add up to that year's taxRevenue:
+ * wage + heavy + commerce + profitOwnership + aiLevyTech + automationTax, and
+ * rich + middle + poor + (the same business taxes).
+ * Industry lines can be negative when a low industry or tech tax works as a subsidy.
+ */
+export type IncomeParts = {
+  /** Wage income tax paid by the wealthy (38% weight of the wage base). */
+  rich: number;
+  /** Wage income tax paid by the middle class (47% weight). */
+  middle: number;
+  /** Wage income tax paid by the poor (15% weight). */
+  poor: number;
+  /** Wage income tax from all citizens: rich + middle + poor. */
+  wage: number;
+  /** Heavy industry tax (food, transport, energy). */
+  heavy: number;
+  /** Commerce and shops tax (services). */
+  commerce: number;
+  /** Profit tax from who owns the machines (firms, city, or citizens). */
+  profitOwnership: number;
+  /** AI levy plus the tech/AI firms tax, both charged on machine profit. */
+  aiLevyTech: number;
+  /** Automation tax from private industries set to "tax". */
+  automationTax: number;
+};
+
+/**
+ * The city's spending in one closed year, grouped into six lines (roadmap #8), nominal coins.
+ * Taken from the final books after any austerity cuts; the six add up to spending.
+ */
+export type SpendGroups = {
+  /** Standing services, police, and the public works office. */
+  staff: number;
+  /** Utility running costs plus autopilot fees, minus automated city-service savings. */
+  utilities: number;
+  /** Jobless stipend and citizen dividend. */
+  support: number;
+  /** Public works, retraining, public hiring, and automation subsidies. */
+  jobs: number;
+  /** Plant construction, home building, and energy research. */
+  building: number;
+  /** Loan interest and principal. */
+  debt: number;
+};
+
 export type SectorSnap = {
   id: SectorId;
   employed: number;
@@ -400,6 +447,10 @@ export type YearMark = {
   industries?: IndustryHistory;
   /** Demand record for this year. Missing on years saved before demand curves existed. */
   demand?: DemandYear;
+  /** Income breakdown for this year (roadmap #8). Missing on years saved before it existed. */
+  income?: IncomeParts;
+  /** Spending groups for this year (roadmap #8). Missing on years saved before they existed. */
+  spendGroups?: SpendGroups;
 };
 
 export type AiState = {
@@ -477,6 +528,8 @@ export type Ledger = {
   demand?: DemandBook;
   /** Automation tax collected from taxed private industries this year. Missing on older saves. */
   automationTax?: number;
+  /** Income breakdown for the latest closed year (roadmap #8). Missing on older saves. */
+  income?: IncomeParts;
   /** This year's AI and labor detail: youth jobless, frozen hiring, public jobs, downshift. */
   jobs: JobsView;
   /** Protest waves: lines crossed, the cooldown, and any wave still hurting business. */
@@ -567,6 +620,8 @@ export type Project = {
   profit: number;
   /** Demand and spending power computed for this year (roadmap #4). */
   demand: DemandBook;
+  /** Income breakdown for this year (roadmap #8). */
+  income: IncomeParts;
   realWage: number;
   firmPaid: FirmPaid;
   transition: Transition;

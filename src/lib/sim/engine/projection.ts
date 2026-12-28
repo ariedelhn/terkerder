@@ -1,5 +1,6 @@
 import type { EnergyState } from "../energy.ts";
 import { programCosts, spendTotal } from "./budget.ts";
+import { incomeParts } from "./books-breakdown.ts";
 import {
   AI_GDP_WEIGHT,
   CITIZEN_PAYOUT,
@@ -494,6 +495,22 @@ export function project(args: {
     output,
   };
 
+  // Books charts (roadmap #8): split this year's tax income. Bookkeeping only.
+  const incomeGateRamp =
+    args.extra?.gateRamp ??
+    (args.policies.gates === "open" ? 1 : args.policies.gates === "tight" ? -1 : 0);
+  const income = incomeParts({
+    sectors: pricedSectors,
+    policies: args.policies,
+    profit: priced.profit,
+    automationTax: args.automationTax ?? 0,
+    taxRevenue: priced.taxRevenue,
+    year: args.year,
+    gateRamp: incomeGateRamp,
+    jobRamp: args.extra?.jobRamp ?? 1,
+    cut: args.extra?.cut,
+  });
+
   return {
     jobs,
     youthGap,
@@ -515,6 +532,7 @@ export function project(args: {
     goodsRatio,
     profit: priced.profit,
     demand: demandBook,
+    income,
     realWage: priceIndex > 0 ? priced.avgWage / (priceIndex / PRICE_CENSUS) : priced.avgWage,
     firmPaid: priced.firmPaid,
     transition: {

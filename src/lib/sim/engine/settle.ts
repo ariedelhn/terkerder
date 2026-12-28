@@ -569,6 +569,7 @@ function settle(
       : { ...industry, stance: { ...industry0.stance }, civic: { ...industry0.civic } },
     automationTax: money.tax,
     demand: withCrews.demand,
+    income: withCrews.income,
     works: syncWorksStaged(finalWorks, finalProjects),
     projects: finalProjects,
     utilitiesAuto: book

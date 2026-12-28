@@ -1,6 +1,12 @@
 import { asEnergy, freshEnergy } from "../energy.ts";
 import { formatInt, formatPct } from "../format.ts";
 import { emptySpend } from "./budget.ts";
+import {
+  asIncomeParts,
+  asSpendGroups,
+  rebuildLatestIncome,
+  spendGroups,
+} from "./books-breakdown.ts";
 import { asProjects, syncWorksStaged } from "./projects.ts";
 import {
   AI_GDP_WEIGHT,
@@ -122,6 +128,7 @@ export function openingState(charter: CharterId = "census"): Ledger {
     utilitiesAuto: freshUtilitiesAuto(),
     automationTax: 0,
     demand: census.demand ?? normalDemand(),
+    income: census.income,
     jobs: census.jobs,
     unrest: freshUnrest(),
     migration: openingMigration(BASE_POP),
@@ -191,6 +198,9 @@ export function snapshot(state: Ledger): YearMark {
     wasteCost: bill.waste,
     industries: state.industry ? industryHistory(state.industry, state.sectors) : undefined,
     demand: state.demand ? demandYear(state.demand) : undefined,
+    income: asIncomeParts(state.income),
+    // Opening census: no year has closed, so nothing was spent yet.
+    spendGroups: state.hasClosedYear ? spendGroups(state.spend) : spendGroups(emptySpend()),
   };
 }
 
@@ -271,6 +281,15 @@ export function ensureTrail(state: TrailInput): Ledger {
   const utilitiesAuto = asUtilitiesAuto(state.utilitiesAuto);
   const demand = asDemand(state.demand);
   const rawHistory = state.history?.length ? state.history : [];
+  // Books charts (roadmap #8): older saves have no breakdowns. Fill the latest closed year from the
+  // saved city when possible; older years stay missing and the charts start where the breakdown does.
+  const savedIncome = asIncomeParts(state.income);
+  const latestIncome =
+    savedIncome ??
+    rebuildLatestIncome({ ...state, policies, enacted, migration: asMigration(state.migration, state.population, policies.gates) } as Ledger);
+  const latestGroups = state.hasClosedYear
+    ? spendGroups({ ...emptySpend(), ...state.spend })
+    : spendGroups(emptySpend());
   const history = rawHistory.map((mark, index, all) => {
     const isCurrent = index === all.length - 1 && mark.year === state.year;
     const laborForce =
@@ -285,8 +304,12 @@ export function ensureTrail(state: TrailInput): Ledger {
       (isLatest && state.sectors ? industryHistory(industry, state.sectors) : undefined);
     const markDemand =
       asDemandYear(mark.demand) ?? (isLatest && state.demand ? demandYear(demand) : undefined);
+    const markIncome = asIncomeParts(mark.income) ?? (isLatest ? latestIncome : undefined);
+    const markGroups = asSpendGroups(mark.spendGroups) ?? (isLatest ? latestGroups : undefined);
     return {
       ...mark,
+      income: markIncome,
+      spendGroups: markGroups,
       demand: markDemand,
       industries,
       laborForce,
@@ -334,6 +357,7 @@ export function ensureTrail(state: TrailInput): Ledger {
     covers,
     shortYears: asShortYears(state.shortYears),
     spend: { ...emptySpend(), ...state.spend },
+    income: latestIncome,
     shadow: state.shadow
       ? {
           ...state.shadow,
