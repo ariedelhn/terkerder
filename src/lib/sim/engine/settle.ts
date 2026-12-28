@@ -1038,10 +1038,15 @@ function nextStability(
     const shock = newTechCount * (0.75 - support * 0.6) + Math.max(0, u - 0.07) * (22 * (1 - support));
     delta -= Math.min(7.5 - support * 5.5, shock);
   }
-  if (fiscal.rescued) delta -= 2 + Math.min(10, fiscal.taken * 2);
+  // Borrowing is not itself a grievance. People notice emergency loans only a little,
+  // and they notice debt when its yearly bill eats a large share of tax revenue.
+  if (fiscal.rescued) delta -= 1;
   if (fiscal.austerity) delta -= 6;
+  const debtBill = (econ.spend.interest ?? 0) + (econ.spend.principal ?? 0);
+  const debtBurden = econ.taxRevenue > 0 ? debtBill / econ.taxRevenue : debtBill > 0 ? 1 : 0;
+  if (debtBurden > 0.3) delta -= Math.min(4, (debtBurden - 0.3) * 10);
   if (fiscal.debt > LOAN_SIZE) {
-    delta -= Math.min(18, (fiscal.debt - LOAN_SIZE) / 50_000_000);
+    delta -= Math.min(6, (fiscal.debt - LOAN_SIZE) / 150_000_000);
   }
   if (treasury < 0) delta -= 4 + Math.min(12, -treasury / 8_000_000);
   const prevReal = prev.realWage || prev.avgWage;
@@ -1066,15 +1071,19 @@ function nextStability(
   );
   delta -= outages.total;
   if (prev.crime > 22) delta -= (prev.crime - 22) * 0.09;
-  if (prev.protest) delta -= 5;
+  // An active protest keeps dragging stability down while people are still hurting.
+  // When jobs are there, or lost income is replaced, the drag is lighter so a city
+  // that fixed the cause can calm down.
+  if (prev.protest) {
+    const eased = u <= 0.09 || support >= 0.45;
+    delta -= eased ? 1.5 : 5;
+  }
   // Crowding and a heavy police hand.
   delta += fiscal.social ?? 0;
   const shock =
     newTechCount >= 3 ||
-    fiscal.rescued ||
-    fiscal.taken >= 2 ||
     fiscal.austerity ||
-    fiscal.debt > 400_000_000 ||
+    debtBurden > 0.45 ||
     treasury < 0 ||
     infl > 0.1;
   delta = clamp(delta, shock ? -20 : -12, 8);
