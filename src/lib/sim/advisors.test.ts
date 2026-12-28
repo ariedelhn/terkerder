@@ -8,9 +8,9 @@ function closed(): Ledger {
   return advance(openingState());
 }
 
-test("five advisors, each with a status and one or two tips", () => {
+test("six advisors, each with a status and one or two tips", () => {
   const list = advisors(closed());
-  assert.deepEqual(list.map((a) => a.id), ["stability", "robot", "energy", "treasury", "historian"]);
+  assert.deepEqual(list.map((a) => a.id), ["stability", "urban", "robot", "energy", "treasury", "historian"]);
   for (const advisor of list) {
     assert.ok(["calm", "watch", "alert"].includes(advisor.status));
     assert.ok(advisor.tips.length >= 1 && advisor.tips.length <= 2, advisor.id);
@@ -149,10 +149,12 @@ test("Tomás and Marisol name water and waste shortfalls", () => {
   assert.ok(comfy.tips.some((tip) => /blackout/i.test(tip)));
 });
 
-test("urban planner: Elena Vasquez is ready for Step B but not yet in the card list", () => {
+test("urban planner: Elena Vasquez sits right after the Stability chief", () => {
   const list = advisors(closed());
-  assert.equal(list.length, 5);
-  assert.ok(!list.some((a) => (a.id as string) === "urban"));
+  assert.equal(list.length, 6);
+  assert.equal(list[1]!.id, "urban");
+  assert.equal(list[1]!.name, "Elena Vasquez");
+  assert.equal(list[1]!.role, "Urban Planner");
   const elena = urbanPlannerAdvice(closed());
   assert.equal(elena.id, "urban");
   assert.equal(elena.name, "Elena Vasquez");

@@ -9,6 +9,7 @@ import tier3 from "@/assets/art/protest-tier3.webp";
 import tier4 from "@/assets/art/protest-tier4.webp";
 import zombies from "@/assets/art/gameover-zombie.webp";
 import stabilityFace from "@/assets/art/advisor-stability.webp";
+import urbanFace from "@/assets/art/advisor-urban.webp";
 import robotFace from "@/assets/art/advisor-robot.webp";
 import energyFace from "@/assets/art/advisor-energy.webp";
 import treasuryFace from "@/assets/art/advisor-treasury.webp";
@@ -30,6 +31,7 @@ const TIER_TONE: Record<ProtestTier, string> = {
 
 const FACE: Record<AdvisorId, string> = {
   stability: stabilityFace,
+  urban: urbanFace,
   robot: robotFace,
   energy: energyFace,
   treasury: treasuryFace,

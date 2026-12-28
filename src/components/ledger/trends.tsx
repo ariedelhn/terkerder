@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -13,6 +13,7 @@ import type { Ledger, StatuteEvent } from "@/lib/sim/engine";
 import { formatInt, formatMarks, formatPct, formatSignedInt, formatSignedMarks, formatSignedPct, formatSignedPoints, formatSignedPp } from "@/lib/sim/format";
 import { IndustryJobsView } from "./industry-jobs";
 import { DemandChart } from "./demand-chart";
+import { HousingBracketView } from "./housing-chart";
 import { bookChartRows, chartRows, jobsGapRows, latestGap, statuteGroups, type SeriesId } from "@/lib/sim/trends";
 
 const SERIES: readonly { id: SeriesId; label: string; stroke: string }[] = [
@@ -114,6 +115,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
   const [mounted, setMounted] = useState(false);
   const [industryView, setIndustryView] = useState(false);
   const [demandView, setDemandView] = useState(false);
+  const [housingView, setHousingView] = useState(false);
   const quiet = useQuietMotion();
   useEffect(() => setMounted(true), []);
 
@@ -184,7 +186,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
   return (
     <section className="min-w-0 rounded-xl border border-border bg-card px-4 py-4" aria-label="Trends" data-testid="trends">
       <div className="flex items-end justify-between gap-3">
-        <h2 className="font-sans text-sm font-medium text-muted-foreground">{demandView ? "Demand & spending power" : industryView ? "Jobs by industry" : heading}</h2>
+        <h2 className="font-sans text-sm font-medium text-muted-foreground">{housingView ? "Housing by bracket" : demandView ? "Demand & spending power" : industryView ? "Jobs by industry" : heading}</h2>
         {ledger.history.length > 1 ? (
           <p className="text-sm text-subtle tabular-nums">
             Year {ledger.history[0]!.year}–{ledger.history[ledger.history.length - 1]!.year}
@@ -195,10 +197,12 @@ export function Trends({ ledger }: { ledger: Ledger }) {
       </div>
       {demandView ? (
         <DemandChart ledger={ledger} mounted={mounted} quiet={quiet} />
-      ) : industryView ? (
+      ) : industryView || housingView ? (
+        housingView ? null : (
         <p className="mt-2 text-sm text-muted-foreground" data-testid="trend-note">
           Pick an industry to compare the jobs it would have without automation with the people it employs.
         </p>
+        )
       ) : (
         <>
       {lastGap ? (
@@ -230,10 +234,10 @@ export function Trends({ ledger }: { ledger: Ledger }) {
 
       <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4" role="radiogroup" aria-label="Which figure to chart">
         {SERIES.map((item) => {
-          const selected = !industryView && item.id === series.id;
+          const selected = !industryView && !demandView && !housingView && item.id === series.id;
           return (
+            <Fragment key={item.id}>
             <button
-              key={item.id}
               type="button"
               role="radio"
               aria-checked={selected}
@@ -242,21 +246,40 @@ export function Trends({ ledger }: { ledger: Ledger }) {
                 setSeriesId(item.id);
                 setIndustryView(false);
                 setDemandView(false);
+                setHousingView(false);
               }}
             >
               {item.label}
             </button>
+            {item.id === "homePrice" ? (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={housingView}
+                data-testid="series-housing-bracket"
+                className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${housingView ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
+                onClick={() => {
+                  setHousingView(true);
+                  setIndustryView(false);
+                  setDemandView(false);
+                }}
+              >
+                Housing by bracket
+              </button>
+            ) : null}
+            </Fragment>
           );
         })}
         <button
           type="button"
           role="radio"
-          aria-checked={industryView && !demandView}
+          aria-checked={industryView && !demandView && !housingView}
           data-testid="series-industry-jobs"
-          className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${industryView && !demandView ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
+          className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${industryView && !demandView && !housingView ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
           onClick={() => {
             setIndustryView(true);
             setDemandView(false);
+            setHousingView(false);
           }}
         >
           Jobs by industry
@@ -270,12 +293,15 @@ export function Trends({ ledger }: { ledger: Ledger }) {
           onClick={() => {
             setDemandView(true);
             setIndustryView(false);
+            setHousingView(false);
           }}
         >
           Demand & spending power
         </button>
       </div>
-      {demandView ? null : industryView ? (
+      {demandView ? null : housingView ? (
+        <HousingBracketView ledger={ledger} mounted={mounted} quiet={quiet} />
+      ) : industryView ? (
         <IndustryJobsView ledger={ledger} />
       ) : (
         <>
@@ -473,7 +499,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
         </>
       )}
 
-      {startedLate ? (
+      {startedLate && !housingView ? (
         <p className="mt-3 text-sm text-subtle">The line starts at year {ledger.history[0]!.year}. Earlier years were not kept.</p>
       ) : null}
     </section>

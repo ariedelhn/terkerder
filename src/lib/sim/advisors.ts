@@ -44,7 +44,7 @@ import { policeCost } from "./events.ts";
 import { HISTORIAN_NAME, HISTORIAN_ROLE, writeChronicle } from "./chronicle.ts";
 import { demandOf, pct as demandPct, privateSoldShare, weakestPrivate } from "./demand-view.ts";
 
-export type AdvisorId = "stability" | "robot" | "energy" | "treasury" | "historian";
+export type AdvisorId = "stability" | "urban" | "robot" | "energy" | "treasury" | "historian";
 export type AdvisorStatus = "calm" | "watch" | "alert";
 
 export type Advisor = {
@@ -475,7 +475,7 @@ export function historianAdvice(ledger: Ledger): Advisor {
 export const URBAN_PLANNER_NAME = "Elena Vasquez";
 export const URBAN_PLANNER_ROLE = "Urban Planner";
 
-/** Elena's advice. Kept apart from `Advisor` so the card list and portraits stay unchanged until Step B. */
+/** Elena's advice. Same shape as `Advisor`, plus the bracket detail behind her status. */
 export type UrbanPlannerAdvice = {
   id: "urban";
   name: string;
@@ -538,7 +538,7 @@ function buildLever(ledger: Ledger, housing: HousingBrackets): string {
 
 /**
  * Elena Vasquez, Urban Planner (roadmap #9). Reads housing by bracket; changes nothing in the simulation.
- * Not yet part of `advisors()`: Step B adds her card and portrait.
+ * Shown right after the Stability chief in `advisors()`.
  */
 export function urbanPlannerAdvice(ledger: Ledger): UrbanPlannerAdvice {
   const housing = housingBracketsOf(ledger);
@@ -574,5 +574,5 @@ export function urbanPlannerAdvice(ledger: Ledger): UrbanPlannerAdvice {
 }
 
 export function advisors(ledger: Ledger): Advisor[] {
-  return [stabilityAdvice(ledger), robotAdvice(ledger), energyAdvice(ledger), treasuryAdvice(ledger), historianAdvice(ledger)];
+  return [stabilityAdvice(ledger), urbanPlannerAdvice(ledger), robotAdvice(ledger), energyAdvice(ledger), treasuryAdvice(ledger), historianAdvice(ledger)];
 }
