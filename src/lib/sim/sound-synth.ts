@@ -430,7 +430,9 @@ export function triggerBird(
   t: number,
   intensity = 0.65,
   variant = 0,
+  daylight = 1,
 ) {
+  if (daylight <= 0) return;
   const motifs: readonly [number, number, number][][] = [
     [
       [0, 2650, 3250],
@@ -448,7 +450,7 @@ export function triggerBird(
     ],
   ];
   const notes = motifs[Math.abs(variant) % motifs.length]!;
-  const vol = 0.032 * Math.min(1, Math.max(0.25, intensity));
+  const vol = 0.032 * Math.min(1, Math.max(0.25, intensity)) * Math.min(1, daylight);
 
   for (const [off, f0, f1] of notes) {
     const start = t + off;

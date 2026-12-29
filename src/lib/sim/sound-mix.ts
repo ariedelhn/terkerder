@@ -1,6 +1,14 @@
 import type { Ledger } from "./engine.ts";
 import { isGameOver } from "./events.ts";
-import { project, type IsoState, type IsoWorld, type Spot, type StructureKind } from "./iso.ts";
+import {
+  darkness,
+  nightLightGlow,
+  project,
+  type IsoState,
+  type IsoWorld,
+  type Spot,
+  type StructureKind,
+} from "./iso.ts";
 
 export const SOUND_STORAGE_KEY = "terkerder-sound-v1";
 
@@ -29,6 +37,10 @@ export type SoundMix = {
   harbor: number;
   industry: number;
   park: number;
+  /** Park birds: matches the park level by day and fades to silence at night. */
+  birds: number;
+  /** 1 by day, fading through dusk to 0 at night; controls bird volume and frequency. */
+  birdDaylight: number;
   construction: number;
   protest: number;
   protestTier: number;
@@ -44,6 +56,8 @@ export const SILENT_MIX: SoundMix = {
   harbor: 0,
   industry: 0,
   park: 0,
+  birds: 0,
+  birdDaylight: 0,
   construction: 0,
   protest: 0,
   protestTier: 0,
@@ -142,8 +156,19 @@ export function sampleCityMix(input: {
   rect: MixRect;
   viewShare: number;
   cutsceneTier?: number;
+  /** Day phase drawn by the city map (0..1). Omitted means full daylight. */
+  phase?: number;
 }): SoundMix {
-  const { world, state, crowd, protestActivity = [], rect, viewShare, cutsceneTier = 0 } = input;
+  const {
+    world,
+    state,
+    crowd,
+    protestActivity = [],
+    rect,
+    viewShare,
+    cutsceneTier = 0,
+    phase,
+  } = input;
   const zoom = zoomLevelFromShare(viewShare);
   const w = Math.max(1, rect.x1 - rect.x0);
   const h = Math.max(1, rect.y1 - rect.y0);
@@ -242,6 +267,10 @@ export function sampleCityMix(input: {
     protest = clamp01(presence * tierScale * protestZoom);
   }
 
+  const park = clamp01(parkRaw * zoomPresence);
+  // Birds settle down as the map's lights come on, and stay silent while those lights are fully on.
+  const birdDaylight = phase === undefined ? 1 : 1 - clamp01(nightLightGlow(darkness(phase, 0.55)));
+
   return {
     zoom,
     rooftop,
@@ -249,7 +278,9 @@ export function sampleCityMix(input: {
     street,
     harbor: clamp01(harborRaw * zoomPresence),
     industry: clamp01(industryRaw * zoomPresence * powerScale),
-    park: clamp01(parkRaw * zoomPresence),
+    park,
+    birds: park * birdDaylight,
+    birdDaylight,
     construction: clamp01(constructionRaw * (0.25 + 0.75 * zoom)),
     protest,
     protestTier: activeTier,

@@ -17,6 +17,7 @@ import {
 } from "./iso.ts";
 import {
   DEFAULT_SOUND_SETTINGS,
+  SILENT_MIX,
   classifyYearOutcome,
   parseSoundSettings,
   sampleCityMix,
@@ -366,4 +367,58 @@ test("pickProtestChantClip favors clear chants at low tiers and garbled ones at 
   assert.ok(high[3]! + high[4]! > high[1]! + high[2]!, "tier 4 favors slurred/garbled chants");
   assert.ok(high[4]! > 0 && high[1]! > 0, "tier 4 still mixes all chants");
   assert.equal(pickProtestChantClip(2, 0, () => 0), 1);
+});
+
+test("park birds fade at dusk, stay silent at night, and return at dawn", () => {
+  const ledger = openingState();
+  const map = buildCityMap(ledger);
+  const world = buildIsoWorld(map);
+  const state = isoState(ledger);
+  const parkTile = map.tiles.find((t) => t.kind === "park")!;
+  const center = tileCenter(parkTile.x, parkTile.y);
+  const at = (phase?: number) =>
+    sampleCityMix({
+      world,
+      state,
+      crowd: [],
+      rect: rectAround(center.x, center.y, 160, 120),
+      viewShare: 0.08,
+      phase,
+    });
+
+  const noon = at(0.5);
+  assert.ok(noon.park > 0.18);
+  assert.equal(noon.birds, noon.park);
+  assert.equal(noon.birdDaylight, 1);
+  assert.equal(at().birds, noon.birds);
+
+  for (const phase of [0.25, 0.36, 0.5, 0.7, 0.75]) {
+    assert.ok(Math.abs(at(phase).birds - noon.park) < 1e-9, `daytime phase ${phase}`);
+  }
+  for (const phase of [0.87, 0.9, 0.99, 0, 0.05, 0.13, -0.1]) {
+    const night = at(phase);
+    assert.equal(night.birds, 0, `night phase ${phase}`);
+    assert.equal(night.birdDaylight, 0, `night phase ${phase}`);
+  }
+
+  const earlyDusk = at(0.78);
+  const lateDusk = at(0.83);
+  assert.ok(earlyDusk.birds < noon.birds && earlyDusk.birds > lateDusk.birds);
+  assert.ok(lateDusk.birds > 0);
+  const earlyDawn = at(0.17);
+  const lateDawn = at(0.22);
+  assert.ok(earlyDawn.birds > 0 && earlyDawn.birds < lateDawn.birds);
+  assert.ok(lateDawn.birds < noon.birds);
+
+  // Fountain and all other ambience keep their levels throughout the day and night.
+  for (const phase of [0, 0.2, 0.5, 0.8, 0.95]) {
+    const { birds, birdDaylight, ...rest } = at(phase);
+    const { birds: dayBirds, birdDaylight: dayLight, ...dayRest } = noon;
+    assert.deepEqual(rest, dayRest);
+    assert.ok(Math.abs(birds - rest.park * birdDaylight) < 1e-12);
+    assert.equal(dayBirds, dayRest.park * dayLight);
+  }
+
+  assert.equal(SILENT_MIX.birds, 0);
+  assert.equal(SILENT_MIX.birdDaylight, 0);
 });

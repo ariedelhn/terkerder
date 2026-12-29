@@ -678,3 +678,8 @@ export function darkness(phase: number, max = 0.5): number {
   const v = Math.cos(phase * Math.PI * 2);
   return clamp(v, 0, 1) * max;
 }
+
+/** 0 in daylight up to 1 when city lights reach full brightness (full night). */
+export function nightLightGlow(dark: number): number {
+  return Math.min(1, dark / 0.35);
+}
