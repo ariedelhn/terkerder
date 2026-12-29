@@ -247,6 +247,15 @@
 
 /* Books tab (roadmap #8): chart and breakdown stack on phones and in the desktop side panel,
    and sit side by side when the panel itself is wide enough (tablet portrait). */
+/* "Why it moved" (roadmap #10): helps and hurts side by side only when the panel itself is wide. */
+.why-split {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 36rem) {
+  .why-split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
 .books-split {
   grid-template-columns: minmax(0, 1fr);
 }

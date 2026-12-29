@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -15,6 +15,16 @@ import { IndustryJobsView } from "./industry-jobs";
 import { DemandChart } from "./demand-chart";
 import { HousingBracketView } from "./housing-chart";
 import { bookChartRows, chartRows, jobsGapRows, latestGap, statuteGroups, type SeriesId } from "@/lib/sim/trends";
+import { KpiChart } from "./kpi-chart";
+import { WhyMovedPanel } from "./why-moved";
+import {
+  CHART_GROUPS,
+  KPI_SPECS,
+  isKpiId,
+  type ChartChipId,
+  type ChartGroupId,
+  type KpiId,
+} from "@/lib/sim/kpi-view";
 
 const SERIES: readonly { id: SeriesId; label: string; stroke: string }[] = [
   { id: "unemployment", label: "Unemployment", stroke: "var(--color-coral)" },
@@ -116,6 +126,9 @@ export function Trends({ ledger }: { ledger: Ledger }) {
   const [industryView, setIndustryView] = useState(false);
   const [demandView, setDemandView] = useState(false);
   const [housingView, setHousingView] = useState(false);
+  const [kpiId, setKpiId] = useState<KpiId | null>(null);
+  const [group, setGroup] = useState<ChartGroupId>("jobs");
+  const [whyYear, setWhyYear] = useState<number | null>(null);
   const quiet = useQuietMotion();
   useEffect(() => setMounted(true), []);
 
@@ -158,6 +171,37 @@ export function Trends({ ledger }: { ledger: Ledger }) {
     return [gapView ? Math.max(0, min - pad * 3) : Math.min(0, min - pad), max + pad] as [number, number];
   })();
 
+  const currentChip: ChartChipId = kpiId
+    ? kpiId
+    : housingView
+      ? "housingBracket"
+      : demandView
+        ? "demand"
+        : industryView
+          ? "industryJobs"
+          : seriesId === "wagePerCapita"
+            ? "avgWage"
+            : seriesId;
+
+  function pickChip(chip: ChartChipId) {
+    setKpiId(null);
+    setIndustryView(false);
+    setDemandView(false);
+    setHousingView(false);
+    if (isKpiId(chip)) {
+      setKpiId(chip);
+    } else if (chip === "housingBracket") {
+      setHousingView(true);
+    } else if (chip === "demand") {
+      setDemandView(true);
+    } else if (chip === "industryJobs") {
+      setIndustryView(true);
+    } else {
+      setSeriesId(chip);
+    }
+    if (chip !== "stability") setWhyYear(null);
+  }
+
   const verb = heading === "People" || heading === "Jobs" || heading === "Wages" ? "are" : "is";
   let note = "A mark appears on the year a statute takes effect, not the year you switch it.";
   if (ledger.events.length === 0 && ledger.year > 1) {
@@ -186,7 +230,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
   return (
     <section className="min-w-0 rounded-xl border border-border bg-card px-4 py-4" aria-label="Trends" data-testid="trends">
       <div className="flex items-end justify-between gap-3">
-        <h2 className="font-sans text-sm font-medium text-muted-foreground">{housingView ? "Housing by bracket" : demandView ? "Demand & spending power" : industryView ? "Jobs by industry" : heading}</h2>
+        <h2 className="font-sans text-sm font-medium text-muted-foreground">{kpiId ? KPI_SPECS[kpiId].label : housingView ? "Housing by bracket" : demandView ? "Demand & spending power" : industryView ? "Jobs by industry" : heading}</h2>
         {ledger.history.length > 1 ? (
           <p className="text-sm text-subtle tabular-nums">
             Year {ledger.history[0]!.year}–{ledger.history[ledger.history.length - 1]!.year}
@@ -195,7 +239,9 @@ export function Trends({ ledger }: { ledger: Ledger }) {
           <p className="text-sm text-subtle">Year {ledger.year}</p>
         )}
       </div>
-      {demandView ? (
+      {kpiId ? (
+        <KpiChart ledger={ledger} id={kpiId} mounted={mounted} quiet={quiet} />
+      ) : demandView ? (
         <DemandChart ledger={ledger} mounted={mounted} quiet={quiet} />
       ) : industryView || housingView ? (
         housingView ? null : (
@@ -232,74 +278,53 @@ export function Trends({ ledger }: { ledger: Ledger }) {
         </>
       )}
 
-      <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4" role="radiogroup" aria-label="Which figure to chart">
-        {SERIES.map((item) => {
-          const selected = !industryView && !demandView && !housingView && item.id === series.id;
+      <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-elevated/60 p-1 sm:grid-cols-4" role="tablist" aria-label="Chart groups" data-testid="chart-groups">
+        {CHART_GROUPS.map((item) => {
+          const active = item.id === group;
           return (
-            <Fragment key={item.id}>
             <button
+              key={item.id}
               type="button"
-              role="radio"
-              aria-checked={selected}
-              className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${selected ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
+              role="tab"
+              aria-selected={active}
+              data-testid={`chart-group-${item.id}`}
+              className={`min-h-11 rounded-lg px-2 text-sm font-semibold ${active ? "bg-card text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground"}`}
               onClick={() => {
-                setSeriesId(item.id);
-                setIndustryView(false);
-                setDemandView(false);
-                setHousingView(false);
+                if (item.id === group) return;
+                setGroup(item.id);
+                pickChip(item.chips[0]!.id);
               }}
             >
               {item.label}
             </button>
-            {item.id === "homePrice" ? (
-              <button
-                type="button"
-                role="radio"
-                aria-checked={housingView}
-                data-testid="series-housing-bracket"
-                className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${housingView ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
-                onClick={() => {
-                  setHousingView(true);
-                  setIndustryView(false);
-                  setDemandView(false);
-                }}
-              >
-                Housing by bracket
-              </button>
-            ) : null}
-            </Fragment>
           );
         })}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={industryView && !demandView && !housingView}
-          data-testid="series-industry-jobs"
-          className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${industryView && !demandView && !housingView ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
-          onClick={() => {
-            setIndustryView(true);
-            setDemandView(false);
-            setHousingView(false);
-          }}
-        >
-          Jobs by industry
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={demandView}
-          data-testid="series-demand"
-          className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold ${demandView ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
-          onClick={() => {
-            setDemandView(true);
-            setIndustryView(false);
-            setHousingView(false);
-          }}
-        >
-          Demand & spending power
-        </button>
       </div>
-      {demandView ? null : housingView ? (
+      <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Which figure to chart" data-testid="chart-chips">
+        {(CHART_GROUPS.find((item) => item.id === group) ?? CHART_GROUPS[0]!).chips.map((chip) => {
+          const selected = chip.id === currentChip;
+          return (
+            <button
+              key={chip.id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              data-testid={
+                chip.id === "housingBracket"
+                  ? "series-housing-bracket"
+                  : chip.id === "industryJobs"
+                    ? "series-industry-jobs"
+                    : `series-${chip.id}`
+              }
+              className={`min-h-11 rounded-lg px-3 text-sm font-semibold ${selected ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
+              onClick={() => pickChip(chip.id)}
+            >
+              {chip.label}
+            </button>
+          );
+        })}
+      </div>
+      {kpiId ? null : demandView ? null : housingView ? (
         <HousingBracketView ledger={ledger} mounted={mounted} quiet={quiet} />
       ) : industryView ? (
         <IndustryJobsView ledger={ledger} />
@@ -370,7 +395,19 @@ export function Trends({ ledger }: { ledger: Ledger }) {
       <div className="mt-2 h-48 min-w-0" data-testid="trend-chart">
         {mounted && (books ? bookRows.length : chartRowsView.length) > 0 ? (
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={books ? bookRows : chartRowsView} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
+            <LineChart
+              data={books ? bookRows : chartRowsView}
+              margin={{ top: 8, right: 4, left: 0, bottom: 0 }}
+              onClick={
+                series.id === "stability"
+                  ? (state: { activeLabel?: string | number }) => {
+                      const year = Number(state?.activeLabel);
+                      if (Number.isFinite(year)) setWhyYear(year);
+                    }
+                  : undefined
+              }
+              style={series.id === "stability" ? { cursor: "pointer" } : undefined}
+            >
               <CartesianGrid vertical={false} stroke="var(--color-border)" />
               <XAxis
                 dataKey="year"
@@ -403,6 +440,9 @@ export function Trends({ ledger }: { ledger: Ledger }) {
                 cursor={{ stroke: "var(--color-border)" }}
                 wrapperStyle={{ background: "transparent", border: "none", padding: 0, boxShadow: "none" }}
               />
+              {series.id === "stability" && whyYear != null ? (
+                <ReferenceLine x={String(whyYear)} stroke="var(--color-accent)" strokeWidth={1.5} />
+              ) : null}
               {marks.map((year) => (
                 <ReferenceLine
                   key={year}
@@ -485,6 +525,10 @@ export function Trends({ ledger }: { ledger: Ledger }) {
         )}
       </div>
 
+      {series.id === "stability" ? (
+        <WhyMovedPanel history={ledger.history} year={whyYear} onYear={setWhyYear} />
+      ) : null}
+
       {groups.length > 0 ? (
         <ul className="mt-3 flex flex-col gap-2" data-testid="statute-list">
           {groups.map((group) => (
@@ -499,7 +543,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
         </>
       )}
 
-      {startedLate && !housingView ? (
+      {startedLate && !housingView && !kpiId ? (
         <p className="mt-3 text-sm text-subtle">The line starts at year {ledger.history[0]!.year}. Earlier years were not kept.</p>
       ) : null}
     </section>
