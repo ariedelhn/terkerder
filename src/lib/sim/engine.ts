@@ -1,5 +1,6 @@
 // Public API of the simulation engine. The implementation lives in ./engine/*.ts.
 export type { EnergyState, PowerKind, ResearchId } from "./energy.ts";
+export { DEFAULT_OIL_SEED, OPENING_OIL_MW, oilMw, randomOilSeed } from "./energy.ts";
 export {
   BASE_POP,
   PARTICIPATION,
@@ -97,6 +98,9 @@ export type {
   ServiceOutlook,
   ShortYears,
   YearMark,
+  StabilityDriverKey,
+  StabilityPart,
+  StabilityBreakdown,
   AiState,
   JobsView,
   FirmDeal,
@@ -203,7 +207,7 @@ export {
 export { programCosts, formatBalance } from "./engine/budget.ts";
 export { openingState, snapshot, ensureTrail } from "./engine/opening.ts";
 export { yearInflation, nextPriceIndex, wagePassThrough, nextWageScale } from "./engine/prices.ts";
-export { advance } from "./engine/settle.ts";
+export { advance, goodsBonusKeep } from "./engine/settle.ts";
 export {
   openingMigration,
   asMigration,

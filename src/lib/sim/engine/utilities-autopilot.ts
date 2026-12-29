@@ -12,11 +12,17 @@ import {
   MAX_TIDAL,
   POWER_TYPES,
   kindUnlocked,
+  oilCount,
   plantMw,
+  researchDef,
+  researchOpen,
+  retireTarget,
+  solarCount,
   tidalCount,
   worksFactor,
   type EnergyState,
   type PowerKind,
+  type ResearchId,
 } from "../energy.ts";
 import {
   AUTO_COST_SHARE,
@@ -238,7 +244,30 @@ export type AutopilotPlan = {
   projects: BuildProject[];
   started: { id: ServiceId; powerKind?: PowerKind; count: number }[];
   paused: Partial<Record<ServiceId, "crews" | "reserve">>;
+  /** Clean energy research auto-funded by power autopilot this close, if any. */
+  researchStarted: ResearchId | null;
+  /** True when power autopilot staged an oil plant closure (safe spare clean capacity). */
+  retireOil: boolean;
 };
+
+/** Clean-power research path funded by power autopilot when no research is active. */
+const AUTOPILOT_RESEARCH_ORDER: readonly ResearchId[] = ["solar", "upkeep", "tidal", "batteries"];
+
+/**
+ * Pick the next clean-energy research project for live power autopilot.
+ * Never overrides a project the player is already funding, and pauses when reserve is low.
+ */
+export function planAutopilotResearch(
+  energy: EnergyState,
+  live: readonly ServiceId[],
+  lowReserve: boolean,
+): ResearchId | null {
+  if (!live.includes("power") || lowReserve || energy.active !== null) return null;
+  for (const id of AUTOPILOT_RESEARCH_ORDER) {
+    if (researchOpen(energy, id)) return id;
+  }
+  return null;
+}
 
 function yearlyLimit(id: ServiceId, kind?: PowerKind): number {
   if (id !== "power") return 1;
@@ -263,6 +292,8 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
   let used = input.crewsUsed;
   const lowReserve =
     input.buildsPausedLastYear || input.treasury < UTILITY_AUTOPILOT_RESERVE_FLOOR * input.cola;
+  const researchStarted = planAutopilotResearch(input.energy, input.live, lowReserve);
+  let retireOil = false;
 
   for (const id of UTILITY_IDS) {
     if (!input.live.includes(id)) continue;
@@ -297,77 +328,143 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
           })()
         : 0;
     const projected = () => (capacity + pipeline() - retired) / nextDemand;
-    if (projected() >= UTILITY_AUTOPILOT_HEADROOM) continue;
-    if (lowReserve) {
-      paused[id] = "reserve";
-      continue;
+    const startedThisYear = (kind?: PowerKind) =>
+      projects.filter(
+        (p) =>
+          p.kind === id &&
+          p.startedYear === input.year &&
+          (id !== "power" || (p.powerKind ?? "oil") === kind),
+      ).length;
+
+    if (projected() < UTILITY_AUTOPILOT_HEADROOM) {
+      if (lowReserve) {
+        paused[id] = "reserve";
+        continue;
+      }
+      let guard = 0;
+      let blockedByCrews = false;
+      while (projected() < UTILITY_AUTOPILOT_HEADROOM && guard < 6) {
+        guard += 1;
+        let kind: PowerKind | undefined;
+        if (id === "power") {
+          const e = input.energy;
+          const tidalPending = projects.filter((p) => p.kind === "power" && p.powerKind === "tidal").length;
+          // Best available type: tidal (unlocked, under the 8-station cap), else solar (unlocked), else oil.
+          // A tidal station already started this year does not block solar; a used-up solar year waits for next year
+          // instead of falling back to oil.
+          if (
+            kindUnlocked(e, "tidal") &&
+            startedThisYear("tidal") < yearlyLimit("power", "tidal") &&
+            tidalCount(e) + tidalPending < MAX_TIDAL
+          ) {
+            kind = "tidal";
+          } else if (kindUnlocked(e, "solar")) {
+            if (startedThisYear("solar") >= yearlyLimit("power", "solar")) break;
+            kind = "solar";
+          } else {
+            if (startedThisYear("oil") >= yearlyLimit("power", "oil")) break;
+            kind = "oil";
+          }
+        } else {
+          if (startedThisYear() >= yearlyLimit(id)) break;
+        }
+        const spec = projectSpec(id, kind, true, input.techs);
+        if (used + spec.crews > input.crewsAvailable) {
+          blockedByCrews = true;
+          break;
+        }
+        projects.push({
+          id: makeProjectId(projects, id, kind, input.year),
+          kind: id,
+          ...(id === "power" ? { powerKind: kind } : {}),
+          auto: true,
+          years: spec.years,
+          progress: 0,
+          totalCost: spec.totalCost,
+          crews: spec.crews,
+          startedYear: input.year,
+        });
+        used += spec.crews;
+        const prev = started.find((s) => s.id === id && s.powerKind === kind);
+        if (prev) prev.count += 1;
+        else started.push({ id, ...(kind ? { powerKind: kind } : {}), count: 1 });
+      }
+      if (blockedByCrews && projected() < UTILITY_AUTOPILOT_HEADROOM) paused[id] = "crews";
     }
 
-    let guard = 0;
-    let blockedByCrews = false;
-    while (projected() < UTILITY_AUTOPILOT_HEADROOM && guard < 6) {
-      guard += 1;
-      const startedThisYear = (kind?: PowerKind) =>
-        projects.filter(
-          (p) =>
-            p.kind === id &&
-            p.startedYear === input.year &&
-            (id !== "power" || (p.powerKind ?? "oil") === kind),
-        ).length;
-      let kind: PowerKind | undefined;
-      if (id === "power") {
-        const e = input.energy;
-        const tidalPending = projects.filter((p) => p.kind === "power" && p.powerKind === "tidal").length;
-        // Best available type: tidal (unlocked, under the 8-station cap), else solar (unlocked), else oil.
-        // A tidal station already started this year does not block solar; a used-up solar year waits for next year
-        // instead of falling back to oil.
-        if (
-          kindUnlocked(e, "tidal") &&
-          startedThisYear("tidal") < yearlyLimit("power", "tidal") &&
-          tidalCount(e) + tidalPending < MAX_TIDAL
-        ) {
-          kind = "tidal";
-        } else if (kindUnlocked(e, "solar")) {
-          if (startedThisYear("solar") >= yearlyLimit("power", "solar")) break;
-          kind = "solar";
-        } else {
-          if (startedThisYear("oil") >= yearlyLimit("power", "oil")) break;
-          kind = "oil";
+    // Cleaner power autopilot: once clean plants are unlocked, gradually phase out old oil plants
+    // without ever dropping built power cover below 100%.
+    if (id === "power" && oilCount(input.energy) > 0) {
+      const e = input.energy;
+      const cleanBuilt = solarCount(e) + tidalCount(e) > 0;
+      if (cleanBuilt && e.retire === 0) {
+        const target = retireTarget(e);
+        const retireMw = target ? plantMw(e, "oil", target.auto) : 0;
+        const currDemand = serviceDemand(
+          "power",
+          input.population,
+          input.employed,
+          input.year,
+          input.machines,
+        );
+        const peakDemand = Math.max(currDemand, nextDemand);
+        if (retireMw > 0 && peakDemand > 0 && (capacity - retireMw) / peakDemand >= 1.02) {
+          retireOil = true;
         }
-      } else {
-        if (startedThisYear() >= yearlyLimit(id)) break;
       }
-      const spec = projectSpec(id, kind, true, input.techs);
-      if (used + spec.crews > input.crewsAvailable) {
-        blockedByCrews = true;
-        break;
+      // If we still burn oil and can't safely retire one yet, queue at most 1 clean replacement build
+      // (tidal first under the 8-station cap, else solar) when reserve and crews allow.
+      if (!retireOil && !lowReserve && (kindUnlocked(e, "tidal") || kindUnlocked(e, "solar"))) {
+        const cleanInFlight = projects.some(
+          (p) => p.kind === "power" && (p.powerKind ?? "oil") !== "oil",
+        );
+        if (!cleanInFlight) {
+          const tidalPending = projects.filter((p) => p.kind === "power" && p.powerKind === "tidal").length;
+          let cleanKind: PowerKind | null = null;
+          if (
+            kindUnlocked(e, "tidal") &&
+            startedThisYear("tidal") < yearlyLimit("power", "tidal") &&
+            tidalCount(e) + tidalPending < MAX_TIDAL
+          ) {
+            cleanKind = "tidal";
+          } else if (
+            kindUnlocked(e, "solar") &&
+            startedThisYear("solar") < yearlyLimit("power", "solar")
+          ) {
+            cleanKind = "solar";
+          }
+          if (cleanKind) {
+            const spec = projectSpec("power", cleanKind, true, input.techs);
+            if (used + spec.crews <= input.crewsAvailable) {
+              projects.push({
+                id: makeProjectId(projects, "power", cleanKind, input.year),
+                kind: "power",
+                powerKind: cleanKind,
+                auto: true,
+                years: spec.years,
+                progress: 0,
+                totalCost: spec.totalCost,
+                crews: spec.crews,
+                startedYear: input.year,
+              });
+              used += spec.crews;
+              const prev = started.find((s) => s.id === "power" && s.powerKind === cleanKind);
+              if (prev) prev.count += 1;
+              else started.push({ id: "power", powerKind: cleanKind, count: 1 });
+            }
+          }
+        }
       }
-      projects.push({
-        id: makeProjectId(projects, id, kind, input.year),
-        kind: id,
-        ...(id === "power" ? { powerKind: kind } : {}),
-        auto: true,
-        years: spec.years,
-        progress: 0,
-        totalCost: spec.totalCost,
-        crews: spec.crews,
-        startedYear: input.year,
-      });
-      used += spec.crews;
-      const prev = started.find((s) => s.id === id && s.powerKind === kind);
-      if (prev) prev.count += 1;
-      else started.push({ id, ...(kind ? { powerKind: kind } : {}), count: 1 });
     }
-    if (blockedByCrews && projected() < UTILITY_AUTOPILOT_HEADROOM) paused[id] = "crews";
   }
-  return { projects, started, paused };
+  return { projects, started, paused, researchStarted, retireOil };
 }
 
 /** Chronicle lines for autopilot changes and builds at this close. */
 export function utilityAutopilotLabels(
   step: UtilityAutoStep,
   jobsLost: Partial<Record<ServiceId, number>>,
-  plan: Pick<AutopilotPlan, "started" | "paused">,
+  plan: Pick<AutopilotPlan, "started" | "paused"> & { researchStarted?: ResearchId | null },
 ): string[] {
   const labels: string[] = [];
   for (const id of step.started) labels.push(`${NAMES[id]} autopilot rolling out`);
@@ -387,6 +484,9 @@ export function utilityAutopilotLabels(
         ? `${s.count} automated ${s.count === 1 ? POWER_TYPES[s.powerKind ?? "oil"].name.toLowerCase() : POWER_TYPES[s.powerKind ?? "oil"].plural}`
         : `${s.count} automated ${NAMES[s.id].toLowerCase()} plant${s.count === 1 ? "" : "s"}`;
     labels.push(`Autopilot started ${what}`);
+  }
+  if (plan.researchStarted) {
+    labels.push(`Power autopilot funded ${researchDef(plan.researchStarted).name} research`);
   }
   for (const id of UTILITY_IDS) {
     const why = plan.paused[id];

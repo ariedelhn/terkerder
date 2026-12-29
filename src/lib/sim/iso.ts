@@ -498,6 +498,7 @@ export function isoState(ledger: Ledger): IsoState {
       energy: ledger.energy,
       policies: ledger.policies ?? {},
       covers,
+      population: ledger.population,
     });
   } catch {
     pollution = 100;

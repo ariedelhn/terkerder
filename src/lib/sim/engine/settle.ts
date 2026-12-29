@@ -1,5 +1,6 @@
 import {
   asEnergy,
+  chooseResearch,
   nextOilPrice,
   oilInflation,
   researchBill,
@@ -63,6 +64,9 @@ import type {
   Policies,
   Project,
   ServiceCover,
+  StabilityBreakdown,
+  StabilityDriverKey,
+  StabilityPart,
   TaxBand,
   TechId,
   TechState,
@@ -329,12 +333,20 @@ function settle(
         crewsUsed: crewsBefore.used,
         buildsPausedLastYear: pausedLastYear,
       })
-    : { projects: projectsStart, started: [], paused: {} };
+    : { projects: projectsStart, started: [], paused: {}, researchStarted: null, retireOil: false };
   const pilotNext: UtilitiesAuto = { ...pilotStep.next };
   for (const id of UTILITY_IDS) {
     pilotNext[id] = { ...pilotNext[id], paused: plan.paused[id] ?? null };
   }
-  const energy0 = energyBase;
+  let energy0 = energyBase;
+  if (book) {
+    if (plan.researchStarted && energy0.active === null) {
+      energy0 = chooseResearch(energy0, plan.researchStarted);
+    }
+    if (plan.retireOil && energy0.retire === 0) {
+      energy0 = { ...energy0, retire: 1 };
+    }
+  }
   const projects0 = plan.projects;
   const crews = crewsSummary({
     ...state,
@@ -355,7 +367,7 @@ function settle(
       };
   const builtWorks = committed.works;
   const opened = committed.opened;
-  const oilPrice = nextOilPrice(energy0.oilPrice, state.year + 1);
+  const oilPrice = nextOilPrice(energy0.oilPrice, state.year + 1, energy0.oilSeed);
   const oilShock = oilInflation(committed.energy, oilPrice);
   const researchCost = book ? researchBill(energy0) : 0;
   // Research finishes at this close; its effects count from the new year.
@@ -509,9 +521,16 @@ function settle(
   const rent = rentPain(homePrice({ migration }));
   const shortYears = nextShortYears(covers, state.shortYears);
   const air = pollutionMood(
-    pollutionIndex({ sectors: withCrews.sectors, energy: finalEnergy, policies, covers }),
+    pollutionIndex({
+      sectors: withCrews.sectors,
+      energy: finalEnergy,
+      policies,
+      covers,
+      population,
+    }),
   );
-  const calmStability = nextStability(
+  const support = incomeReplacement({ ...state, policies }, withCrews);
+  const calmResult = nextStability(
     { ...state, policies, crime, protest, covers, shortYears },
     withCrews,
     treasury,
@@ -522,13 +541,22 @@ function settle(
       taken: rescue.taken.length,
       debt: debtOf(loans),
       austerity: austerity.length > 0,
-      social:
-        police.stability - crowdingPenalty(pressure) - taxAnger + taxStep.cut - strain - rent + air,
+      police: police.stability,
+      crowding: -crowdingPenalty(pressure),
+      rent: -rent,
+      taxAnger: -taxAnger,
+      taxCut: taxStep.cut,
+      newcomerStrain: -strain,
+      pollution: air,
     },
   );
+  const calmStability = calmResult.stability;
   const year = state.year + 1;
   const unrestStep = nextUnrest(unrest0, calmStability, asPolice(policies.police), year);
   const stability = unrestStep.started ? clamp(calmStability - UNREST_HIT, 0, 100) : calmStability;
+  const stabilityBreakdown = book
+    ? finalizeBreakdown(state.stability, stability, calmResult.rawParts, Boolean(unrestStep.started))
+    : undefined;
   const newlyCalmed = unrestStep.unrest.calmed.filter((line) => !unrest0.calmed.includes(line));
   const nextView = { ...withCrews, stability, treasury };
   const labels = book
@@ -599,6 +627,8 @@ function settle(
     protest,
     covers,
     shortYears,
+    incomeReplacement: Math.round(support * 1000) / 1000,
+    stabilityBreakdown,
     bulletin: book
       ? writeBulletin(state, nextView, newTechNames, {
           protest,
@@ -941,6 +971,66 @@ export function incomeReplacement(
   return clamp(transferRatio + pubShare * 0.5, 0, 1);
 }
 
+/**
+ * Share of the cheaper-goods stability bonus kept under current joblessness and income support.
+ * Below 8% unemployment and 18% youth jobless, or at >= 55% income replacement, the full bonus is kept.
+ */
+export const GOODS_TAPER_STRENGTH = 1.0;
+
+export function goodsBonusKeep(
+  unemployment: number,
+  youthUnemployment: number,
+  support: number,
+): number {
+  const jobPain = clamp((unemployment - 0.08) / 0.07, 0, 1);
+  const youthPain = clamp((youthUnemployment - 0.18) / 0.1, 0, 1);
+  const pain = 0.6 * jobPain + 0.4 * youthPain;
+  const relief = clamp(support / 0.55, 0, 1);
+  return 1 - GOODS_TAPER_STRENGTH * pain * (1 - relief);
+}
+
+function emptyRawParts(): Record<StabilityDriverKey, number> {
+  return {
+    goods: 0,
+    programs: 0,
+    unemployment: 0,
+    youthDesk: 0,
+    pollution: 0,
+    crowdingRent: 0,
+    newcomerStrain: 0,
+    inflation: 0,
+    debtLoans: 0,
+    taxes: 0,
+    crime: 0,
+    outages: 0,
+    protest: 0,
+    realWage: 0,
+    gates: 0,
+    techShock: 0,
+    recovery: 0,
+    police: 0,
+    other: 0,
+  };
+}
+
+function finalizeBreakdown(
+  from: number,
+  to: number,
+  rawParts: Record<StabilityDriverKey, number>,
+  waveStarted: boolean,
+): StabilityBreakdown {
+  const combined = { ...rawParts };
+  if (waveStarted) combined.protest -= UNREST_HIT;
+  const parts: StabilityPart[] = [];
+  for (const [key, value] of Object.entries(combined) as [StabilityDriverKey, number][]) {
+    const rounded = Math.round(value * 100) / 100;
+    if (Math.abs(rounded) >= 0.01) parts.push({ key, value: rounded });
+  }
+  const partsSum = parts.reduce((sum, p) => sum + p.value, 0);
+  const clampAmt = Math.round((to - from - partsSum) * 100) / 100 || 0;
+  return { from, to, parts, clamp: clampAmt };
+}
+
 function nextStability(
   prev: Ledger,
   econ: Project,
@@ -953,31 +1043,45 @@ function nextStability(
     debt: number;
     austerity?: boolean;
     social?: number;
+    police?: number;
+    crowding?: number;
+    rent?: number;
+    taxAnger?: number;
+    taxCut?: number;
+    newcomerStrain?: number;
+    pollution?: number;
   } = {
     rescued: false,
     taken: 0,
     debt: 0,
   },
-): number {
+): { stability: number; rawParts: Record<StabilityDriverKey, number> } {
   const u = econ.unemployment;
   const price = econ.goodsRatio;
+  const rawParts = emptyRawParts();
   let delta = 0;
+  const add = (key: StabilityDriverKey, value: number) => {
+    if (!Number.isFinite(value) || value === 0) return;
+    delta += value;
+    rawParts[key] += value;
+  };
   const deal = dealOf(prev.policies);
   // Income decides protest risk, not job loss alone.
   const support = incomeReplacement(prev, econ);
-  const needs = support >= 0.45;
   // Unemployed with no income support suffer heavily (72x); with full income replacement, job loss alone is mild (14x).
   const uSlope = 72 - support * 58;
-  if (u > 0.09) delta += (0.09 - u) * uSlope;
-  else if (u < 0.045) delta += 0.4;
+  if (u > 0.09) add("unemployment", (0.09 - u) * uSlope);
+  else if (u < 0.045) add("unemployment", 0.4);
 
-  // Cheaper goods help people who can still buy them. Without income support, the unemployed cannot buy the surplus.
+  // Cheaper goods help people who can still buy them. When joblessness climbs without income
+  // replacement, cheap automated goods stop masking the unemployment pain.
   const priceGain = clamp(Math.max(0, 1 - price) * 26, 0, 11);
+  const keep = goodsBonusKeep(u, econ.jobs?.youthUnemployment ?? 0, support);
   if (support >= 0.3) {
-    delta += priceGain * (1 - clamp((u - 0.1) * (1.5 - support * 0.6), 0, 0.25));
+    add("goods", priceGain * (1 - clamp((u - 0.1) * (1.5 - support * 0.6), 0, 0.25)) * keep);
   } else {
-    delta += priceGain * clamp(1 - u, 0, 1);
-    if (u > 0.08 && price < 0.98) delta -= (0.98 - price) * (u - 0.08) * 32 * (1 - support);
+    add("goods", priceGain * clamp(1 - u, 0, 1) * keep);
+    if (u > 0.08 && price < 0.98) add("goods", -(0.98 - price) * (u - 0.08) * 32 * (1 - support));
   }
 
   // Young people shut out of first jobs, and displaced desk workers, are loud — especially when income is not replaced.
@@ -987,26 +1091,26 @@ function nextStability(
     if (yu > 0.18) {
       const yuSlope = 15 - support * 11;
       const yuCap = 5.5 - support * 3.5;
-      delta -= Math.min(yuCap, (yu - 0.18) * yuSlope);
+      add("youthDesk", -Math.min(yuCap, (yu - 0.18) * yuSlope));
     }
     const desk = jobs.officeJobless / Math.max(1, econ.laborForce);
     const deskSlope = 48 - support * 34;
     const deskCap = 3.8 - support * 2.5;
-    delta -= Math.min(deskCap, desk * deskSlope);
+    add("youthDesk", -Math.min(deskCap, desk * deskSlope));
   }
-  if (prev.policies.stipend) delta += 4.2 + (u > 0.08 ? Math.min(3.2, (u - 0.08) * 24) : 0);
-  if (prev.policies.dividend) delta += 3.6;
+  if (prev.policies.stipend) add("programs", 4.2 + (u > 0.08 ? Math.min(3.2, (u - 0.08) * 24) : 0));
+  if (prev.policies.dividend) add("programs", 3.6);
   if (deal === "offramp" && !prev.policies.dividend && (econ.firmPaid?.dividend ?? 0) > 0) {
     const full = Math.max(1, programCosts(prev.population, econ.unemployed).dividend);
-    delta += 3.6 * clamp((econ.firmPaid?.dividend ?? 0) / full, 0, 1);
+    add("programs", 3.6 * clamp((econ.firmPaid?.dividend ?? 0) / full, 0, 1));
   }
-  if (prev.policies.ownership === "citizens" && econ.profit > 0) delta += 2.4;
-  if (prev.policies.works) delta += 1.1;
+  if (prev.policies.ownership === "citizens" && econ.profit > 0) add("programs", 2.4);
+  if (prev.policies.works) add("programs", 1.1);
   const anyLive = TECHS.some((tech) => techs[tech.id].activeYears > 0);
-  if (prev.policies.retrain && anyLive) delta += 1.6;
-  if (deal === "offramp" && !prev.policies.retrain) delta += 1.2;
-  if (prev.policies.wageFloor && u < 0.1) delta += 0.6;
-  if (prev.policies.wageFloor && u > 0.16) delta -= 1.2;
+  if (prev.policies.retrain && anyLive) add("programs", 1.6);
+  if (deal === "offramp" && !prev.policies.retrain) add("programs", 1.2);
+  if (prev.policies.wageFloor && u < 0.1) add("programs", 0.6);
+  if (prev.policies.wageFloor && u > 0.16) add("programs", -1.2);
   // Stacked social programs overlap: the first ones are felt, extras add less.
   const stack = [
     prev.policies.stipend,
@@ -1017,76 +1121,86 @@ function nextStability(
     prev.policies.ownership === "citizens",
     deal === "offramp" && !prev.policies.dividend && !prev.policies.retrain,
   ].filter(Boolean).length;
-  if (stack >= 5) delta -= 3.5;
-  else if (stack >= 4) delta -= 2.4;
-  else if (stack >= 3) delta -= 0.4;
+  if (stack >= 5) add("programs", -3.5);
+  else if (stack >= 4) add("programs", -2.4);
+  else if (stack >= 3) add("programs", -0.4);
   // Brackets: the middle class and the poor feel a high tax every year; the wealthy grumble but leave instead.
   const bands = taxBrackets(prev.policies);
-  if (bands.middle === "high") delta -= 1.2;
-  if (bands.poor === "high") delta -= 1.6;
-  if (bands.poor === "low") delta += 0.4;
-  if (bands.rich === "high") delta -= 0.5;
+  if (bands.middle === "high") add("taxes", -1.2);
+  if (bands.poor === "high") add("taxes", -1.6);
+  if (bands.poor === "low") add("taxes", 0.4);
+  if (bands.rich === "high") add("taxes", -0.5);
   // A heavy overall tax burden wears on everyone year after year once two or more brackets sit high.
   const burden = incomeRate(prev.policies);
-  if (burden > 0.3) delta -= Math.min(2.5, (burden - 0.3) * 90);
+  if (burden > 0.3) add("taxes", -Math.min(2.5, (burden - 0.3) * 90));
   if (bands.rich === "high" || bands.middle === "high" || bands.poor === "high") {
     // Sitting on a huge surplus under a high tax looks like over-collection.
-    if (treasury > 400_000_000) delta -= 1.4;
-    if (treasury > 800_000_000) delta -= 1.2;
+    if (treasury > 400_000_000) add("taxes", -1.4);
+    if (treasury > 800_000_000) add("taxes", -1.2);
   }
-  if (bands.middle === "low" && !prev.policies.works && !prev.policies.stipend) delta -= 0.4;
+  if (bands.middle === "low" && !prev.policies.works && !prev.policies.stipend) add("taxes", -0.4);
   // Shops closing under a heavy commerce tax are noticed.
-  if (asTaxBand(prev.policies.taxCommerce) === "high") delta -= 0.4;
-  if (prev.policies.gates === "open" && u > 0.15) delta -= 1.7;
-  if (prev.policies.gates === "tight" && u > 0.11) delta += 0.8;
+  if (asTaxBand(prev.policies.taxCommerce) === "high") add("taxes", -0.4);
+  if (prev.policies.gates === "open" && u > 0.15) add("gates", -1.7);
+  if (prev.policies.gates === "tight" && u > 0.11) add("gates", 0.8);
   const goods = (econ.automatons * AUTOMATON_OUTPUT) / Math.max(1, econ.laborForce);
-  if (price >= 0.98) delta += clamp(goods * 1.2, 0, 2);
+  if (price >= 0.98) add("goods", clamp(goods * 1.2, 0, 2));
   if (newTechCount > 0) {
     const shock = newTechCount * (0.75 - support * 0.6) + Math.max(0, u - 0.07) * (22 * (1 - support));
-    delta -= Math.min(7.5 - support * 5.5, shock);
+    add("techShock", -Math.min(7.5 - support * 5.5, shock));
   }
   // Borrowing is not itself a grievance. People notice emergency loans only a little,
   // and they notice debt when its yearly bill eats a large share of tax revenue.
-  if (fiscal.rescued) delta -= 1;
-  if (fiscal.austerity) delta -= 6;
+  if (fiscal.rescued) add("debtLoans", -1);
+  if (fiscal.austerity) add("debtLoans", -6);
   const debtBill = (econ.spend.interest ?? 0) + (econ.spend.principal ?? 0);
   const debtBurden = econ.taxRevenue > 0 ? debtBill / econ.taxRevenue : debtBill > 0 ? 1 : 0;
-  if (debtBurden > 0.3) delta -= Math.min(4, (debtBurden - 0.3) * 10);
+  if (debtBurden > 0.3) add("debtLoans", -Math.min(4, (debtBurden - 0.3) * 10));
   if (fiscal.debt > LOAN_SIZE) {
-    delta -= Math.min(6, (fiscal.debt - LOAN_SIZE) / 150_000_000);
+    add("debtLoans", -Math.min(6, (fiscal.debt - LOAN_SIZE) / 150_000_000));
   }
-  if (treasury < 0) delta -= 4 + Math.min(12, -treasury / 8_000_000);
+  if (treasury < 0) add("debtLoans", -(4 + Math.min(12, -treasury / 8_000_000)));
   const prevReal = prev.realWage || prev.avgWage;
   if (econ.realWage < prevReal * 0.97) {
     const drop = 1 - econ.realWage / Math.max(1, prevReal);
-    delta -= Math.min(5, drop * 45 * (1 - support * 0.4));
+    add("realWage", -Math.min(5, drop * 45 * (1 - support * 0.4)));
   }
-  if (econ.realWage > prevReal * 1.04 && u < 0.12) delta += 0.4;
+  if (econ.realWage > prevReal * 1.04 && u < 0.12) add("realWage", 0.4);
   const infl = econ.inflation;
   if (infl > 0.035) {
     const excess = infl - 0.035;
-    delta -= excess * 70 + excess * excess * 350;
+    add("inflation", -(excess * 70 + excess * excess * 350));
   }
   if (infl < -0.01) {
     const gap = -0.01 - infl;
-    delta -= gap * 35 + (u > 0.08 ? gap * 25 : 0);
+    add("inflation", -(gap * 35 + (u > 0.08 ? gap * 25 : 0)));
   }
   // Utilities under 100% mean outages, rationing, or garbage in the streets. The pain grows if it lasts.
   const outages = utilityShortPain(
     prev.covers ?? { power: 1, water: 1, waste: 1 },
     asShortYears(prev.shortYears),
   );
-  delta -= outages.total;
-  if (prev.crime > 22) delta -= (prev.crime - 22) * 0.09;
+  add("outages", -outages.total);
+  if (prev.crime > 22) add("crime", -(prev.crime - 22) * 0.09);
   // An active protest keeps dragging stability down while people are still hurting.
   // When jobs are there, or lost income is replaced, the drag is lighter so a city
   // that fixed the cause can calm down.
   if (prev.protest) {
     const eased = u <= 0.09 || support >= 0.45;
-    delta -= eased ? 1.5 : 5;
+    add("protest", -(eased ? 1.5 : 5));
   }
-  // Crowding and a heavy police hand.
-  delta += fiscal.social ?? 0;
+  // Split social bundle into individual drivers for the yearly breakdown.
+  if (fiscal.social !== undefined) {
+    add("other", fiscal.social);
+  } else {
+    if (fiscal.police) add("police", fiscal.police);
+    if (fiscal.crowding) add("crowdingRent", fiscal.crowding);
+    if (fiscal.rent) add("crowdingRent", fiscal.rent);
+    if (fiscal.taxAnger) add("taxes", fiscal.taxAnger);
+    if (fiscal.taxCut) add("taxes", fiscal.taxCut);
+    if (fiscal.newcomerStrain) add("newcomerStrain", fiscal.newcomerStrain);
+    if (fiscal.pollution) add("pollution", fiscal.pollution);
+  }
   // Healthy-city stability recovery: when basics are genuinely sound, a dipped city
   // gently recovers back toward 70 instead of staying stuck or bleeding down.
   const coversOk = worstCover(prev.covers ?? { power: 1, water: 1, waste: 1 }) >= 1 && outages.total === 0;
@@ -1099,7 +1213,7 @@ function nextStability(
     !fiscal.rescued &&
     econ.realWage >= prevReal * 0.97;
   if (healthy) {
-    delta += Math.min(2, (70 - prev.stability) * 0.08);
+    add("recovery", Math.min(2, (70 - prev.stability) * 0.08));
   }
   const shock =
     newTechCount >= 3 ||
@@ -1108,5 +1222,8 @@ function nextStability(
     treasury < 0 ||
     infl > 0.1;
   delta = clamp(delta, shock ? -20 : -12, 8);
-  return clamp(Math.round(prev.stability + delta), 0, 100);
+  return {
+    stability: clamp(Math.round(prev.stability + delta), 0, 100),
+    rawParts,
+  };
 }

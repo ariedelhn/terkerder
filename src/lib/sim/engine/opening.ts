@@ -1,4 +1,4 @@
-import { asEnergy, freshEnergy } from "../energy.ts";
+import { asEnergy, freshEnergy, oilMw } from "../energy.ts";
 import { formatInt, formatPct } from "../format.ts";
 import { emptySpend } from "./budget.ts";
 import {
@@ -21,7 +21,7 @@ import {
   SECTORS,
   YOUNG_ADULT_SHARE,
 } from "./constants.ts";
-import { homePrice } from "./environment.ts";
+import { homePrice, pollutionIndex } from "./environment.ts";
 import { asMigration, openingMigration } from "./housing.ts";
 import { asAi, blankTechFlags, cityAges, enactedTechMap, freshAi, freshTechs } from "./jobs.ts";
 import { asIndustry, freshIndustry, industryHistory } from "./industry.ts";
@@ -81,7 +81,7 @@ function openingBulletin(charter: CharterId, census: Project): string {
   return `${line} Nothing is automated. Trade, turnover, and new workers still move the figures every year.`;
 }
 
-export function openingState(charter: CharterId = "census"): Ledger {
+export function openingState(charter: CharterId = "census", options?: { oilSeed?: number }): Ledger {
   const census = project({
     pop: BASE_POP,
     // The census is the city before any rule bites, so the opening figures stay the same with or without the levy.
@@ -101,7 +101,11 @@ export function openingState(charter: CharterId = "census"): Ledger {
     freezePrices: true,
   });
   const openingWorksState = openingWorks();
-  const openingEnergy = freshEnergy(openingWorksState.power.plants, openingWorksState.power.auto);
+  const openingEnergy = freshEnergy(
+    openingWorksState.power.plants,
+    openingWorksState.power.auto,
+    options?.oilSeed,
+  );
   const openingCovers = coverOf(BASE_POP, census.employed, openingWorksState, 1, 0, openingEnergy);
   const base: Ledger = {
     version: 1,
@@ -204,6 +208,18 @@ export function snapshot(state: Ledger): YearMark {
     // Indicator only (roadmap #9): lets charts show housing supply by bracket for past years.
     housing: state.migration?.housing,
     newcomers: state.migration?.newcomers,
+    // Hidden KPIs & yearly stability breakdown (roadmap #10).
+    pollution: pollutionIndex({
+      sectors: state.sectors,
+      energy: state.energy,
+      policies: state.policies,
+      covers: state.covers,
+      population: state.population,
+    }),
+    oilMw: state.energy ? Math.round(oilMw(state.energy) * 10) / 10 : undefined,
+    crime: state.crime,
+    incomeReplacement: state.incomeReplacement,
+    stabilityBreakdown: state.stabilityBreakdown,
   };
 }
 

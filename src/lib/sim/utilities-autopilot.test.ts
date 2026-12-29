@@ -285,11 +285,21 @@ test("turning a live autopilot off keeps automated plants, and turning it on aga
   assert.equal(s.works.water.plants, 0);
 });
 
-test("autopilot never closes oil plants", () => {
+test("power autopilot funds clean research and retires oil plants without dropping cover below 100%", () => {
   let s = rich(openingState("census"));
   s = setUtilityAutopilot(s, "power", true);
-  s = run(advance(s), 20);
-  assert.equal(s.energy.fleet.oil.crew + s.energy.fleet.oil.auto, 4);
+  for (let i = 0; i < 20; i += 1) {
+    s = advance(rich(s));
+    assert.ok((s.covers?.power ?? 1) >= 1, `power cover dipped below 100% in year ${s.year}: ${s.covers?.power}`);
+  }
+  const oilLeft = s.energy.fleet.oil.crew + s.energy.fleet.oil.auto;
+  const cleanBuilt =
+    s.energy.fleet.solar.crew +
+    s.energy.fleet.solar.auto +
+    s.energy.fleet.tidal.crew +
+    s.energy.fleet.tidal.auto;
+  assert.ok(cleanBuilt > 0, "power autopilot built clean plants after auto-researching");
+  assert.ok(oilLeft < 4, `power autopilot gradually retired oil plants (left: ${oilLeft})`);
 });
 
 test("autopilot waits when Build crews are fully booked", () => {

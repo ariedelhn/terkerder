@@ -402,6 +402,42 @@ export type CrewsSummary = {
 /** Years each utility has been under 100% cover, counting this short year. Missing on older saves. */
 export type ShortYears = Record<ServiceId, number>;
 
+export type StabilityDriverKey =
+  | "goods"
+  | "programs"
+  | "unemployment"
+  | "youthDesk"
+  | "pollution"
+  | "crowdingRent"
+  | "newcomerStrain"
+  | "inflation"
+  | "debtLoans"
+  | "taxes"
+  | "crime"
+  | "outages"
+  | "protest"
+  | "realWage"
+  | "gates"
+  | "techShock"
+  | "recovery"
+  | "police"
+  | "other";
+
+export type StabilityPart = {
+  key: StabilityDriverKey;
+  /** Signed yearly stability contribution, rounded to 2 decimals. */
+  value: number;
+};
+
+/** Yearly stability breakdown (roadmap #10): sum(parts) + clamp === to - from. */
+export type StabilityBreakdown = {
+  from: number;
+  to: number;
+  parts: StabilityPart[];
+  /** Amount clipped by yearly caps, 0..100 bounds, and integer rounding. */
+  clamp: number;
+};
+
 export type YearMark = {
   year: number;
   unemployment: number;
@@ -455,6 +491,16 @@ export type YearMark = {
   housing?: number;
   /** Recent arrivals still settling (roadmap #9). Missing on years saved before it was recorded. */
   newcomers?: number;
+  /** Pollution index for this year (roadmap #10). Missing on older saved years. */
+  pollution?: number;
+  /** Oil plant firm output in MW for this year (roadmap #10). Missing on older saved years. */
+  oilMw?: number;
+  /** Crime index 0..100 for this year (roadmap #10). Missing on older saved years. */
+  crime?: number;
+  /** Share of lost income replaced by programs & public jobs, 0..1 (roadmap #10). Missing on older saved years. */
+  incomeReplacement?: number;
+  /** Yearly stability driver breakdown (roadmap #10). Missing on opening census and older saved years. */
+  stabilityBreakdown?: StabilityBreakdown;
 };
 
 export type AiState = {
@@ -560,6 +606,10 @@ export type Ledger = {
   covers: ServiceCover;
   /** Years each utility has been under 100% cover. Missing on older saves. */
   shortYears?: ShortYears;
+  /** Share of lost income replaced in the latest closed year, 0..1 (roadmap #10). Missing on older saves. */
+  incomeReplacement?: number;
+  /** Latest closed year's stability driver breakdown (roadmap #10). Missing on opening census and older saves. */
+  stabilityBreakdown?: StabilityBreakdown;
   bulletin: string;
   hasClosedYear: boolean;
   deltas: {

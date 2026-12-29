@@ -5,6 +5,7 @@ import {
   cancelProject,
   openingState,
   prepay,
+  randomOilSeed,
   retireOil,
   setResearch,
   stagePower,
@@ -43,7 +44,7 @@ import type { Tab } from "./panels/tabs";
 
 /** Game state and the player's actions: the ledger, loading and auto-saving, the advance timer, save slots and the protest story. */
 export function useGame() {
-  const [ledger, setLedger] = useState<Ledger>(() => openingState());
+  const [ledger, setLedger] = useState<Ledger>(() => openingState("census", { oilSeed: randomOilSeed() }));
   const [tab, setTab] = useState<Tab | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [savesOpen, setSavesOpen] = useState(false);
@@ -186,7 +187,7 @@ export function useGame() {
   }
 
   function startCharter(charter: CharterId) {
-    setLedger(openingState(charter));
+    setLedger(openingState(charter, { oilSeed: randomOilSeed() }));
     setDispatch(null);
     setRuinsOpen(false);
     setTab("figures");

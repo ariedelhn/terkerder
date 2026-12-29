@@ -1,6 +1,6 @@
-import { oilShare } from "../energy.ts";
+import { OPENING_OIL_MW, oilMw } from "../energy.ts";
 import type { EnergyState } from "../energy.ts";
-import { HEAVY_CENSUS, HEAVY_SECTORS, SECTORS } from "./constants.ts";
+import { BASE_POP, HEAVY_CENSUS, HEAVY_SECTORS, SECTORS } from "./constants.ts";
 import { clamp } from "./math.ts";
 import { asTaxBand } from "./normalize.ts";
 import type { MigrationState, Policies, ServiceCover } from "./types.ts";
@@ -23,19 +23,31 @@ export function pollutionIndex(state: {
   energy?: EnergyState | null;
   policies: Partial<Pick<Policies, "taxHeavy">>;
   covers?: Partial<ServiceCover> | null;
+  population?: number;
 }): number {
   let activity = 0;
   for (const row of state.sectors) {
     if (HEAVY_SECTORS.has(row.id)) activity += row.employed + row.automatons * 0.5;
   }
   const census = heavyCensus();
-  const oil = state.energy ? oilShare(state.energy) : 1;
+  const pop =
+    typeof state.population === "number" && Number.isFinite(state.population) && state.population > 0
+      ? state.population
+      : BASE_POP;
+  // Oil term follows oil burned per resident vs the opening census (220 MW / 72,000 people),
+  // with half-slope above the census baseline so adding oil plants visibly fouls the air
+  // and retiring oil for solar/tidal cleans it.
+  let oilTerm = 1;
+  if (state.energy) {
+    const idx = (oilMw(state.energy) / pop) / (OPENING_OIL_MW / BASE_POP);
+    oilTerm = idx <= 1 ? idx : 1 + (idx - 1) * 0.5;
+  }
   const band = asTaxBand(state.policies.taxHeavy);
   const factor = band === "high" ? 0.8 : band === "low" ? 1.12 : 1;
   // Uncollected waste piles up and fouls the air: 80% cover raises pollution about 12%.
   const waste = state.covers?.waste ?? 1;
   const trash = waste < 1 ? 1 + (1 - waste) * 0.6 : 1;
-  return Math.round(100 * (0.7 * (activity / census) + 0.3 * oil) * factor * trash);
+  return Math.round(100 * (0.7 * (activity / census) + 0.3 * oilTerm) * factor * trash);
 }
 
 let heavyCensusCache = 0;
@@ -50,9 +62,9 @@ function heavyCensus(): number {
   return heavyCensusCache;
 }
 
-/** Yearly stability from air quality: cleaner than the census helps a little, dirtier hurts. */
+/** Yearly stability from air quality: cleaner than the census helps up to +1.2, dirtier hurts up to -3.0. */
 export function pollutionMood(pollution: number): number {
-  return clamp((105 - pollution) * 0.03, -1.2, 1.2);
+  return clamp((105 - pollution) * 0.03, -3.0, 1.2);
 }
 
 /** Yearly stability lost to newcomers still without work or a home, plus the first open years' strain. */
