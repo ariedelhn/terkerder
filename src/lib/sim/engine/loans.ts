@@ -6,6 +6,7 @@ import {
   MAX_AUTO_LOANS,
   MAX_EMERGENCY_LOANS_PER_YEAR,
   DEBT_SERVICE_WARN_SHARE,
+  DEBT_SERVICE_EARLY_SHARE,
 } from "./constants.ts";
 import type { Ledger } from "./types.ts";
 import type { CityLoan } from "./types.ts";
@@ -189,3 +190,36 @@ export function loanLabels(
 }
 
 export const DEBT_WARN_LABEL = "Loan repayments passed 15% of tax revenue";
+
+export const DEBT_EARLY_LABEL = "Loan repayments building up";
+
+/** Yearly repayments owed on the open loans, including loans taken at this close. */
+export function owedYearlyRepayment(loans: readonly CityLoan[]): number {
+  return loans.reduce((sum, loan) => sum + (loan.payment ?? 0), 0);
+}
+
+/**
+ * One-time early chronicle note, once the city holds a second loan or the repayments now owed
+ * reach 5% of tax revenue. A single routine loan stays quiet.
+ */
+export function earlyDebtLabel(
+  before: Pick<Ledger, "events">,
+  after: readonly CityLoan[],
+  taxRevenue: number,
+): string[] {
+  if (before.events.some((e) => e.label.startsWith(DEBT_EARLY_LABEL))) return [];
+  const owed = owedYearlyRepayment(after);
+  const share = taxRevenue > 0 ? owed / taxRevenue : 0;
+  if (after.length < 2 && !(after.length >= 1 && share >= DEBT_SERVICE_EARLY_SHARE)) return [];
+  const m = (n: number) => (n / 1_000_000).toFixed(1) + "m";
+  return [
+    DEBT_EARLY_LABEL +
+      " · " +
+      after.length +
+      " loans · " +
+      m(owed) +
+      " a year · " +
+      Math.round(share * 100) +
+      "% of tax revenue",
+  ];
+}

@@ -169,25 +169,26 @@ test("Alan's run: chronicle records loans, the cap, the debt warning and the aut
 });
 
 test("power autopilot builds one cheap solar below the floor only when cash covers it", () => {
-  const s = alanRun(171);
-  const cheapYears: number[] = [];
-  // Rebuild and watch solar projects start while the reserve is under the floor.
-  const t = openingState("census", { oilSeed: 171 });
-  void t;
-  assert.ok(s.energy.fleet.solar.auto + s.energy.fleet.solar.crew >= 1, "cheap solar built");
+  // Seed 171 borrows in every low-reserve year, so cheap solar is skipped there; seed 14 has a year that does not borrow.
+  const s = alanRun(14, 47);
+  assert.ok(
+    s.events.some(
+      (e) => e.label === "Power autopilot started 1 cheap solar farm below the reserve floor",
+    ),
+    "cheap solar built",
+  );
   assert.equal(
     s.energy.fleet.oil.auto + s.energy.fleet.oil.crew,
     4,
     "oil not retired for one small solar farm",
   );
-  void cheapYears;
 });
 
 test("treasurer and energy chief warn about debt payments and the held autopilot", () => {
   let s = alanRun(171, 31);
   const felix = treasuryAdvice(s);
   assert.ok(
-    felix.tips.some((t) => /Loan repayments took \d+% of tax revenue/.test(t)),
+    felix.tips.some((t) => /Loan repayments now owed are \d+m a year, \d+% of tax revenue/.test(t)),
     felix.tips.join(" | "),
   );
   s = alanRun(171, 25);
@@ -259,4 +260,61 @@ test("cheap solar below the floor needs cash plus a cushion, and stays off in au
   assert.equal(austere.cleanHeld, true);
   const broke = planAutopilotBuilds({ ...base, cashOnHand: -5_000_000 });
   assert.equal(solarStarts(broke), 0);
+});
+
+test("early debt warning comes at the second loan, uses repayments now owed, and skips a single loan", () => {
+  const early = (seed: number) =>
+    alanRun(seed, 47).events.filter((e) => e.label.startsWith("Loan repayments building up"));
+  for (const seed of [55, 70, 171]) {
+    const notes = early(seed);
+    assert.equal(notes.length, 1, `seed ${seed}`);
+    assert.ok(notes[0]!.year <= 25, `seed ${seed} year ${notes[0]!.year}`);
+  }
+  const s23 = alanRun(171, 23);
+  assert.equal(s23.loans.length, 1);
+  assert.equal(
+    early(171).some((e) => e.year <= 23),
+    false,
+    "single loan stays quiet",
+  );
+  assert.ok(
+    !treasuryAdvice(s23).tips.some((t) => /Early warning|Loan repayments/.test(t)),
+    treasuryAdvice(s23).tips.join(" | "),
+  );
+  const s25 = alanRun(171, 25);
+  assert.equal(s25.loans.length, 3);
+  const felix = treasuryAdvice(s25);
+  assert.ok(
+    felix.tips.some((t) => /Early warning: we hold 3 loans/.test(t) && /jobless stipend/.test(t)),
+    felix.tips.join(" | "),
+  );
+  const text = chronicleText(alanRun(171, 47));
+  assert.match(text, /the repayments now owed came to/);
+});
+
+test("cheap solar never starts in a year with an emergency loan or an overdrawn reserve", () => {
+  let starts = 0;
+  for (let seed = 1; seed <= 120; seed += 1) {
+    const s = alanRun(seed, 60);
+    for (const e of s.events) {
+      if (e.label !== "Power autopilot started 1 cheap solar farm below the reserve floor")
+        continue;
+      starts += 1;
+      const loan = s.events.some(
+        (x) => x.year === e.year && /^Emergency loans? taken/.test(x.label),
+      );
+      const mark = s.history.find((h) => h.year === e.year);
+      assert.equal(loan, false, `seed ${seed} year ${e.year} borrowed`);
+      assert.ok(!mark || mark.treasury >= 0, `seed ${seed} year ${e.year} overdrawn`);
+    }
+  }
+  assert.ok(starts > 0, "some seed still builds cheap solar");
+  // Seed 171 borrowed in the year it used to build cheap solar, and the hold notice shows instead.
+  const s171 = alanRun(171, 47);
+  assert.equal(s171.events.filter((e) => /cheap solar farm below/.test(e.label)).length, 0);
+  assert.ok(
+    s171.events.some(
+      (e) => e.label === "Power autopilot holding off clean builds: reserve too low",
+    ),
+  );
 });

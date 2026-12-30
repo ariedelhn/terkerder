@@ -242,6 +242,8 @@ export type AutopilotPlanInput = {
   buildsPausedLastYear: boolean;
   /** Last close ended in austerity: the cheap solar exception stays off. */
   austerityLastYear?: boolean;
+  /** Set when replaying a close in which cheap solar would coincide with borrowing or overdraft. */
+  blockCheapSolar?: boolean;
   /** Reserve on hand before this close. Missing: treated as the projected treasury. */
   cashOnHand?: number;
 };
@@ -485,7 +487,9 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
         );
         const oilYearly = POWER_TYPES.oil.upkeep + POWER_TYPES.oil.fuel * e.oilPrice;
         const savesMoney = oilYearly > POWER_TYPES.solar.upkeep;
-        if (!cleanInFlight && savesMoney && !input.buildsPausedLastYear && !input.austerityLastYear) {
+        if (!cleanInFlight && savesMoney && !input.buildsPausedLastYear &&
+            !input.austerityLastYear &&
+            !input.blockCheapSolar) {
           const spec = projectSpec("power", "solar", true, input.techs);
           const cost = spec.totalCost * input.cola;
           const cushion = AUTOPILOT_CHEAP_SOLAR_CUSHION * input.cola;

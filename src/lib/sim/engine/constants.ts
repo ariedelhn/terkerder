@@ -231,6 +231,13 @@ export const UTILITY_AUTOPILOT_RESERVE_FLOOR = 100_000_000;
 export const AUTOPILOT_CHEAP_SOLAR_CUSHION = 20_000_000;
 /** Loan repayments above this share of tax revenue trigger the treasurer's warning. */
 export const DEBT_SERVICE_WARN_SHARE = 0.15;
+/**
+ * Early treasurer warning: repayments now owed (including loans just taken) at or above this
+ * share of tax revenue, or a second open loan, whichever comes first.
+ */
+export const DEBT_SERVICE_EARLY_SHARE = 0.05;
+/** Middle step of the treasurer's debt warning. */
+export const DEBT_SERVICE_RISING_SHARE = 0.1;
 
 export const SERVICES: readonly {
   id: ServiceId;

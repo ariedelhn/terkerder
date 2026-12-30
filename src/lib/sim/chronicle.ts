@@ -187,6 +187,7 @@ function kindOf(label: string): Kind {
   }
   if (label === "Protest") return "protest";
   if (label.startsWith("Loan repayments passed")) return "other";
+  if (label.startsWith("Loan repayments building up")) return "other";
   if (/tax/i.test(label)) return "tax";
   if (label.startsWith("Gates ")) return "gates";
   if (label.startsWith("Citizen dividend")) return "dividend";
@@ -455,6 +456,10 @@ function narrateLabel(year: number, label: string, seed: string): string | null 
   const cap = /^Emergency loan limit reached · (\d+) loans$/.exec(label);
   if (cap) {
     return `In year ${year} the city reached its limit of ${cap[1]} loans. From here, any shortfall the budget cannot cut falls straight onto the reserve.`;
+  }
+  const early = /^Loan repayments building up · (\d+) loans · ([\d.]+m) a year · (\d+)% of tax revenue$/.exec(label);
+  if (early) {
+    return `In year ${year}, the city held ${early[1]} loans, and the repayments now owed came to ${early[2]} a year, ${early[3]}% of tax revenue. The treasurer flagged the debt early, while there was still time to slow the borrowing.`;
   }
   const warn = /^Loan repayments passed 15% of tax revenue · (\d+)% of tax revenue$/.exec(label);
   if (warn) {

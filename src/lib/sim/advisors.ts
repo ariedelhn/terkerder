@@ -17,6 +17,8 @@ import {
   asUtilitiesAuto,
   UTILITY_AUTOPILOT_RESERVE_FLOOR,
   DEBT_SERVICE_WARN_SHARE,
+  DEBT_SERVICE_EARLY_SHARE,
+  DEBT_SERVICE_RISING_SHARE,
   MAX_AUTO_LOANS,
   TAX_ANGER_FADE,
   asHomebuild,
@@ -42,6 +44,7 @@ import {
   type Ledger,
   type SectorId,
 } from "./engine.ts";
+import { owedYearlyRepayment } from "./engine/loans.ts";
 import { RESEARCH, kindUnlocked, oilCount, oilShare, researchStatus } from "./energy.ts";
 import { formatInt, formatMarks, formatPct, formatSignedPct } from "./format.ts";
 import { policeCost } from "./events.ts";
@@ -470,15 +473,29 @@ export function treasuryAdvice(ledger: Ledger): Advisor {
   }
 
   let debtTip: { text: string; status: AdvisorStatus } | null = null;
-  const debtBill = (ledger.spend.interest ?? 0) + (ledger.spend.principal ?? 0);
-  const debtShare = ledger.taxRevenue > 0 ? debtBill / ledger.taxRevenue : 0;
-  if (ledger.hasClosedYear && debtBill > 0 && debtShare > DEBT_SERVICE_WARN_SHARE) {
-    status = worst(status, debtShare > 0.25 ? "alert" : "watch");
-    const capped = ledger.loans.length >= MAX_AUTO_LOANS;
+  const loans = ledger.loans ?? [];
+  // Repayments now owed, including loans taken at the last close, so the warning does not lag a year.
+  const owed = owedYearlyRepayment(loans);
+  const owedShare = ledger.taxRevenue > 0 ? owed / ledger.taxRevenue : 0;
+  const early = loans.length >= 2 || (loans.length >= 1 && owedShare >= DEBT_SERVICE_EARLY_SHARE);
+  if (ledger.hasClosedYear && owed > 0 && early) {
+    const pct = Math.round(owedShare * 100);
+    const capped = loans.length >= MAX_AUTO_LOANS;
+    const lead =
+      owedShare >= DEBT_SERVICE_WARN_SHARE
+        ? `Loan repayments now owed are ${formatMarks(owed)} a year, ${pct}% of tax revenue, across ${loans.length} loans.`
+        : owedShare >= DEBT_SERVICE_RISING_SHARE
+          ? `Loan repayments are climbing: ${formatMarks(owed)} a year now owed, ${pct}% of tax revenue, across ${loans.length} loans.`
+          : `Early warning: we hold ${loans.length} loans, and the repayments now owed are ${formatMarks(owed)} a year, ${pct}% of tax revenue.`;
     debtTip = {
-      status: debtShare > 0.25 ? "alert" : "watch",
+      status: owedShare > 0.25 ? "alert" : "watch",
       text:
-      `Loan repayments took ${Math.round(debtShare * 100)}% of tax revenue last year (${formatMarks(debtBill)}).${capped ? ` We already hold ${ledger.loans.length} loans, the limit, so new shortfalls hit the reserve directly.` : ""} Debt payments cannot be cut by austerity; prepaying when there is a surplus lowers them.`,
+        lead +
+        (capped
+          ? ` The loan limit is reached, so new shortfalls hit the reserve directly.`
+          : "") +
+        deficitHint(ledger) +
+        " Debt payments cannot be cut by austerity; prepaying when there is a surplus lowers them.",
     };
   }
   // Debt warning goes first so it is not crowded out by the two-tip limit.
@@ -487,6 +504,26 @@ export function treasuryAdvice(ledger: Ledger): Advisor {
     status = worst(status, debtTip.status);
   }
   return { id: "treasury", name: "Felix Moreau", role: "Treasurer", status, tips: tips.slice(0, 2) };
+}
+
+/** One plain hint about the biggest program cost behind the deficit. */
+function deficitHint(ledger: Ledger): string {
+  const sp = ledger.spend;
+  const rows: [string, number][] = [
+    ["the jobless stipend", sp.stipend ?? 0],
+    ["the citizen dividend", sp.dividend ?? 0],
+    ["retraining", sp.retrain ?? 0],
+    ["public works", sp.works ?? 0],
+    ["public jobs", sp.publicJobs ?? 0],
+    ["automation subsidies", sp.automationSubsidies ?? 0],
+    ["building and research", (sp.construction ?? 0) + (sp.homes ?? 0) + (sp.research ?? 0)],
+  ];
+  rows.sort((a, b) => b[1] - a[1]);
+  const [name, amount] = rows[0]!;
+  if (amount <= 0) return "";
+  const gap = ledger.spending - ledger.taxRevenue;
+  if (gap <= 0) return ` The biggest program cost is ${name}, at ${formatMarks(amount)}.`;
+  return ` The biggest program cost behind the deficit is ${name}, at ${formatMarks(amount)} last year.`;
 }
 
 export function historianAdvice(ledger: Ledger): Advisor {

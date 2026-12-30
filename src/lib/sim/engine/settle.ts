@@ -52,7 +52,7 @@ import {
   mirrorTechs,
   stepIndustry,
 } from "./industry.ts";
-import { coverOverdraft, debtOf, loanLabels, serviceLoans } from "./loans.ts";
+import { coverOverdraft, debtOf, earlyDebtLabel, loanLabels, serviceLoans } from "./loans.ts";
 import { clamp, ramp } from "./math.ts";
 import { asHomebuild, asPolice, asPublicHiring, asTaxBand, asWorksOffice } from "./normalize.ts";
 import { ensureTrail, snapshot } from "./opening.ts";
@@ -238,6 +238,7 @@ function settle(
   policies: Policies,
   techsIn: Record<TechId, TechState>,
   book: boolean,
+  blockCheapSolar = false,
 ): Ledger {
   const industry0 = asIndustry(state.industry, state.techs, asAi(state.ai).adoption);
   // The real close applies the chosen stances; the shadow city keeps the stances in force before the change.
@@ -336,6 +337,7 @@ function settle(
           (e) => e.year === state.year && e.label === "Austerity",
         ),
         cashOnHand: state.treasury,
+        blockCheapSolar,
       })
     : {
         projects: projectsStart,
@@ -593,6 +595,7 @@ function settle(
           principal: withCrews.spend.principal,
           taxRevenue: withCrews.taxRevenue,
         }),
+        ...earlyDebtLabel(state, loans, withCrews.taxRevenue),
         ...openedPlants,
         ...researchLabels,
         ...(protest ? ["Protest"] : []),
@@ -711,11 +714,33 @@ function keepChoices(before: UtilitiesAuto, after: UtilitiesAuto): Partial<Utili
   return out;
 }
 
+/**
+ * A cheap solar farm below the reserve floor must not be paid for in a year the city borrows
+ * or ends overdrawn. The close is replayed without it when that happens.
+ */
+function borrowedOrOverdrawn(closed: Ledger): boolean {
+  const borrowed = closed.events.some(
+    (e) => e.year === closed.year && /^Emergency loans? taken/.test(e.label),
+  );
+  return borrowed || closed.treasury < 0;
+}
+
+function startedCheapSolar(closed: Ledger): boolean {
+  return closed.events.some(
+    (e) =>
+      e.year === closed.year &&
+      e.label === "Power autopilot started 1 cheap solar farm below the reserve floor",
+  );
+}
+
 export function advance(input: Ledger): Ledger {
   const state = ensureTrail(input);
   const techs = tickTechs(state.techs);
   const labels = statuteLabels(state, techs);
-  const closed = settle(state, state.policies, techs, true);
+  let closed = settle(state, state.policies, techs, true);
+  if (startedCheapSolar(closed) && borrowedOrOverdrawn(closed)) {
+    closed = settle(state, state.policies, techs, true, true);
+  }
   const stanceChanged = Boolean(state.industry && industryStanceDiffer(state.industry));
   if (labels.length > 0 || stanceChanged) {
     const shadow = settle(state, state.enacted, holdTechs(state), false);
