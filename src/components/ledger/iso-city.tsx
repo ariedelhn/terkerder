@@ -190,10 +190,6 @@ export function IsoCity({
     let lastMixAt = -Infinity;
     let dirty = true;
     const t0 = performance.now();
-    let renderedPhase: number | null = null;
-    function dayPhase(now: number): number {
-      return fixedPhase ?? (0.36 + (now - t0) / 1000 / DAY_SECONDS) % 1;
-    }
 
     // Caches.
     let worldCache: {
@@ -306,8 +302,7 @@ export function IsoCity({
       const view = viewRef.current;
       if (!view || vw === 0) return;
       const t = (now - t0) / 1000;
-      const phase = dayPhase(now);
-      renderedPhase = phase;
+      const phase = fixedPhase ?? (0.36 + t / DAY_SECONDS) % 1;
       const wc = ensureWorldCache(s);
       const rect = viewRect(view);
       const k = view.zoom * dpr;
@@ -401,7 +396,6 @@ export function IsoCity({
             protestActivity: s.protestActivity,
             rect,
             viewShare: share,
-            phase,
           }),
         );
       }
@@ -421,8 +415,6 @@ export function IsoCity({
           protestActivity: s.protestActivity,
           rect: viewRect(view),
           viewShare: viewShare(view, vw, vh),
-          // Match the last drawn frame, which stays put with reduced motion.
-          phase: renderedPhase ?? dayPhase(lastMixAt),
         }),
       );
     });

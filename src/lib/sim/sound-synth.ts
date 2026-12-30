@@ -423,52 +423,6 @@ export function triggerGull(
   });
 }
 
-/** Gentle park songbird chirp (2-3 airy melodic notes). */
-export function triggerBird(
-  ctx: BaseAudioContext,
-  dest: AudioNode,
-  t: number,
-  intensity = 0.65,
-  variant = 0,
-  daylight = 1,
-) {
-  if (daylight <= 0) return;
-  const motifs: readonly [number, number, number][][] = [
-    [
-      [0, 2650, 3250],
-      [0.12, 3100, 2780],
-      [0.25, 2900, 3550],
-    ],
-    [
-      [0, 2400, 2950],
-      [0.15, 2950, 2550],
-    ],
-    [
-      [0, 3100, 3650],
-      [0.1, 3500, 3200],
-      [0.22, 3300, 3800],
-    ],
-  ];
-  const notes = motifs[Math.abs(variant) % motifs.length]!;
-  const vol = 0.032 * Math.min(1, Math.max(0.25, intensity)) * Math.min(1, daylight);
-
-  for (const [off, f0, f1] of notes) {
-    const start = t + off;
-    const dur = 0.095;
-    const o = ctx.createOscillator();
-    o.type = "sine";
-    o.frequency.setValueAtTime(f0, start);
-    o.frequency.exponentialRampToValueAtTime(f1, start + dur);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, start);
-    g.gain.linearRampToValueAtTime(vol, start + 0.014);
-    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-    o.connect(g).connect(dest);
-    o.start(start);
-    o.stop(start + dur + 0.02);
-  }
-}
-
 /** Construction metallic clanking (2-3 rhythmic strikes). */
 export function triggerClank(
   ctx: BaseAudioContext,

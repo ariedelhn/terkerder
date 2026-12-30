@@ -20,7 +20,6 @@ import {
   playClickSynth,
   playGameOverSynth,
   playMilestoneSynth,
-  triggerBird,
   triggerClank,
   triggerFootsteps,
   triggerGull,
@@ -61,7 +60,6 @@ const eventLog: string[] = [];
 let nextHonkAt = 0;
 let nextShipAt = 0;
 let nextGullAt = 0;
-let nextBirdAt = 0;
 let nextClankAt = 0;
 let nextStepAt = 0;
 let nextChantAt = 0;
@@ -183,7 +181,6 @@ function ensureContext(): AudioContext | null {
     nextHonkAt = now + 2.5;
     nextShipAt = now + 5.0;
     nextGullAt = now + 2.0;
-    nextBirdAt = now + 1.8;
     nextClankAt = now + 3.0;
     nextStepAt = now + 2.2;
     nextChantAt = now + 1.2;
@@ -254,11 +251,6 @@ function tickOneShots() {
   if (mix.harbor > 0.18 && now >= nextGullAt) {
     triggerGull(ctx, ambienceGain, now + 0.05, mix.harbor, variantCounter);
     nextGullAt = now + randRange(4.5, 11.5);
-  }
-  if (mix.park > 0.18 && mix.birds > 0 && now >= nextBirdAt) {
-    triggerBird(ctx, ambienceGain, now + 0.05, mix.park, variantCounter, mix.birdDaylight);
-    // Fewer chirps at dusk and dawn; daytime keeps the original spacing.
-    nextBirdAt = now + randRange(3.5, 9.5) / Math.max(0.25, mix.birdDaylight);
   }
   if (mix.construction > 0.15 && now >= nextClankAt) {
     triggerClank(ctx, ambienceGain, now + 0.05, mix.construction, variantCounter);

@@ -8,7 +8,6 @@ import {
   TILE_H,
   TILE_W,
   darkness,
-  nightLightGlow,
   moverAt,
   project,
   rand01,
@@ -1348,7 +1347,7 @@ export function drawAtmosphere(
     ctx.fillStyle = `rgba(8,14,38,${tint.toFixed(3)})`;
     ctx.fillRect(rect.x0, rect.y0, w, h);
   }
-  const glow = nightLightGlow(dark);
+  const glow = Math.min(1, dark / 0.35);
   if (glow <= 0.02) return;
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
