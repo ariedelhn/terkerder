@@ -22,7 +22,6 @@ import {
   playMilestoneSynth,
   triggerClank,
   triggerFootsteps,
-  triggerGull,
   triggerHonk,
   triggerProtestChantBurst,
   triggerShipHorn,
@@ -59,7 +58,6 @@ const eventLog: string[] = [];
 // Cooldowns (in AudioContext seconds) for randomized ambient one-shots
 let nextHonkAt = 0;
 let nextShipAt = 0;
-let nextGullAt = 0;
 let nextClankAt = 0;
 let nextStepAt = 0;
 let nextChantAt = 0;
@@ -180,7 +178,6 @@ function ensureContext(): AudioContext | null {
     const now = ctx.currentTime;
     nextHonkAt = now + 2.5;
     nextShipAt = now + 5.0;
-    nextGullAt = now + 2.0;
     nextClankAt = now + 3.0;
     nextStepAt = now + 2.2;
     nextChantAt = now + 1.2;
@@ -247,10 +244,6 @@ function tickOneShots() {
   if (mix.harbor > 0.2 && now >= nextShipAt) {
     triggerShipHorn(ctx, ambienceGain, now + 0.05, mix.harbor);
     nextShipAt = now + randRange(15, 28);
-  }
-  if (mix.harbor > 0.18 && now >= nextGullAt) {
-    triggerGull(ctx, ambienceGain, now + 0.05, mix.harbor, variantCounter);
-    nextGullAt = now + randRange(4.5, 11.5);
   }
   if (mix.construction > 0.15 && now >= nextClankAt) {
     triggerClank(ctx, ambienceGain, now + 0.05, mix.construction, variantCounter);

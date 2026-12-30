@@ -376,53 +376,6 @@ export function triggerShipHorn(
   }
 }
 
-/** Expressive coastal seagull call (2-3 soft gliding cries). */
-export function triggerGull(
-  ctx: BaseAudioContext,
-  dest: AudioNode,
-  t: number,
-  intensity = 0.65,
-  variant = 0,
-) {
-  const bp = ctx.createBiquadFilter();
-  bp.type = "bandpass";
-  bp.frequency.setValueAtTime(1900, t);
-  bp.Q.setValueAtTime(1.4, t);
-  bp.connect(dest);
-
-  const calls = variant % 2 === 0 ? [0, 0.42] : [0, 0.36, 0.74];
-  const baseVol = 0.042 * Math.min(1, Math.max(0.25, intensity));
-
-  calls.forEach((off, idx) => {
-    const start = t + off;
-    const dur = 0.28 + (idx === 0 ? 0.05 : 0);
-    const o = ctx.createOscillator();
-    o.type = "triangle";
-    const peak = 2150 + ((variant * 137 + idx * 90) % 360);
-    o.frequency.setValueAtTime(peak * 0.78, start);
-    o.frequency.exponentialRampToValueAtTime(peak, start + dur * 0.32);
-    o.frequency.exponentialRampToValueAtTime(peak * 0.62, start + dur);
-
-    // Subtle vibrato for organic gull tone
-    const vib = ctx.createOscillator();
-    vib.frequency.setValueAtTime(18, start);
-    const vibG = ctx.createGain();
-    vibG.gain.setValueAtTime(42, start);
-    vib.connect(vibG).connect(o.frequency);
-    vib.start(start);
-    vib.stop(start + dur + 0.02);
-
-    const g = ctx.createGain();
-    const v = baseVol * (1 - idx * 0.18);
-    g.gain.setValueAtTime(0.0001, start);
-    g.gain.linearRampToValueAtTime(v, start + 0.045);
-    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-    o.connect(g).connect(bp);
-    o.start(start);
-    o.stop(start + dur + 0.03);
-  });
-}
-
 /** Construction metallic clanking (2-3 rhythmic strikes). */
 export function triggerClank(
   ctx: BaseAudioContext,
