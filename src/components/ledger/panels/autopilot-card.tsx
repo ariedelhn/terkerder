@@ -44,13 +44,15 @@ function autopilotRowText(
     tone = "warn";
   } else {
     const paused =
-      row.paused === "reserve"
+      id === "power" && row.cleanHeld
+        ? "Holding off clean builds and oil replacement: reserve too low"
+        : row.paused === "reserve"
         ? "Paused: reserve too low"
         : row.paused === "crews"
           ? "Waiting for a free Build crew"
           : "active";
     status = `Live · ${paused} · fee ${fee}/yr · ${jobs} plant jobs · builds automated plants to keep 15% spare`;
-    tone = row.paused ? "warn" : "ok";
+    tone = row.paused || (id === "power" && row.cleanHeld) ? "warn" : "ok";
   }
   let pending: string | null = null;
   if (row.choice !== (row.phase === "manual" ? "manual" : "auto")) {

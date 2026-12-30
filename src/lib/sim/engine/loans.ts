@@ -5,7 +5,9 @@ import {
   LOAN_TERM,
   MAX_AUTO_LOANS,
   MAX_EMERGENCY_LOANS_PER_YEAR,
+  DEBT_SERVICE_WARN_SHARE,
 } from "./constants.ts";
+import type { Ledger } from "./types.ts";
 import type { CityLoan } from "./types.ts";
 
 /** Fixed yearly payment on a fully amortizing loan. */
@@ -136,3 +138,54 @@ export function loansFromBalance(debt: number): CityLoan[] {
   }
   return loans;
 }
+
+/**
+ * Chronicle labels for emergency borrowing at this close.
+ * Loans taken in the same year are grouped into one line with the amount and yearly repayment.
+ * The loan cap is noted once, in the year it is reached.
+ */
+export function loanLabels(
+  before: Pick<Ledger, "events" | "loans">,
+  taken: readonly CityLoan[],
+  after: readonly CityLoan[],
+  books: { interest?: number; principal?: number; taxRevenue: number },
+): string[] {
+  const labels: string[] = [];
+  const m = (n: number) => (n / 1_000_000).toFixed(1) + "m";
+  if (taken.length > 0) {
+    const amount = taken.reduce((sum, loan) => sum + loan.original, 0);
+    const yearly = taken.reduce((sum, loan) => sum + loan.payment, 0);
+    labels.push(
+      taken.length === 1
+        ? "Emergency loan taken · " +
+            m(amount) +
+            " · repay " +
+            m(yearly) +
+            " a year for " +
+            LOAN_TERM +
+            " years"
+        : "Emergency loans taken · " +
+            taken.length +
+            " loans · " +
+            m(amount) +
+            " · repay " +
+            m(yearly) +
+            " a year for " +
+            LOAN_TERM +
+            " years",
+    );
+  }
+  const wasCapped = (before.loans ?? []).length >= MAX_AUTO_LOANS;
+  if (after.length >= MAX_AUTO_LOANS && !wasCapped) {
+    labels.push("Emergency loan limit reached · " + MAX_AUTO_LOANS + " loans");
+  }
+  const bill = (books.interest ?? 0) + (books.principal ?? 0);
+  const share = books.taxRevenue > 0 ? bill / books.taxRevenue : 0;
+  const warned = before.events.some((e) => e.label.startsWith(DEBT_WARN_LABEL));
+  if (share > DEBT_SERVICE_WARN_SHARE && bill > 0 && !warned) {
+    labels.push(DEBT_WARN_LABEL + " · " + Math.round(share * 100) + "% of tax revenue");
+  }
+  return labels;
+}
+
+export const DEBT_WARN_LABEL = "Loan repayments passed 15% of tax revenue";

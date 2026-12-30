@@ -30,6 +30,7 @@ import {
   PLANT_CREW,
   UTILITY_AUTOPILOT_FEE,
   UTILITY_AUTOPILOT_HEADROOM,
+  AUTOPILOT_CHEAP_SOLAR_CUSHION,
   UTILITY_AUTOPILOT_RESERVE_FLOOR,
   UTILITY_AUTOPILOT_SETUP,
 } from "./constants.ts";
@@ -90,6 +91,7 @@ export function asUtilitiesAuto(raw: unknown): UtilitiesAuto {
           ? Math.round(row.startedYear)
           : null,
       paused: row.paused === "crews" || row.paused === "reserve" ? row.paused : null,
+      ...(row.cleanHeld === true ? { cleanHeld: true } : {}),
     };
   }
   return book;
@@ -238,6 +240,10 @@ export type AutopilotPlanInput = {
   crewsAvailable: number;
   crewsUsed: number;
   buildsPausedLastYear: boolean;
+  /** Last close ended in austerity: the cheap solar exception stays off. */
+  austerityLastYear?: boolean;
+  /** Reserve on hand before this close. Missing: treated as the projected treasury. */
+  cashOnHand?: number;
 };
 
 export type AutopilotPlan = {
@@ -248,6 +254,10 @@ export type AutopilotPlan = {
   researchStarted: ResearchId | null;
   /** True when power autopilot staged an oil plant closure (safe spare clean capacity). */
   retireOil: boolean;
+  /** Power autopilot is live but holding off clean replacement builds because the reserve is low. */
+  cleanHeld: boolean;
+  /** Power autopilot queued one cheap solar farm below the reserve floor. */
+  cheapSolar: boolean;
 };
 
 /** Clean-power research path funded by power autopilot when no research is active. */
@@ -290,10 +300,13 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
   const started: AutopilotPlan["started"] = [];
   const paused: AutopilotPlan["paused"] = {};
   let used = input.crewsUsed;
+  const cashOnHand = input.cashOnHand ?? input.treasury;
   const lowReserve =
     input.buildsPausedLastYear || input.treasury < UTILITY_AUTOPILOT_RESERVE_FLOOR * input.cola;
   const researchStarted = planAutopilotResearch(input.energy, input.live, lowReserve);
   let retireOil = false;
+  let cleanHeld = false;
+  let cheapSolar = false;
 
   for (const id of UTILITY_IDS) {
     if (!input.live.includes(id)) continue;
@@ -408,7 +421,16 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
           input.machines,
         );
         const peakDemand = Math.max(currDemand, nextDemand);
-        if (retireMw > 0 && peakDemand > 0 && (capacity - retireMw) / peakDemand >= 1.02) {
+        // Clean plants must be able to stand in for the oil plant they replace: one small solar
+        // farm (18 MW firm) must not trigger closing a ~96 MW oil plant.
+        const cleanMw =
+          solarCount(e) * plantMw(e, "solar", true) + tidalCount(e) * plantMw(e, "tidal", true);
+        if (
+          retireMw > 0 &&
+          peakDemand > 0 &&
+          cleanMw >= retireMw &&
+          (capacity - retireMw) / peakDemand >= 1.02
+        ) {
           retireOil = true;
         }
       }
@@ -455,16 +477,60 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
           }
         }
       }
+      // Below the reserve floor the autopilot builds nothing, not even clean replacements.
+      // It may still queue one cheap solar farm when it can pay for it from cash on hand.
+      if (lowReserve && !retireOil && kindUnlocked(e, "solar")) {
+        const cleanInFlight = projects.some(
+          (p) => p.kind === "power" && (p.powerKind ?? "oil") !== "oil",
+        );
+        const oilYearly = POWER_TYPES.oil.upkeep + POWER_TYPES.oil.fuel * e.oilPrice;
+        const savesMoney = oilYearly > POWER_TYPES.solar.upkeep;
+        if (!cleanInFlight && savesMoney && !input.buildsPausedLastYear && !input.austerityLastYear) {
+          const spec = projectSpec("power", "solar", true, input.techs);
+          const cost = spec.totalCost * input.cola;
+          const cushion = AUTOPILOT_CHEAP_SOLAR_CUSHION * input.cola;
+          // Cash on hand must cover the whole farm plus a cushion, so it never borrows or overdraws.
+          if (
+            cashOnHand >= cost + cushion &&
+            startedThisYear("solar") < yearlyLimit("power", "solar") &&
+            used + spec.crews <= input.crewsAvailable
+          ) {
+            projects.push({
+              id: makeProjectId(projects, "power", "solar", input.year),
+              kind: "power",
+              powerKind: "solar",
+              auto: true,
+              years: spec.years,
+              progress: 0,
+              totalCost: spec.totalCost,
+              crews: spec.crews,
+              startedYear: input.year,
+            });
+            used += spec.crews;
+            const prev = started.find((s) => s.id === "power" && s.powerKind === "solar");
+            if (prev) prev.count += 1;
+            else started.push({ id: "power", powerKind: "solar", count: 1 });
+            cheapSolar = true;
+          }
+        }
+        if (!cheapSolar && !cleanInFlight) cleanHeld = true;
+      }
     }
   }
-  return { projects, started, paused, researchStarted, retireOil };
+  return { projects, started, paused, researchStarted, retireOil, cleanHeld, cheapSolar };
 }
 
 /** Chronicle lines for autopilot changes and builds at this close. */
 export function utilityAutopilotLabels(
   step: UtilityAutoStep,
   jobsLost: Partial<Record<ServiceId, number>>,
-  plan: Pick<AutopilotPlan, "started" | "paused"> & { researchStarted?: ResearchId | null },
+  plan: Pick<AutopilotPlan, "started" | "paused"> & {
+    researchStarted?: ResearchId | null;
+    cleanHeld?: boolean;
+    cheapSolar?: boolean;
+  },
+  /** Power autopilot was already holding off earlier, or the chronicle already noted a hold. */
+  heldBefore = false,
 ): string[] {
   const labels: string[] = [];
   for (const id of step.started) labels.push(`${NAMES[id]} autopilot rolling out`);
@@ -487,6 +553,10 @@ export function utilityAutopilotLabels(
   }
   if (plan.researchStarted) {
     labels.push(`Power autopilot funded ${researchDef(plan.researchStarted).name} research`);
+  }
+  if (plan.cheapSolar) labels.push("Power autopilot started 1 cheap solar farm below the reserve floor");
+  if (plan.cleanHeld && !heldBefore) {
+    labels.push("Power autopilot holding off clean builds: reserve too low");
   }
   for (const id of UTILITY_IDS) {
     const why = plan.paused[id];
@@ -520,7 +590,9 @@ export function utilityAutopilotStatus(
   if (row.phase === "rolling" && row.choice === "manual") pending = "Rollout cancelled when the year advances";
   if (row.phase === "on" && row.choice === "manual") pending = "Turns off when the year advances";
   const note =
-    row.paused === "reserve"
+    row.cleanHeld && row.phase === "on"
+      ? "Holding off clean builds: reserve too low"
+      : row.paused === "reserve"
       ? "Paused: reserve too low"
       : row.paused === "crews"
         ? "Waiting for a free Build crew"

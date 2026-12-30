@@ -361,7 +361,15 @@ test("dock statute is marked on the year it takes effect", () => {
 
   const held = advance(year2);
   // Holding the same statutes adds no statute marks (a protest wave may still be logged).
-  assert.equal(held.events.filter((event) => !event.label.startsWith("Protest")).length, year2.events.length);
+  // Emergency loan notes are bookkeeping, not statute marks.
+  const statuteMarks = (events: typeof held.events) =>
+    events.filter(
+      (event) =>
+        !event.label.startsWith("Protest") &&
+        !/^Emergency loans? /.test(event.label) &&
+        !event.label.startsWith("Loan repayments passed"),
+    );
+  assert.equal(statuteMarks(held.events).length, statuteMarks(year2.events).length);
   assert.equal(held.pace?.length, 2);
   assert.equal(held.pace?.[1]?.year, 3);
 

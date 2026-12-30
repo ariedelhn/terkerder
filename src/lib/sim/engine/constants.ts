@@ -224,6 +224,13 @@ export const UTILITY_AUTOPILOT_FEE = 2_000_000;
 export const UTILITY_AUTOPILOT_HEADROOM = 1.15;
 /** The autopilot starts no build while the reserve is below this (census coins, scaled by prices). */
 export const UTILITY_AUTOPILOT_RESERVE_FLOOR = 100_000_000;
+/**
+ * Cash cushion the power autopilot keeps when it builds one cheap solar farm below the reserve
+ * floor. The farm's full cost plus this cushion must be covered by cash on hand.
+ */
+export const AUTOPILOT_CHEAP_SOLAR_CUSHION = 20_000_000;
+/** Loan repayments above this share of tax revenue trigger the treasurer's warning. */
+export const DEBT_SERVICE_WARN_SHARE = 0.15;
 
 export const SERVICES: readonly {
   id: ServiceId;

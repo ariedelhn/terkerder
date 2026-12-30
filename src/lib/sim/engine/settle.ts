@@ -52,7 +52,7 @@ import {
   mirrorTechs,
   stepIndustry,
 } from "./industry.ts";
-import { coverOverdraft, debtOf, serviceLoans } from "./loans.ts";
+import { coverOverdraft, debtOf, loanLabels, serviceLoans } from "./loans.ts";
 import { clamp, ramp } from "./math.ts";
 import { asHomebuild, asPolice, asPublicHiring, asTaxBand, asWorksOffice } from "./normalize.ts";
 import { ensureTrail, snapshot } from "./opening.ts";
@@ -332,11 +332,27 @@ function settle(
         crewsAvailable: crewsBefore.available,
         crewsUsed: crewsBefore.used,
         buildsPausedLastYear: pausedLastYear,
+        austerityLastYear: state.events.some(
+          (e) => e.year === state.year && e.label === "Austerity",
+        ),
+        cashOnHand: state.treasury,
       })
-    : { projects: projectsStart, started: [], paused: {}, researchStarted: null, retireOil: false };
+    : {
+        projects: projectsStart,
+        started: [],
+        paused: {},
+        researchStarted: null,
+        retireOil: false,
+        cleanHeld: false,
+        cheapSolar: false,
+      };
   const pilotNext: UtilitiesAuto = { ...pilotStep.next };
   for (const id of UTILITY_IDS) {
     pilotNext[id] = { ...pilotNext[id], paused: plan.paused[id] ?? null };
+    if (id === "power") {
+      if (plan.cleanHeld) pilotNext[id].cleanHeld = true;
+      else delete pilotNext[id].cleanHeld;
+    }
   }
   let energy0 = energyBase;
   if (book) {
@@ -563,7 +579,20 @@ function settle(
     ? [
         ...statuteLabels(state, techs),
         ...industryStanceLabels(industry0, industry),
-        ...utilityAutopilotLabels(pilotStep, jobsLost, plan),
+        ...utilityAutopilotLabels(
+          pilotStep,
+          jobsLost,
+          plan,
+          Boolean(asUtilitiesAuto(state.utilitiesAuto).power.cleanHeld) ||
+            state.events.some(
+              (e) => e.label === "Power autopilot holding off clean builds: reserve too low",
+            ),
+        ),
+        ...loanLabels(state, rescue.taken, loans, {
+          interest: withCrews.spend.interest,
+          principal: withCrews.spend.principal,
+          taxRevenue: withCrews.taxRevenue,
+        }),
         ...openedPlants,
         ...researchLabels,
         ...(protest ? ["Protest"] : []),

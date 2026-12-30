@@ -186,6 +186,7 @@ function kindOf(label: string): Kind {
     return line != null && protestTier(line) === 4 ? "curfew" : "wave";
   }
   if (label === "Protest") return "protest";
+  if (label.startsWith("Loan repayments passed")) return "other";
   if (/tax/i.test(label)) return "tax";
   if (label.startsWith("Gates ")) return "gates";
   if (label.startsWith("Citizen dividend")) return "dividend";
@@ -268,6 +269,42 @@ function narrateTaxes(year: number, labels: string[], seed: string): string | nu
     ]);
   }
   return `In year ${year}, ${listOf(parsed.map((row) => `the ${row.name} was ${row.verb} to ${row.to}`))}.`;
+}
+
+const LOAN_TAKEN = /^Emergency loans? taken · (?:(\d+) loans · )?([\d.]+)m · repay ([\d.]+)m a year for (\d+) years$/;
+function isLoanTakenLabel(label: string): boolean {
+  return LOAN_TAKEN.test(label);
+}
+
+/**
+ * Emergency loans in consecutive years are told as one stretch, ending in its last year,
+ * so a long run of borrowing does not fill the chronicle with one line per year.
+ */
+function narrateLoanRun(all: YearFacts[], year: number): string | null {
+  const has = (y: number) => all.some((row) => row.year === y && row.labels.some(isLoanTakenLabel));
+  if (has(year + 1)) return null;
+  let from = year;
+  while (has(from - 1)) from -= 1;
+  if (from === year) {
+    const label = all.find((row) => row.year === year)!.labels.find(isLoanTakenLabel)!;
+    return narrateLabel(year, label, `${year}:${label}`);
+  }
+  let count = 0;
+  let amount = 0;
+  let yearly = 0;
+  let term = 10;
+  for (const row of all) {
+    if (row.year < from || row.year > year) continue;
+    for (const label of row.labels) {
+      const m = LOAN_TAKEN.exec(label);
+      if (!m) continue;
+      count += m[1] ? Number(m[1]) : 1;
+      amount += Number(m[2]);
+      yearly += Number(m[3]);
+      term = Number(m[4]);
+    }
+  }
+  return `From year ${from} to year ${year}, the treasury took ${count} emergency loans, ${amount.toFixed(1)}m in all, adding ${yearly.toFixed(1)}m a year of repayments, each loan repaid over ${term} years. Borrowing of this kind is automatic when the reserve runs dry, and easy to miss.`;
 }
 
 function narrateLabel(year: number, label: string, seed: string): string | null {
@@ -408,6 +445,27 @@ function narrateLabel(year: number, label: string, seed: string): string | null 
   ) {
     return `In year ${year}, ${label[0]!.toLowerCase()}${label.slice(1)}.`;
   }
+  const loan = /^Emergency loans? taken · (?:(\d+) loans · )?([\d.]+m) · repay ([\d.]+m) a year for (\d+) years$/.exec(label);
+  if (loan) {
+    const count = loan[1] ? Number(loan[1]) : 1;
+    return count === 1
+      ? `In year ${year} the treasury took an emergency loan of ${loan[2]}, to be repaid at ${loan[3]} a year for ${loan[4]} years. Borrowing of this kind is automatic when the reserve runs dry, and easy to miss.`
+      : `In year ${year} the treasury took ${count} emergency loans, ${loan[2]} in all, to be repaid at ${loan[3]} a year for ${loan[4]} years. Borrowing of this kind is automatic when the reserve runs dry, and easy to miss.`;
+  }
+  const cap = /^Emergency loan limit reached · (\d+) loans$/.exec(label);
+  if (cap) {
+    return `In year ${year} the city reached its limit of ${cap[1]} loans. From here, any shortfall the budget cannot cut falls straight onto the reserve.`;
+  }
+  const warn = /^Loan repayments passed 15% of tax revenue · (\d+)% of tax revenue$/.exec(label);
+  if (warn) {
+    return `In year ${year}, loan repayments took ${warn[1]}% of tax revenue. The treasurer warned that debt payments of this size leave little room for anything else.`;
+  }
+  if (label === "Power autopilot holding off clean builds: reserve too low") {
+    return `In year ${year}, the power autopilot held off on clean plants to replace oil, because the reserve was too low. The oil plants kept running.`;
+  }
+  if (label === "Power autopilot started 1 cheap solar farm below the reserve floor") {
+    return `In year ${year}, the power autopilot started 1 cheap solar farm, paid from cash on hand even though the reserve was below its usual floor.`;
+  }
   return `In year ${year}, ${label[0]!.toLowerCase()}${label.slice(1)}.`;
 }
 
@@ -465,6 +523,15 @@ function narrateShortfall(year: number, covers: ServiceCover, seed: string, prio
   ]);
 }
 
+/** "Eased" reads like good news; at high unemployment say "fell" / "fallen" instead. */
+const HIGH_UNEMPLOYMENT = 0.1;
+function unemploymentFellWord(unemployment: number): string {
+  return unemployment >= HIGH_UNEMPLOYMENT ? "fell" : "eased";
+}
+function unemploymentFallenWord(unemployment: number): string {
+  return unemployment >= HIGH_UNEMPLOYMENT ? "fallen" : "eased";
+}
+
 function figureLine(facts: YearFacts, prior: YearFacts | null, _seed: string): string | null {
   const mark = facts.mark;
   if (!mark) return null;
@@ -477,7 +544,7 @@ function figureLine(facts: YearFacts, prior: YearFacts | null, _seed: string): s
       bits.push(`Stability ${ds < 0 ? "fell" : "rose"} to ${Math.round(mark.stability)}.`);
     }
     if (Math.abs(du) >= 0.02) {
-      bits.push(`Unemployment ${du > 0 ? "rose" : "eased"} to ${formatPct(mark.unemployment)}.`);
+      bits.push(`Unemployment ${du > 0 ? "rose" : unemploymentFellWord(mark.unemployment)} to ${formatPct(mark.unemployment)}.`);
     }
     if (prior.mark.treasury >= 0 && mark.treasury < 0) {
       bits.push(`The reserve turned overdrawn, at ${formatMarks(mark.treasury)}.`);
@@ -512,7 +579,7 @@ function followUp(
     if (later.mark.unemployment <= earlier.mark.unemployment - 0.008) {
       return pick(seed, [
         `${yearsWord(lag)} after the gates opened, the docks were hiring again.`,
-        `${yearsWord(lag)} after the gates opened, unemployment had eased to ${formatPct(later.mark.unemployment)}. The bet on newcomers was, for the moment, paying.`,
+        `${yearsWord(lag)} after the gates opened, unemployment had ${unemploymentFallenWord(later.mark.unemployment)} to ${formatPct(later.mark.unemployment)}. The bet on newcomers was, for the moment, paying.`,
       ]);
     }
     if (later.mark.unemployment >= earlier.mark.unemployment + 0.015) {
@@ -582,7 +649,14 @@ function eraTitle(era: Era, seed: string, founding: boolean, fallen: boolean): s
     if (has("dividend")) return pick(seed, [`The dividend (year ${era.from})`, `Year ${era.from}: a payment to all`]);
     if (has("stipend")) return `The stipend (year ${era.from})`;
     if (has("blackout")) return pick(seed, [`The blackout (year ${era.from})`, `Year ${era.from}: the dark nights`]);
-    if (has("gates")) return pick(seed, [`The opened gates (year ${era.from})`, `Year ${era.from}`]);
+    if (has("gates")) {
+      const gateLabels = era.years.flatMap((facts) => facts.labels).filter((label) => label.startsWith("Gates "));
+      if (gateLabels.includes("Gates opened")) {
+        return pick(seed, [`The opened gates (year ${era.from})`, `Year ${era.from}`]);
+      }
+      if (gateLabels.includes("Gates tightened")) return `The tightened gates (year ${era.from})`;
+      return `Year ${era.from}: the gates`;
+    }
     if (has("tax")) return `Year ${era.from}: the tax`;
     return `Year ${era.from}`;
   }
@@ -627,6 +701,11 @@ function writeEra(
       if (text) lines.push(text);
     }
     for (const label of otherLabels) {
+      if (isLoanTakenLabel(label)) {
+        const text = narrateLoanRun(all, facts.year);
+        if (text) lines.push(text);
+        continue;
+      }
       const text = narrateLabel(facts.year, label, `${seed}:${facts.year}:${label}`);
       if (text) lines.push(text);
     }

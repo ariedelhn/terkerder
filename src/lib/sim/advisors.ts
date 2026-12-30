@@ -14,6 +14,10 @@ import {
   UNREST_LINES,
   SERVICES,
   asPolice,
+  asUtilitiesAuto,
+  UTILITY_AUTOPILOT_RESERVE_FLOOR,
+  DEBT_SERVICE_WARN_SHARE,
+  MAX_AUTO_LOANS,
   TAX_ANGER_FADE,
   asHomebuild,
   asShortYears,
@@ -351,6 +355,13 @@ export function energyAdvice(ledger: Ledger): Advisor {
       );
     }
   }
+  const powerPilot = asUtilitiesAuto(ledger.utilitiesAuto).power;
+  if (powerPilot.phase === "on" && powerPilot.cleanHeld) {
+    status = worst(status, "watch");
+    tips.unshift(
+      `The power autopilot is holding off on clean plants to replace oil because the reserve is under ${formatMarks(UTILITY_AUTOPILOT_RESERVE_FLOOR)}. It will only start one cheap solar farm if cash on hand covers the farm plus a small cushion. Switch power to Manual to build or close plants yourself.`,
+    );
+  }
   const crews = crewsSummary(ledger);
   const paused =
     ledger.hasClosedYear &&
@@ -458,6 +469,23 @@ export function treasuryAdvice(ledger: Ledger): Advisor {
     }
   }
 
+  let debtTip: { text: string; status: AdvisorStatus } | null = null;
+  const debtBill = (ledger.spend.interest ?? 0) + (ledger.spend.principal ?? 0);
+  const debtShare = ledger.taxRevenue > 0 ? debtBill / ledger.taxRevenue : 0;
+  if (ledger.hasClosedYear && debtBill > 0 && debtShare > DEBT_SERVICE_WARN_SHARE) {
+    status = worst(status, debtShare > 0.25 ? "alert" : "watch");
+    const capped = ledger.loans.length >= MAX_AUTO_LOANS;
+    debtTip = {
+      status: debtShare > 0.25 ? "alert" : "watch",
+      text:
+      `Loan repayments took ${Math.round(debtShare * 100)}% of tax revenue last year (${formatMarks(debtBill)}).${capped ? ` We already hold ${ledger.loans.length} loans, the limit, so new shortfalls hit the reserve directly.` : ""} Debt payments cannot be cut by austerity; prepaying when there is a surplus lowers them.`,
+    };
+  }
+  // Debt warning goes first so it is not crowded out by the two-tip limit.
+  if (debtTip) {
+    tips.unshift(debtTip.text);
+    status = worst(status, debtTip.status);
+  }
   return { id: "treasury", name: "Felix Moreau", role: "Treasurer", status, tips: tips.slice(0, 2) };
 }
 

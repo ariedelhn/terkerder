@@ -319,6 +319,11 @@ export type UtilityAutoState = {
   startedYear: number | null;
   /** Why the live autopilot started no build at the last close, if it wanted one. */
   paused: "crews" | "reserve" | null;
+  /**
+   * Power only: live, oil still burning, clean power unlocked, but the reserve is under the
+   * autopilot floor, so it is holding off on clean replacement builds. Missing on older saves.
+   */
+  cleanHeld?: boolean;
 };
 
 /** Utilities autopilot (roadmap item #2), one switch per utility. Missing on older saves: all manual. */
