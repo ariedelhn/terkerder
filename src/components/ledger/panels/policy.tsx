@@ -16,6 +16,10 @@ import {
   LEVY_TAKE,
   OFFRAMP_TAKE,
   POLICE,
+  policeStaffFactor,
+  retrainRestartCost,
+  retrainSetupCost,
+  retrainWasBuilt,
   pollutionIndex,
   programCosts,
   publicHires,
@@ -220,6 +224,26 @@ export function PolicyList({
         road blockades and looting. Strong police end waves sooner and do less damage, but cost more
         and people resent a heavy hand. A thin force saves money and lets waves run longer.
       </p>
+      <p className="-mt-2 text-sm text-muted-foreground" data-testid="police-jobs-note">
+        {(() => {
+          const level = asPolice(ledger.policies.police);
+          const law = ledger.sectors.find((sector) => sector.id === "law")?.employed ?? 0;
+          const factor = policeStaffFactor(level);
+          const word = level === "strong" ? "Strong" : level === "low" ? "Low" : "Normal";
+          return (
+            <>
+              Police are paid jobs: Law &amp; police employs about {formatInt(law)} people now.{" "}
+              {word} staffing is {Math.round(factor * 100)}% of the normal force
+              {level === "strong"
+                ? ", so more officers earn wages and fewer people need the stipend."
+                : level === "low"
+                  ? ", so fewer officers are on the payroll and more people may need the stipend."
+                  : "."}{" "}
+              Their wages are spent in town.
+            </>
+          );
+        })()}
+      </p>
 
       <SupportControls ledger={ledger} onPolicy={onPolicy} />
 
@@ -232,7 +256,22 @@ export function PolicyList({
         />
         <ToggleRow
           title="Retraining"
-          detail="Does not stop the first layoffs. Over several years it opens jobs in services, health, and education."
+          detail={
+            "Does not stop the first layoffs. Over several years it opens jobs in services, health, and education, and it brings people back into the workforce when the stipend or dividend keeps them out. Upkeep about " +
+            formatMarks(costs.retrain) +
+            " a year. " +
+            (ledger.policies.retrain
+              ? (ledger.spend.retrainSetup ?? 0) > 0
+                ? "Setup paid last year: " + formatMarks(ledger.spend.retrainSetup ?? 0) + "."
+                : "Already set up."
+              : (retrainWasBuilt(ledger.migration, ledger.enacted) ? "Restarting costs " : "Setting it up costs ") +
+                formatMarks(
+                  retrainWasBuilt(ledger.migration, ledger.enacted)
+                    ? retrainRestartCost(ledger.population)
+                    : retrainSetupCost(ledger.population),
+                ) +
+                " once.")
+          }
           on={ledger.policies.retrain}
           onToggle={() => onPolicy("retrain", !ledger.policies.retrain)}
         />

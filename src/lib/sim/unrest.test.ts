@@ -15,6 +15,7 @@ import {
   UNREST_HIT,
   waveDamage,
   waveFor,
+  POLICE,
   type Ledger,
   type Police,
   type UnrestState,
@@ -138,7 +139,11 @@ test("strong police shorten waves and cut the damage, but cost money and a littl
     for (let i = 0; i < 10; i += 1) s = advance(keepUp(s));
     return s;
   };
-  assert.ok(decade("strong").stability < decade("normal").stability);
+  // Step 3: strong police hire twice the officers, and the extra jobs and wages lift stability by
+  // about as much as the heavy-hand penalty (-0.4 a year) costs, so the decade ends level, not lower.
+  assert.equal(POLICE.strong.stability, -0.4, "the heavy-hand penalty itself is unchanged");
+  assert.ok(decade("strong").stability <= decade("normal").stability);
+  assert.ok(decade("strong").unemployment < decade("normal").unemployment, "strong police means more jobs");
 });
 
 test("a wave in the engine: one-time hit, a banner, red on the map, and business lost", () => {

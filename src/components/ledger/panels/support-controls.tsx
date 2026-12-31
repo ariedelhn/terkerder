@@ -9,6 +9,7 @@ import {
   dividendAmountOf,
   stipendAmountOf,
   supportViewOf,
+  welfareTrap,
   CITIZEN_PAYOUT,
   type Ledger,
   type Policies,
@@ -157,6 +158,31 @@ export function SupportControls({
           A jobless person gets {formatInt(view.stipend)} stipend + {formatInt(view.dividend)} dividend ={" "}
           <span className="font-semibold">{formatInt(view.joblessSupport)}</span>, which {coverage}.
         </p>
+        {(() => {
+          const trap = welfareTrap({
+            stipend: view.stipend,
+            dividend: view.dividend,
+            basket: view.basket.total,
+            train: 0,
+          });
+          const trained = welfareTrap({
+            stipend: view.stipend,
+            dividend: view.dividend,
+            basket: view.basket.total,
+            train: 1,
+          });
+          if (trap.totalDrag <= 0) return null;
+          const pp = (n: number) => (n * 100).toFixed(1);
+          return (
+            <p className="mt-1 text-sm text-muted-foreground" data-testid="workforce-drag">
+              Workforce drag: about {pp(trap.totalDrag)}% of working-age people step back from work
+              {trap.quitDrag > 0 ? " (including some who quit)" : ""}.
+              {ledger.policies.retrain
+                ? " Retraining cuts this to about " + pp(trained.totalDrag) + "% once fully running."
+                : " Retraining would cut this to about " + pp(trained.totalDrag) + "%."}
+            </p>
+          );
+        })()}
         {view.overpayInflation > 0 ? (
           <p className="mt-1 text-sm text-warn" data-testid="support-overpay">
             Paying above the cost of living adds about {(view.overpayInflation * 100).toFixed(1)}% inflation a

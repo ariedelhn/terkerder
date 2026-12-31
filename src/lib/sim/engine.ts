@@ -218,6 +218,9 @@ export {
   homebuildCost,
   nextHomePrice,
   nextMigration,
+  vacancyRate,
+  vacancyPriceDrift,
+  vacancyBuildFactor,
 } from "./engine/housing.ts";
 export {
   RICH_SHARE,
@@ -376,3 +379,21 @@ export {
   PRICE_WAGE_PROFIT_CAP,
 } from "./engine/demand.ts";
 export type { DemandBook, DemandYear, SectorDemand } from "./engine/types.ts";
+export {
+  welfareTrap,
+  retrainSetupCost,
+  retrainRestartCost,
+  retrainSetupBill,
+  retrainWasBuilt,
+  policeStaffFactor,
+  POLICE_STAFF_FACTOR,
+  RETRAIN_SETUP_YEARS,
+  STIPEND_DRAG_AT_STANDARD,
+  DIVIDEND_DRAG_AT_STANDARD,
+  PARTICIPATION_FLOOR,
+  type WelfareTrap,
+} from "./engine/welfare.ts";
+export {
+  VACANCY_SOFT,
+  VACANCY_TIGHT,
+} from "./engine/constants.ts";

@@ -101,6 +101,8 @@ export type MigrationState = {
   socialHousing?: number;
   /** Consecutive years each bracket has had a housing shortage (>1% of demand). Missing on older saves. */
   housingShortYears?: Record<Bracket, number>;
+  /** Retraining centers have been set up (setup cost paid). Missing on older saves. */
+  retrainBuilt?: boolean;
 };
 
 export type Policies = {
@@ -301,6 +303,8 @@ export type SpendParts = {
   worksOffice?: number;
   /** Subsidies for private automation plus public modernization programs. Missing on older saves. */
   automationSubsidies?: number;
+  /** One-time retraining setup (or restart) cost, included in retrain. Missing on older saves. */
+  retrainSetup?: number;
   /** Utilities autopilot setup and yearly fees. Missing on older saves. */
   utilitiesAuto?: number;
   /**

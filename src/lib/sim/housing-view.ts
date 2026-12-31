@@ -164,3 +164,101 @@ export function availabilityAxisTop(rows: readonly HousingAvailRow[]): number {
   const top = rows.reduce((max, row) => Math.max(max, row.rich, row.middle, row.poor), 0);
   return Math.min(HOUSING_AVAIL_CAP, Math.max(120, Math.ceil((top + 5) / 20) * 20));
 }
+
+
+/**
+ * Stage 2 step 3: each bracket's real situation. "Housed %" is the share of a bracket's households
+ * that have a home (housed / demand), so it never exceeds 100% and never counts every market home
+ * as "available" to high-income households. Empty homes are shown once, city-wide, as vacancy.
+ */
+export type HousingHousedRow = {
+  year: number;
+  rich: number;
+  middle: number;
+  poor: number;
+  /** City-wide empty homes, % of the housing stock. */
+  vacancy: number;
+};
+
+export type HousingHousedTableRow = {
+  bracket: Bracket;
+  label: string;
+  demand: number;
+  housed: number;
+  housedPct: number;
+  short: number;
+};
+
+export type HousingVacancy = {
+  stock: number;
+  vacant: number;
+  /** vacant / stock x 100. */
+  vacancyPct: number;
+};
+
+const pctOf = (part: number, whole: number, fallback: number) =>
+  whole > 0 && finite(part) ? (part / whole) * 100 : fallback;
+
+export function housedPct(row: { demand: number; housed: number }): number {
+  return Math.min(100, pctOf(row.housed, row.demand, 100));
+}
+
+export function vacancyOf(housing: { stock: number; vacant: number }): HousingVacancy {
+  return {
+    stock: housing.stock,
+    vacant: housing.vacant,
+    vacancyPct: pctOf(housing.vacant, housing.stock, 0),
+  };
+}
+
+export function housingHousedRows(history: readonly YearMark[] | undefined): HousingHousedRow[] {
+  return housingBracketSeries(history ?? []).map(({ year, housing }) => ({
+    year,
+    rich: housedPct(housing.brackets.rich),
+    middle: housedPct(housing.brackets.middle),
+    poor: housedPct(housing.brackets.poor),
+    vacancy: vacancyOf(housing).vacancyPct,
+  }));
+}
+
+export function housingHousedTableRows(
+  ledger: Pick<Ledger, "population"> & Partial<Pick<Ledger, "migration">>,
+): HousingHousedTableRow[] {
+  const housing = housingBracketsOf(ledger);
+  return HOUSING_VIEW_ORDER.map((bracket) => {
+    const row = housing.brackets[bracket];
+    return {
+      bracket,
+      label: row.label,
+      demand: row.demand,
+      housed: row.housed,
+      housedPct: housedPct(row),
+      short: row.short,
+    };
+  });
+}
+
+export function housingVacancyNow(
+  ledger: Pick<Ledger, "population"> & Partial<Pick<Ledger, "migration">>,
+): HousingVacancy {
+  return vacancyOf(housingBracketsOf(ledger));
+}
+
+/** "7.4%" */
+export function formatVacancy(n: number): string {
+  if (!finite(n)) return "–";
+  return n.toFixed(1) + "%";
+}
+
+/** Plain words for a vacancy rate. */
+export function vacancyWord(pct: number): string {
+  if (pct > 7) return "many homes empty: prices drift down and private builders slow down";
+  if (pct < 3) return "few homes empty: prices rise faster";
+  return "a healthy level, about 3% to 7%";
+}
+
+/** Y-axis bottom for the housed chart: a little below the lowest line, never above 80. */
+export function housedAxisBottom(rows: readonly HousingHousedRow[]): number {
+  const low = rows.reduce((min, row) => Math.min(min, row.rich, row.middle, row.poor), 100);
+  return Math.max(0, Math.min(80, Math.floor((low - 5) / 10) * 10));
+}

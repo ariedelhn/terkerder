@@ -7,8 +7,15 @@ import {
   livingBasket,
   stipendAmountOf,
   sectorGoodsRatio,
+  overallGoodsRatio,
   type BasketInputs,
 } from "./cost-of-living.ts";
+import {
+  PARTICIPATION_CEILING,
+  PARTICIPATION_FLOOR,
+  RETRAIN_PARTICIPATION_LIFT,
+  welfareTrap,
+} from "./welfare.ts";
 import { incomeParts } from "./books-breakdown.ts";
 import {
   AI_GDP_WEIGHT,
@@ -155,6 +162,8 @@ export function project(args: {
   automationSubsidies?: number;
   /** Utilities autopilot setup and yearly fees this year, census coins (scaled by prices here). */
   utilitiesAuto?: number;
+  /** One-time retraining setup or restart cost this year, census coins (scaled by prices here). */
+  retrainSetup?: number;
   /**
    * Last year's closed books, for spending power (roadmap #4). Spending power follows last year's
    * household income, so profit, dividend and demand cannot loop inside one year.
@@ -182,13 +191,26 @@ export function project(args: {
     if (priorU > 0.14) participation -= 0.014;
     else if (priorU > 0.1) participation -= 0.006;
   }
-  if (args.policies.stipend && (priorU ?? 0) > 0.08) participation += 0.004;
+  // Stage 2 step 3: no stipend participation boost. Stipend and dividend pull people out of work.
+  const trapTrain = trainsNow(args.policies) ? retrainRamp(args.extra?.retrainYears ?? 99) : 0;
+  const trapBasket = livingBasket({
+    ...(args.living ?? {}),
+    foodGoods: sectorGoodsRatio("food", args.techs, args.adoption, args.industry),
+    transportGoods: sectorGoodsRatio("transport", args.techs, args.adoption, args.industry),
+    goods: overallGoodsRatio(args.techs, args.adoption, args.industry),
+  }).total;
+  const trap = welfareTrap({
+    stipend: stipendAmountOf(args.policies),
+    dividend: dividendAmountOf(args.policies),
+    basket: trapBasket,
+    train: trapTrain,
+  });
+  participation -= trap.totalDrag;
   participation += gateRamp > 0 ? 0.004 * gateRamp : 0.006 * gateRamp;
   const shock = priceRatio(args.techs, args.adoption, args.industry);
   if (shock < 0.97) participation -= (0.97 - shock) * 0.03;
-  if (trainsNow(args.policies) && shock < 0.98)
-    participation += 0.006 * retrainRamp(args.extra?.retrainYears ?? 99);
-  participation = clamp(participation, 0.55, 0.68);
+  if (trainsNow(args.policies)) participation += RETRAIN_PARTICIPATION_LIFT * trapTrain;
+  participation = clamp(participation, PARTICIPATION_FLOOR, PARTICIPATION_CEILING);
 
   const ages = cityAges(args.pop, participation);
   const laborForce = Math.max(1, lookingCount(ages));
@@ -205,7 +227,7 @@ export function project(args: {
     args.industry,
   );
   const wantedRaw = demand.slots;
-  const wanted = Math.round(sumOf(wantedRaw));
+  const wanted = Math.round(sumOf(wantedRaw) * trap.jobFinding);
   const fillCap = Math.max(0, Math.round(laborForce * (1 - forces.friction)));
   const structuralTotal = Math.min(wanted, fillCap, laborForce);
   const structuralU = (laborForce - structuralTotal) / laborForce;
@@ -378,7 +400,9 @@ export function project(args: {
       stipend: stipendEach > 0 ? Math.round(costs.stipend * cola) : 0,
       dividend,
       works: args.policies.works ? Math.round(costs.works * cola) : 0,
-      retrain: args.policies.retrain ? Math.round(costs.retrain * cola) : 0,
+      retrain:
+        (args.policies.retrain ? Math.round(costs.retrain * cola) : 0) +
+        Math.round((args.retrainSetup ?? 0) * cola),
       services: Math.round(args.serviceSpend.services * cola),
       interest: args.serviceSpend.interest,
       construction: Math.round(args.serviceSpend.construction * cola),
@@ -576,7 +600,10 @@ export function project(args: {
     avgWage: priced.avgWage,
     taxRevenue: priced.taxRevenue,
     spending: priced.spending,
-    spend: priced.spend,
+    spend:
+      (args.retrainSetup ?? 0) > 0
+        ? { ...priced.spend, retrainSetup: Math.round((args.retrainSetup ?? 0) * (priceIndex / PRICE_CENSUS)) }
+        : priced.spend,
     wanted,
     automatons,
     priceIndex,

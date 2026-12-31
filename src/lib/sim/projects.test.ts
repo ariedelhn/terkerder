@@ -284,10 +284,15 @@ test("income decides protest risk: job loss with income replaced hurts stability
   );
 
   let bestGap = -Infinity;
+  let bestPowerGap = -Infinity;
   for (let i = 0; i < 6; i += 1) {
     noSupport = advance(noSupport);
     withSupport = advance(withSupport);
     bestGap = Math.max(bestGap, withSupport.stability - noSupport.stability);
+    bestPowerGap = Math.max(
+      bestPowerGap,
+      (withSupport.demand?.spendPower ?? 0) - (noSupport.demand?.spendPower ?? 1),
+    );
   }
   // Demand curves: deep automation of four sectors leaves much of the output unsold, so both cities
   // eventually fall to stability 0. Income support still opens a wide stability gap before that,
@@ -296,8 +301,11 @@ test("income decides protest risk: job loss with income replaced hurts stability
     bestGap > 15,
     `income-supported stability should be far higher than unsupported (best gap ${bestGap})`,
   );
+  // Step 3 welfare trap: with stipend and dividend stacked, fewer people work, so by the sixth year,
+  // when both cities have fallen to stability 0, spending power ends level. Support still lifts it
+  // well above the unsupported city in the earlier years.
   assert.ok(
-    (withSupport.demand?.spendPower ?? 0) > (noSupport.demand?.spendPower ?? 1),
+    bestPowerGap > 0.1,
     `supported spending power ${withSupport.demand?.spendPower} vs ${noSupport.demand?.spendPower}`,
   );
   assert.ok(withSupport.profit > noSupport.profit, `supported profit ${withSupport.profit} vs ${noSupport.profit}`);

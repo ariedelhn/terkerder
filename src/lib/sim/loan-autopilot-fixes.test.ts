@@ -152,8 +152,9 @@ test("Alan's run: chronicle records loans, the cap, the debt warning and the aut
     labels.join(" | "),
   );
   // The cap is announced each time it is reached; with the cost of living (stage 2 step 2) this run
-  // pays a loan off and hits the cap again later, so it is announced twice.
-  assert.equal(labels.filter((l) => /Emergency loan limit reached/.test(l)).length, 2);
+  // pays a loan off and hits the cap again later, so it is announced twice. With the Step 3
+  // retraining setup cost and welfare trap, this run ends at year 42 before the cap is reached again.
+  assert.equal(labels.filter((l) => /Emergency loan limit reached/.test(l)).length, 1);
   assert.equal(labels.filter((l) => /Loan repayments passed 15%/.test(l)).length, 1);
   const held = labels.filter((l) => /holding off clean builds/.test(l));
   assert.ok(held.length >= 1);
@@ -171,9 +172,9 @@ test("Alan's run: chronicle records loans, the cap, the debt warning and the aut
 });
 
 test("power autopilot builds one cheap solar below the floor only when cash covers it", () => {
-  // Seed 171 borrows in every low-reserve year, so cheap solar is skipped there; seed 27 has a year that does not borrow.
-  // (Before the cost of living in stage 2 step 2, seed 14 was the one with such a year.)
-  const s = alanRun(27, 47);
+  // Seed 171 borrows in every low-reserve year, so cheap solar is skipped there; seed 70 has a year that does not borrow.
+  // (Before the cost of living in stage 2 step 2, seed 14 was the one with such a year; before Step 3, seed 27.)
+  const s = alanRun(70, 47);
   assert.ok(
     s.events.some(
       (e) => e.label === "Power autopilot started 1 cheap solar farm below the reserve floor",
@@ -273,10 +274,12 @@ test("early debt warning comes at the second loan, uses repayments now owed, and
     assert.equal(notes.length, 1, `seed ${seed}`);
     assert.ok(notes[0]!.year <= 25, `seed ${seed} year ${notes[0]!.year}`);
   }
-  const s23 = alanRun(171, 23);
+  // Step 3 (retraining setup cost, welfare trap) moves this run's first loan from year 22 to year 20,
+  // so the single-loan and second-loan checks move two years earlier.
+  const s23 = alanRun(171, 21);
   assert.equal(s23.loans.length, 1);
   assert.equal(
-    early(171).some((e) => e.year <= 23),
+    early(171).some((e) => e.year <= 21),
     false,
     "single loan stays quiet",
   );
@@ -284,11 +287,11 @@ test("early debt warning comes at the second loan, uses repayments now owed, and
     !treasuryAdvice(s23).tips.some((t) => /Early warning|Loan repayments/.test(t)),
     treasuryAdvice(s23).tips.join(" | "),
   );
-  const s25 = alanRun(171, 25);
-  assert.equal(s25.loans.length, 3);
+  const s25 = alanRun(171, 23);
+  assert.equal(s25.loans.length, 2);
   const felix = treasuryAdvice(s25);
   assert.ok(
-    felix.tips.some((t) => /Early warning: we hold 3 loans/.test(t) && /jobless stipend/.test(t)),
+    felix.tips.some((t) => /Early warning: we hold 2 loans/.test(t) && /jobless stipend/.test(t)),
     felix.tips.join(" | "),
   );
   const text = chronicleText(alanRun(171, 47));

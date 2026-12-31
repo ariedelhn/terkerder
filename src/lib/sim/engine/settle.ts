@@ -53,6 +53,7 @@ import {
   housingShortageImpact,
   nextHousingShortYears,
 } from "./housing-brackets.ts";
+import { retrainSetupBill, retrainWasBuilt } from "./welfare.ts";
 import {
   asAi,
   enactedTechMap,
@@ -428,8 +429,17 @@ function settle(
   const protest = willProtest(covers, state.unemployment, state.stability, needsMet);
   const unrest0 = asUnrest(state.unrest, state.stability);
   const damage = waveDamage(unrest0.wave, asPolice(policies.police));
+  const migration0 = asMigration(state.migration, state.population, state.policies.gates);
+  // Retraining setup (stage 2 step 3): a one-time cost the first time it is switched on.
+  const retrainBuiltBefore = retrainWasBuilt(migration0, state.enacted);
+  const retrainBill = retrainSetupBill(
+    Boolean(state.enacted?.retrain),
+    Boolean(policies.retrain),
+    retrainBuiltBefore,
+    state.population,
+  );
   const migration = nextMigration(
-    asMigration(state.migration, state.population, state.policies.gates),
+    migration0,
     state.population,
     population,
     policies,
@@ -503,6 +513,7 @@ function settle(
     automationTax: money.tax,
     automationSubsidies: money.subsidy + money.modernization,
     utilitiesAuto: pilotBill.setup + pilotBill.fees,
+    retrainSetup: retrainBill.cost,
     prevHouseholds: {
       sectors: state.sectors,
       spend: state.spend,
@@ -590,7 +601,11 @@ function settle(
     realWage: withCrews.realWage,
   });
   const housingShortYears = nextHousingShortYears(yearHousing, migration.housingShortYears);
-  const finalMigration = { ...migration, housingShortYears };
+  const finalMigration = {
+    ...migration,
+    housingShortYears,
+    retrainBuilt: retrainBuiltBefore || Boolean(policies.retrain),
+  };
   const shortImpact = housingShortageImpact(yearHousing, housingShortYears);
   const crime = clamp(
     Math.round(
@@ -666,6 +681,11 @@ function settle(
   const labels = book
     ? [
         ...statuteLabels(state, techs),
+        ...(retrainBill.kind === "setup"
+          ? ["Retraining setup cost " + formatMarks(Math.round((withCrews.spend.retrainSetup ?? retrainBill.cost)))]
+          : retrainBill.kind === "restart"
+            ? ["Retraining restarted, reopening cost " + formatMarks(Math.round((withCrews.spend.retrainSetup ?? retrainBill.cost)))]
+            : []),
         ...industryStanceLabels(industry0, industry),
         ...utilityAutopilotLabels(
           pilotStep,

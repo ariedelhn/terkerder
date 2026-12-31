@@ -47,6 +47,7 @@ import type {
   YearMark,
 } from "./types.ts";
 import { asPlant, plantJobs } from "./utilities.ts";
+import { policeStaffFactor } from "./welfare.ts";
 
 export function blankAdoption(): Record<SectorId, number> {
   return {
@@ -536,6 +537,8 @@ export function desiredSlots(
   const heavyTax = asTaxBand(policies.taxHeavy);
   const commerceTax = asTaxBand(policies.taxCommerce);
   const program = asHomebuild(policies.homebuild);
+  // Police staffing (stage 2 step 3): Strong police hire proportionally more officers, Low fewer.
+  const policeStaff = policeStaffFactor(policies.police);
   const slots = SECTORS.map((sector, index) => {
     const gone = displacedShare(sector, techs, adoption, industry);
     let slots =
@@ -569,6 +572,7 @@ export function desiredSlots(
     if (sector.id === "health" && policies.works) slots += 400 * people;
     if (sector.id === "education" && policies.works) slots += 300 * people;
     if (sector.id === "government" && trainsNow(policies)) slots += 420 * people * trainRamp;
+    if (sector.id === "law") slots *= policeStaff;
     if (PRIVATE_SECTORS.has(sector.id) && crowdOut > 0) slots *= 1 - crowdOut;
     if (PRIVATE_SECTORS.has(sector.id)) slots *= investorFlight * crimeJobDrag;
     slots += (ownMachines[index] ?? 0) * 0.02;

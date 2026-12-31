@@ -77,5 +77,9 @@ test("a supported AI adopter that borrows is not driven to collapse by the loans
 test("the same adopter still slides if power, water, waste, and taxes are left unmanaged", () => {
   const rows = alanAdopter(false);
   const year22 = rows.find((row) => row.year === 22)!;
-  assert.ok(year22.stability < 20, "unmanaged year 22 stability " + year22.stability);
+  // Step 3: strong police (year 10) now hire more officers, so this unmanaged run slides a little
+  // slower (26 at year 22 instead of 16), and still collapses to 0 by year 24.
+  assert.ok(year22.stability < 30, "unmanaged year 22 stability " + year22.stability);
+  const year24 = rows.find((row) => row.year === 24)!;
+  assert.equal(year24.stability, 0, "unmanaged year 24 stability " + year24.stability);
 });

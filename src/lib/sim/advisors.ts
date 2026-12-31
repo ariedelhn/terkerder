@@ -633,6 +633,22 @@ function buildLever(ledger: Ledger, housing: HousingBrackets): string {
   return `City home building is already on "big". Next: ${options.join("; ")}.`;
 }
 
+function housedText(row: { demand: number; housed: number }): string {
+  const pct = row.demand > 0 ? Math.min(100, (row.housed / row.demand) * 100) : 100;
+  return "" + Math.round(pct) + "%";
+}
+
+/** Stage 2 step 3: empty homes and what they do to prices and building. */
+function vacancyText(housing: HousingBrackets): string {
+  const pct = housing.stock > 0 ? (housing.vacant / housing.stock) * 100 : 0;
+  const shown = pct.toFixed(1);
+  if (pct > 7)
+    return " Empty homes: " + shown + "% of all homes, above the healthy 3% to 7%, so home prices drift down and private builders slow down.";
+  if (pct < 3)
+    return " Empty homes: only " + shown + "% of all homes, below the healthy 3% to 7%, so home prices rise faster.";
+  return " Empty homes: " + shown + "% of all homes, a healthy level (about 3% to 7%).";
+}
+
 /**
  * Elena Vasquez, Urban Planner (roadmap #9). Reads housing by bracket; changes nothing in the simulation.
  * Shown right after the Stability chief in `advisors()`.
@@ -644,7 +660,7 @@ export function urbanPlannerAdvice(ledger: Ledger): UrbanPlannerAdvice {
   const streaks = asHousingShortYears(ledger.migration?.housingShortYears);
   if (status === "calm") {
     tips.push(
-      `Every income bracket has a home it can afford. Low income ${avail(housing.brackets.poor.availability)}, middle income ${avail(housing.brackets.middle.availability)}, high income ${avail(housing.brackets.rich.availability)}.`,
+      `Every income bracket has a home it can afford. Housed: low income ${housedText(housing.brackets.poor)}, middle income ${housedText(housing.brackets.middle)}, high income ${housedText(housing.brackets.rich)}.` + vacancyText(housing),
     );
   } else {
     const tight = housing.brackets[housing.tightest];
@@ -663,7 +679,7 @@ export function urbanPlannerAdvice(ledger: Ledger): UrbanPlannerAdvice {
         `The city is crowded: ${people(housing.population)} people and homes for ${people(housing.stock)}. ${who} are the tightest bracket at ${avail(tight.availability)}. Home prices are ${priceText(housing.homePrice)}.`,
       );
     }
-    tips.push(buildLever(ledger, housing));
+    tips.push(buildLever(ledger, housing) + vacancyText(housing));
   }
   return {
     id: "urban",

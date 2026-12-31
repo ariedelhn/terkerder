@@ -165,7 +165,8 @@ test("urban planner is calm when every bracket has a home it can afford", () => 
   const elena = urbanPlannerAdvice(closed());
   assert.equal(elena.status, "calm");
   assert.equal(elena.tips.length, 1);
-  assert.match(elena.tips[0]!, /^Every income bracket has a home it can afford\. Low income \d+%, middle income \d+%, high income \d+%\.$/);
+  assert.match(elena.tips[0]!, /^Every income bracket has a home it can afford\. Housed: low income \d+%, middle income \d+%, high income \d+%\. Empty homes: /);
+  assert.doesNotMatch(elena.tips[0]!, /[2-9]\d\d%/);
 });
 
 test("urban planner watches when the poor are a little short, and names the shortage", () => {

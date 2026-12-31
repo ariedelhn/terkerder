@@ -706,3 +706,20 @@ export const PUBLIC_MODERNIZE_COST: Record<"government" | "health" | "education"
   education: 4_000_000,
   law: 2_000_000,
 };
+
+/**
+ * Stage 2 step 3: empty homes and the housing market. Vacancy is the share of homes nobody lives in.
+ * Healthy vacancy is about 3-7%. Above 7%, prices drift down (up to -2%/yr) and private building slows
+ * (up to -40%). Below 3%, prices rise faster (up to +1.2%/yr).
+ */
+export const VACANCY_SOFT = 0.07;
+export const VACANCY_TIGHT = 0.03;
+/** Price drift per vacancy point (1% = 0.01) above 7%. */
+export const VACANCY_PRICE_DOWN_PER_POINT = 0.2;
+export const VACANCY_PRICE_DOWN_MAX = 0.02;
+/** Extra price rise per vacancy point below 3%. */
+export const VACANCY_PRICE_UP_PER_POINT = 0.4;
+export const VACANCY_PRICE_UP_MAX = 0.012;
+/** Private building slowdown per vacancy point above 7%. */
+export const VACANCY_BUILD_SLOW_PER_POINT = 4;
+export const VACANCY_BUILD_SLOW_MAX = 0.4;

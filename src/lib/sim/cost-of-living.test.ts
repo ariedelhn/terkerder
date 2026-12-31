@@ -94,7 +94,11 @@ test("player-set stipend and dividend amounts drive spending; defaults match the
   assert.equal(big.policies.stipend, true);
   assert.equal(big.policies.dividend, true);
   const generous = advance(big);
-  assert.ok(generous.spend.stipend > standard.spend.stipend * 1.9);
+  // Step 3 welfare trap: a generous stipend pulls people out of the workforce, so fewer people are
+  // unemployed and draw it. The bill still rises clearly, just not by the full 2x of the amount.
+  assert.ok(generous.spend.stipend > standard.spend.stipend * 1.4);
+  const perHead = (x: Ledger) => x.spend.stipend / Math.max(1, x.laborForce - x.employed);
+  assert.ok(perHead(generous) > perHead(standard) * 1.9, "per unemployed person, generous pays about 2x");
   assert.ok(generous.spend.dividend > standard.spend.dividend * 4.5);
 
   let off: Ledger = applyPolicy(big, "stipendAmount", 0);

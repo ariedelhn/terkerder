@@ -6,9 +6,22 @@ import {
   NATURAL_GROWTH,
   OPEN_HOUSING_SLACK,
   SETTLE_RATE,
+  VACANCY_BUILD_SLOW_MAX,
+  VACANCY_BUILD_SLOW_PER_POINT,
+  VACANCY_PRICE_DOWN_MAX,
+  VACANCY_PRICE_DOWN_PER_POINT,
+  VACANCY_PRICE_UP_MAX,
+  VACANCY_PRICE_UP_PER_POINT,
+  VACANCY_SOFT,
+  VACANCY_TIGHT,
 } from "./constants.ts";
 import { clamp, scaleOf } from "./math.ts";
-import { asHousingShortYears, emptyHousingShortYears } from "./housing-brackets.ts";
+import {
+  asHousingShortYears,
+  emptyHousingShortYears,
+  housingByBracket,
+  type HousingBrackets,
+} from "./housing-brackets.ts";
 import { asHomebuild, finiteOr } from "./normalize.ts";
 import type { Gates, Ledger, MigrationState, Policies, TechId, TechState } from "./types.ts";
 
@@ -44,6 +57,7 @@ export function asMigration(raw: unknown, pop: number, gates: Gates): MigrationS
     openYears: Math.max(0, Math.round(finiteOr(value.openYears, gates === "open" ? 3 : 0))),
     socialHousing: clamp(Math.round(finiteOr(value.socialHousing, 0)), 0, housing),
     housingShortYears: asHousingShortYears(value.housingShortYears),
+    ...(typeof value.retrainBuilt === "boolean" ? { retrainBuilt: value.retrainBuilt } : {}),
   };
 }
 
@@ -63,14 +77,43 @@ export function crowdingPenalty(pressure: number): number {
 /**
  * Builders answer last year's crowding, slowly. Automated building and public works add capacity.
  */
+/**
+ * Share of homes standing empty, 0..1. Uses the bracket model so reserved affordable homes and
+ * affordability count the same way as the Housing chart.
+ */
+export function vacancyRate(h: Pick<HousingBrackets, "stock" | "vacant">): number {
+  return h.stock > 0 ? clamp(h.vacant / h.stock, 0, 1) : 0;
+}
+
+/**
+ * Empty homes and the market (stage 2 step 3). Above VACANCY_SOFT (7%) prices drift down and
+ * private builders slow; below VACANCY_TIGHT (3%) prices rise faster. Gentle on purpose.
+ */
+export function vacancyPriceDrift(vacancy: number): number {
+  if (!Number.isFinite(vacancy)) return 0;
+  if (vacancy > VACANCY_SOFT)
+    return -Math.min(VACANCY_PRICE_DOWN_MAX, (vacancy - VACANCY_SOFT) * VACANCY_PRICE_DOWN_PER_POINT);
+  if (vacancy < VACANCY_TIGHT)
+    return Math.min(VACANCY_PRICE_UP_MAX, (VACANCY_TIGHT - vacancy) * VACANCY_PRICE_UP_PER_POINT);
+  return 0;
+}
+
+/** Multiplier on private home building: 1 normally, down to 1 - VACANCY_BUILD_SLOW_MAX when many homes are empty. */
+export function vacancyBuildFactor(vacancy: number): number {
+  if (!Number.isFinite(vacancy) || vacancy <= VACANCY_SOFT) return 1;
+  return 1 - Math.min(VACANCY_BUILD_SLOW_MAX, (vacancy - VACANCY_SOFT) * VACANCY_BUILD_SLOW_PER_POINT);
+}
+
 export function nextHousing(
   housing: number,
   pressure: number,
   policies: Pick<Policies, "works"> & Partial<Pick<Policies, "homebuild">>,
   techs: Record<TechId, TechState>,
+  vacancy?: number,
 ): number {
   // Private builders answer crowding slowly: homes take years to plan and build.
   let build = 0.003 + clamp((pressure - 0.97) * 0.12, 0, 0.005);
+  if (vacancy !== undefined) build *= vacancyBuildFactor(vacancy);
   if (techs.housing?.on) build += 0.006;
   if (policies.works) build += 0.004;
   const program = asHomebuild(policies.homebuild);
@@ -101,9 +144,12 @@ export function nextHomePrice(
   pop: number,
   built: number,
   pressure: number,
+  vacancy?: number,
 ): number {
   const gap = (pop - prevPop - built) / Math.max(1, prevPop);
-  const change = clamp(gap * 6 + (pressure - 1) * 0.8, -0.03, 0.12);
+  let change = clamp(gap * 6 + (pressure - 1) * 0.8, -0.03, 0.12);
+  // Empty homes pull prices down; a tight market pushes them up faster.
+  if (vacancy !== undefined) change = clamp(change + vacancyPriceDrift(vacancy), -0.05, 0.13);
   return clamp(Math.round(price * (1 + change) * 10) / 10, 50, 400);
 }
 
@@ -122,7 +168,17 @@ export function nextMigration(
   const target = policies.gates === "open" ? 1 : policies.gates === "tight" ? -1 : 0;
   const step = clamp(target - prev.gateRamp, -GATE_RAMP_STEP, GATE_RAMP_STEP);
   const pressure = prevPop / Math.max(1, prev.housing);
-  const housing = nextHousing(prev.housing, pressure, policies, techs);
+  // Last year's empty-homes share, from the same bracket model as the Housing chart.
+  const vacancy = vacancyRate(
+    housingByBracket({
+      population: prevPop,
+      stock: prev.housing,
+      socialHousing: prev.socialHousing ?? 0,
+      newcomers: prev.newcomers,
+      homePrice: prev.price ?? 100,
+    }),
+  );
+  const housing = nextHousing(prev.housing, pressure, policies, techs, vacancy);
   const program = asHomebuild(policies.homebuild);
   const homebuildAdded =
     program !== "off"
@@ -144,9 +200,11 @@ export function nextMigration(
       pop,
       housing - prev.housing,
       pop / Math.max(1, housing),
+      vacancy,
     ),
     openYears: policies.gates === "open" ? (prev.openYears ?? 0) + 1 : 0,
     socialHousing,
     housingShortYears: asHousingShortYears(prev.housingShortYears),
+    ...(typeof prev.retrainBuilt === "boolean" ? { retrainBuilt: prev.retrainBuilt } : {}),
   };
 }
