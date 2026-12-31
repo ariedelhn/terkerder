@@ -399,8 +399,16 @@ export function richTenure(
   let raised = 0;
   let left = 0;
   for (const event of state.events ?? []) {
-    if (event.label === "Tax on the wealthy raised to high") raised = event.year;
-    if (event.label.startsWith("Tax on the wealthy cut")) left = event.year;
+    if (
+      event.label === "Tax on the wealthy raised to high" ||
+      event.label === "High-income tax raised to high"
+    )
+      raised = event.year;
+    if (
+      event.label.startsWith("Tax on the wealthy cut") ||
+      event.label.startsWith("High-income tax cut")
+    )
+      left = event.year;
   }
   if (raised > left && raised > 0) return Math.max(1, year - raised + 1);
   return raised === 0 ? 3 : 1;
@@ -520,8 +528,11 @@ export function desiredSlots(
     band === "high" ? 0.985 : band === "low" ? up : 1;
   const taxDrag =
     bandDrag(bands.rich, 1.006) * bandDrag(bands.middle, 1.005) * bandDrag(bands.poor, 1.004);
-  // Investors pull out slowly while the wealthy stay taxed high: up to 2.5% of private hiring after four years.
+  // Investors pull out slowly while high-income earners stay taxed high: up to 2.5% of private hiring after four years.
   const investorFlight = 1 - Math.min(0.025, 0.006 * (extra?.richYears ?? 0));
+  // Crime above 20 slows private job creation, up to -6% at crime 70+.
+  const prevCrime = extra?.crime ?? 0;
+  const crimeJobDrag = prevCrime > 20 ? 1 - clamp((prevCrime - 20) * 0.0012, 0, 0.06) : 1;
   const heavyTax = asTaxBand(policies.taxHeavy);
   const commerceTax = asTaxBand(policies.taxCommerce);
   const program = asHomebuild(policies.homebuild);
@@ -559,7 +570,7 @@ export function desiredSlots(
     if (sector.id === "education" && policies.works) slots += 300 * people;
     if (sector.id === "government" && trainsNow(policies)) slots += 420 * people * trainRamp;
     if (PRIVATE_SECTORS.has(sector.id) && crowdOut > 0) slots *= 1 - crowdOut;
-    if (PRIVATE_SECTORS.has(sector.id)) slots *= investorFlight;
+    if (PRIVATE_SECTORS.has(sector.id)) slots *= investorFlight * crimeJobDrag;
     slots += (ownMachines[index] ?? 0) * 0.02;
     if (sector.id === "services") slots += machineTotal * 0.05 + downshift * 0.5;
     if (dealOf(policies) === "levy" && PRIVATE_SECTORS.has(sector.id)) slots *= 0.99;

@@ -4,11 +4,19 @@ import {
   advance,
   openingState,
   BRACKET_HEADCOUNT,
+  BRACKET_LABEL,
+  POOR_SHARE_MIN,
+  POOR_SHARE_MAX,
+  RICH_SHARE,
+  bracketHeadcount,
   affordableShare,
   housingByBracket,
+  housingShortageImpact,
+  nextHousingShortYears,
   housingBracketsOf,
   housingBracketsOfMark,
   housingBracketSeries,
+  crimeIndex,
   type Ledger,
   type YearMark,
 } from "./engine.ts";
@@ -35,9 +43,11 @@ test("bracket demand splits the population and adds newcomers to the poor; deman
     const s = run(years, { gates: "open" });
     const h = housingBracketsOf(s);
     const pop = s.population;
-    close(h.brackets.rich.demand, pop * 0.1);
-    close(h.brackets.middle.demand, pop * 0.55);
-    close(h.brackets.poor.demand, pop * 0.35 + s.migration.newcomers);
+    close(h.brackets.rich.demand, pop * h.headcount.rich);
+    close(h.brackets.middle.demand, pop * h.headcount.middle);
+    close(h.brackets.poor.demand, pop * h.headcount.poor + s.migration.newcomers);
+    assert.ok(h.headcount.poor >= POOR_SHARE_MIN && h.headcount.poor <= POOR_SHARE_MAX);
+    close(h.headcount.rich + h.headcount.middle + h.headcount.poor, 1);
     close(
       h.brackets.rich.demand + h.brackets.middle.demand + h.brackets.poor.demand,
       pop + s.migration.newcomers,
@@ -215,4 +225,131 @@ test("indicator only: reading housing by bracket never changes the ledger", () =
   housingBracketsOf(s);
   housingBracketSeries(s.history);
   assert.equal(JSON.stringify(s), before);
+});
+
+
+test("bracket labels use High income / Middle income / Low income while keeping internal ids", () => {
+  assert.equal(BRACKET_LABEL.rich, "High income");
+  assert.equal(BRACKET_LABEL.middle, "Middle income");
+  assert.equal(BRACKET_LABEL.poor, "Low income");
+});
+
+test("dynamic poor/middle headcount split responds to unsupported unemployment and high real wages within bounds", () => {
+  assert.equal(RICH_SHARE, 0.1);
+  assert.equal(POOR_SHARE_MIN, 0.28);
+  assert.equal(POOR_SHARE_MAX, 0.55);
+
+  const highU = bracketHeadcount({ unemployment: 0.3, incomeReplacement: 0, realWage: 40_000 });
+  const supported = bracketHeadcount({ unemployment: 0.3, incomeReplacement: 0.9, realWage: 40_000 });
+  const utopia = bracketHeadcount({ unemployment: 0.04, incomeReplacement: 0.8, realWage: 75_000 });
+  const extremeU = bracketHeadcount({ unemployment: 0.6, incomeReplacement: 0, realWage: 30_000 });
+
+  assert.ok(highU.poor > 0.45, "unsupported mass unemployment swells low-income share");
+  assert.ok(supported.poor < highU.poor, "income replacement cushions the low-income share");
+  assert.equal(utopia.poor, POOR_SHARE_MIN, "high real wages bring low-income share down to floor");
+  assert.equal(extremeU.poor, POOR_SHARE_MAX, "extreme unemployment caps at POOR_SHARE_MAX");
+  for (const h of [highU, supported, utopia, extremeU]) {
+    close(h.rich + h.middle + h.poor, 1);
+    assert.equal(h.rich, RICH_SHARE);
+  }
+});
+
+test("real wage and income support improve low-income housing affordability", () => {
+  const base = affordableShare("poor", 150, { realWage: 42_000, incomeReplacement: 0 });
+  const withStipend = affordableShare("poor", 150, { realWage: 42_000, incomeReplacement: 0.8 });
+  const higherWage = affordableShare("poor", 150, { realWage: 52_000, incomeReplacement: 0 });
+  assert.ok(withStipend > base, "income support lifts low-income affordable share");
+  assert.ok(higherWage > base, "higher real wages lift low-income affordable share");
+});
+
+test("city home building reserves 50% of new homes for low-income households and relieves high-price shortages", () => {
+  let s = openingState();
+  s = advance({ ...s, policies: { ...s.policies, homebuild: "big" } });
+  assert.ok((s.migration.socialHousing ?? 0) > 0, "homebuild accumulates reserved socialHousing");
+
+  const withoutSocial = housingByBracket({
+    population: 100_000,
+    stock: 105_000,
+    socialHousing: 0,
+    newcomers: 0,
+    homePrice: 260,
+  });
+  const withSocial = housingByBracket({
+    population: 100_000,
+    stock: 105_000,
+    socialHousing: 10_000,
+    newcomers: 0,
+    homePrice: 260,
+  });
+  assert.ok(withoutSocial.brackets.poor.short > 0, "high prices create a low-income shortage without reserved units");
+  assert.ok(
+    withSocial.brackets.poor.short < withoutSocial.brackets.poor.short,
+    "reserved socialHousing directly relieves low-income shortage even at high market prices",
+  );
+  close(
+    withSocial.brackets.rich.housed +
+      withSocial.brackets.middle.housed +
+      withSocial.brackets.poor.housed +
+      withSocial.vacant,
+    withSocial.stock,
+    1e-6,
+  );
+});
+
+test("shortage consequences grow with size and duration, cap cleanly, raise crime, and record Housing shortage in breakdown", () => {
+  const hb = housingByBracket({ population: 100_000, stock: 98_500, newcomers: 1_000, homePrice: 115 });
+  const y1 = nextHousingShortYears(hb, undefined);
+  assert.equal(y1.poor, 1);
+  const y5 = nextHousingShortYears(hb, { rich: 0, middle: 0, poor: 4 });
+  assert.equal(y5.poor, 5);
+
+  const imp1 = housingShortageImpact(hb, y1);
+  const imp5 = housingShortageImpact(hb, y5);
+  assert.ok(imp5.stabilityHit > imp1.stabilityHit, "longer shortage hurts stability more");
+  assert.ok(imp5.crimeAdd > imp1.crimeAdd, "longer shortage lifts crime more");
+  assert.ok(imp5.popOutflow > imp1.popOutflow, "longer shortage increases outflow");
+  assert.ok(imp5.stabilityHit <= 4.5, "stability hit capped at 4.5/yr");
+  assert.ok(imp5.crimeAdd <= 12, "crime add capped at +12");
+  assert.ok(imp5.popOutflow <= 0.01, "pop outflow capped at 1%/yr");
+
+  assert.ok(crimeIndex(0.06, 1, true, imp5.crimeAdd) > crimeIndex(0.06, 1, true, 0));
+
+  let s = openingState();
+  s = {
+    ...s,
+    migration: { ...s.migration, housing: Math.round(s.population * 0.96), price: 118 },
+  };
+  const next = advance(s);
+  const parts = next.stabilityBreakdown?.parts ?? [];
+  const hs = parts.find((p) => p.key === "housingShortage");
+  assert.ok(hs && hs.value < 0, "housingShortage appears in stabilityBreakdown when short");
+  const totalHousingHit =
+    Math.abs(hs?.value ?? 0) + Math.abs(parts.find((p) => p.key === "crowdingRent")?.value ?? 0);
+  assert.ok(totalHousingHit <= 7.01, "combined housing stability hit stays capped at -7/yr");
+});
+
+test("high crime (>20) slows private job creation", () => {
+  // Run 5 years with high crime vs low crime so the gentle yearly hiring cap does not mask the structural drop.
+  let calm = openingState();
+  let high = openingState();
+  for (let i = 0; i < 5; i++) {
+    calm = advance({ ...calm, crime: 10 });
+    high = advance({ ...high, crime: 65 });
+  }
+  assert.ok(
+    high.employed < calm.employed,
+    `high crime should reduce private jobs (${high.employed} vs ${calm.employed})`,
+  );
+});
+
+test("old saves without socialHousing or housingShortYears load and advance cleanly", () => {
+  const s = openingState();
+  const raw = JSON.parse(JSON.stringify(s));
+  delete raw.migration.socialHousing;
+  delete raw.migration.housingShortYears;
+  const revived = reviveLedger(raw);
+  assert.ok(revived, "old save revives");
+  const next = advance(revived!);
+  assert.ok(Number.isFinite(next.stability));
+  assert.equal(next.migration.socialHousing, 0);
 });

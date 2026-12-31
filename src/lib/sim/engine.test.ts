@@ -349,7 +349,7 @@ test("dock statute is marked on the year it takes effect", () => {
   const year2 = advance(start);
   assert.deepEqual(
     year2.events.map((event) => event.label),
-    ["Middle-class tax cut to low", "Tax on the wealthy cut to low", "Tax on the poor cut to low", "Gates opened"],
+    ["Middle-income tax cut to low", "High-income tax cut to low", "Low-income tax cut to low", "Gates opened"],
   );
   assert.ok(year2.events.every((event) => event.year === 2));
   assert.equal(year2.pace?.length, 1);
@@ -398,7 +398,7 @@ test("safety charter marks the programs on year two", () => {
   const year2 = advance(openingState("safety"));
   assert.deepEqual(
     year2.events.map((event) => event.label),
-    ["Middle-class tax raised to high", "Tax on the wealthy raised to high", "Jobless stipend began", "Public works began"],
+    ["Middle-income tax raised to high", "High-income tax raised to high", "Jobless stipend began", "Public works began"],
   );
 });
 

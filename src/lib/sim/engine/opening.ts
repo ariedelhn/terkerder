@@ -208,6 +208,7 @@ export function snapshot(state: Ledger): YearMark {
     // Indicator only (roadmap #9): lets charts show housing supply by bracket for past years.
     housing: state.migration?.housing,
     newcomers: state.migration?.newcomers,
+    socialHousing: state.migration?.socialHousing,
     // Hidden KPIs & yearly stability breakdown (roadmap #10).
     pollution: pollutionIndex({
       sectors: state.sectors,

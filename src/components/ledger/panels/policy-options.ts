@@ -14,9 +14,9 @@ export const PUBLIC_HIRING_CHOICES: readonly [PublicHiring, string][] = [
 ];
 
 export const BRACKET_CHOICES = [
-  ["taxRich", "Wealthy"],
-  ["tax", "Middle class"],
-  ["taxPoor", "Poor"],
+  ["taxRich", "High income"],
+  ["tax", "Middle income"],
+  ["taxPoor", "Low income"],
 ] as const;
 export const BRACKET_OF = { taxRich: "rich", tax: "middle", taxPoor: "poor" } as const;
 export const INDUSTRY_DETAIL: Record<TaxBand, string> = {

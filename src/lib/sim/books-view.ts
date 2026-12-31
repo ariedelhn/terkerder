@@ -28,9 +28,9 @@ export type BooksSeries = {
 };
 
 export const BRACKET_LINES: BooksLine[] = [
-  { key: "rich", label: "Wealthy", color: "var(--color-gold)" },
-  { key: "middle", label: "Middle class", color: "var(--color-water)" },
-  { key: "poor", label: "Poor", color: "var(--color-ok)" },
+  { key: "rich", label: "High income", color: "var(--color-gold)" },
+  { key: "middle", label: "Middle income", color: "var(--color-water)" },
+  { key: "poor", label: "Low income", color: "var(--color-ok)" },
   {
     key: "business",
     label: "Business & automation taxes",

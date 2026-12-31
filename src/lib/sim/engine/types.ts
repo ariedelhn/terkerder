@@ -97,6 +97,10 @@ export type MigrationState = {
   price?: number;
   /** Years in a row the gates have been open. The jobs newcomers bring arrive from the third year. */
   openYears?: number;
+  /** Affordable homes reserved for low-income households (50% of city home building). Missing on older saves. */
+  socialHousing?: number;
+  /** Consecutive years each bracket has had a housing shortage (>1% of demand). Missing on older saves. */
+  housingShortYears?: Record<Bracket, number>;
 };
 
 export type Policies = {
@@ -413,6 +417,7 @@ export type StabilityDriverKey =
   | "unemployment"
   | "youthDesk"
   | "pollution"
+  | "housingShortage"
   | "crowdingRent"
   | "newcomerStrain"
   | "inflation"
@@ -496,6 +501,8 @@ export type YearMark = {
   housing?: number;
   /** Recent arrivals still settling (roadmap #9). Missing on years saved before it was recorded. */
   newcomers?: number;
+  /** Reserved affordable homes for low-income households. Missing on older saved years. */
+  socialHousing?: number;
   /** Pollution index for this year (roadmap #10). Missing on older saved years. */
   pollution?: number;
   /** Oil plant firm output in MW for this year (roadmap #10). Missing on older saved years. */
@@ -723,6 +730,8 @@ export type DemandExtra = {
   constructionJobs?: number;
   /** Share of retraining and public-hiring pace lost to active protests (0 .. 0.45). */
   programSlowdown?: number;
+  /** Prior year's crime index (0..100). High crime (>20) slows private job creation. */
+  crime?: number;
 };
 
 export type Demand = {

@@ -64,8 +64,8 @@ function mark(year: number, extra: Partial<YearMark> = {}): YearMark {
 }
 
 test("every stability driver has a plain-English label", () => {
-  assert.equal(STABILITY_DRIVER_KEYS.length, 19);
-  assert.equal(new Set(STABILITY_DRIVER_KEYS).size, 19);
+  assert.equal(STABILITY_DRIVER_KEYS.length, 20);
+  assert.equal(new Set(STABILITY_DRIVER_KEYS).size, 20);
   for (const key of STABILITY_DRIVER_KEYS) {
     assert.ok(STABILITY_DRIVER_LABEL[key] && STABILITY_DRIVER_LABEL[key].length > 2, key);
   }
@@ -73,7 +73,7 @@ test("every stability driver has a plain-English label", () => {
   assert.equal(STABILITY_DRIVER_LABEL.youthDesk, "Youth & desk joblessness");
   assert.equal(STABILITY_DRIVER_LABEL.pollution, "Air pollution");
   assert.equal(STABILITY_DRIVER_LABEL.outages, "Utility shortages");
-  assert.equal(Object.keys(STABILITY_DRIVER_LABEL).length, 19);
+  assert.equal(Object.keys(STABILITY_DRIVER_LABEL).length, 20);
 });
 
 test("why it moved sorts helps and hurts and folds tiny parts", () => {

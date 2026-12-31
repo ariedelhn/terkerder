@@ -30,6 +30,7 @@ import {
   HOMEBUILD,
   homebuildCost,
   homebuildCrews,
+  asHousingShortYears,
   housingBracketsOf,
   homePrice,
   housingPressure,
@@ -391,19 +392,19 @@ export function taxAdvice(ledger: Ledger): { tip: string | null; status: Advisor
   if (anger >= 1) {
     const next = anger * TAX_ANGER_FADE;
     return {
-      tip: `The last tax raise still stings: about ${anger.toFixed(1)} stability lost this year, fading to ${next.toFixed(1)} next year if we hold rates. Raise one bracket at a time; the middle class takes it hardest.`,
+      tip: `The last tax raise still stings: about ${anger.toFixed(1)} stability lost this year, fading to ${next.toFixed(1)} next year if we hold rates. Raise one bracket at a time; middle-income households take it hardest.`,
       status: anger >= 4 ? "watch" : "calm",
     };
   }
   if (bands.poor === "high") {
     return {
-      tip: `Taxing the poor high brings in little and costs about 1.6 stability a year, and pushes more people to look for work. It is the first bracket I would cut.`,
+      tip: `Taxing low-income households high brings in little and costs about 1.6 stability a year, and pushes more people to look for work. It is the first bracket I would cut.`,
       status: "watch",
     };
   }
   if (bands.middle === "high") {
     return {
-      tip: `The middle class pays the biggest share at the high band and feels it every year, about 1.2 stability. Taxing the wealthy or polluters first costs less goodwill.`,
+      tip: `Middle-income earners pay the biggest share at the high band and feel it every year, about 1.2 stability. Taxing high-income earners or polluters first costs less goodwill.`,
       status: "calm",
     };
   }
@@ -411,7 +412,7 @@ export function taxAdvice(ledger: Ledger): { tip: string | null; status: Advisor
     const tenure = richTenure(ledger, ledger.policies, ledger.year + 1);
     const flight = Math.min(2.5, 0.6 * tenure);
     return {
-      tip: `The wealthy are taxed high for year ${tenure}. They protest little, but high earners and investors are leaving: private hiring is down about ${flight.toFixed(1)}% and still slipping.`,
+      tip: `High-income earners are taxed high for year ${tenure}. They protest little, but top earners and investors are leaving: private hiring is down about ${flight.toFixed(1)}% and still slipping.`,
       status: "calm",
     };
   }
@@ -555,7 +556,12 @@ export type UrbanPlannerAdvice = {
 const avail = (n: number) => `${Math.round(n)}%`;
 const people = (n: number) => formatInt(Math.max(0, Math.round(n)));
 const priceText = (n: number) => String(Math.round(n));
-const plural = (b: Bracket) => (b === "middle" ? "Middle-class households" : `${BRACKET_LABEL[b]} households`);
+const plural = (b: Bracket) =>
+  b === "rich"
+    ? "High-income households"
+    : b === "middle"
+      ? "Middle-income households"
+      : "Low-income households";
 
 /** Worst bracket decides: Calm if every bracket has >= 100%, Watch if the lowest is 90-100%, Alert below 90% or if the city is crowded past 105%. */
 export function urbanPlannerStatus(housing: HousingBrackets): AdvisorStatus {
@@ -578,15 +584,15 @@ function buildLever(ledger: Ledger, housing: HousingBrackets): string {
 
   if (affordabilityBinds) {
     const stipend = ledger.policies.stipend
-      ? "The stipend is already on; keeping it on helps those incomes."
-      : "A stipend helps those incomes reach a home.";
-    return `Homes are not the shortage: the city has homes for ${people(housing.stock)} people and ${people(housing.population)} live here. Prices are: at a home price index of ${priceText(price)}, poor households can afford ${avail(poor.affordableShare * 100)} of homes. ${stipend}`;
+      ? "The stipend is already on and lifts what low-income households can afford."
+      : "Turning on the stipend lifts low-income purchasing power, and city home building reserves half its new homes for low-income households.";
+    return `Homes are not the shortage: the city has homes for ${people(housing.stock)} people and ${people(housing.population)} live here. Prices are: at a home price index of ${priceText(price)}, low-income households can afford ${avail(poor.affordableShare * 100)} of market homes. ${stipend}`;
   }
 
   if (program === "off") {
     const some = homebuildCost({ homebuild: "some" }, ledger.population, ledger.techs);
     const big = homebuildCost({ homebuild: "big" }, ledger.population, ledger.techs);
-    return `City home building is off. "Some" adds ${formatPct(HOMEBUILD.some.build * (machines ? AUTO_BUILD_SPEED : 1))} homes a year for ${formatMarks(some)} and ${homebuildCrews({ homebuild: "some" })} Build crew; "big" adds ${formatPct(HOMEBUILD.big.build * (machines ? AUTO_BUILD_SPEED : 1))} for ${formatMarks(big)} and ${homebuildCrews({ homebuild: "big" })} crews.`;
+    return `City home building is off. "Some" adds ${formatPct(HOMEBUILD.some.build * (machines ? AUTO_BUILD_SPEED : 1))} homes a year (half reserved for low-income households) for ${formatMarks(some)} and ${homebuildCrews({ homebuild: "some" })} Build crew; "big" adds ${formatPct(HOMEBUILD.big.build * (machines ? AUTO_BUILD_SPEED : 1))} for ${formatMarks(big)} and ${homebuildCrews({ homebuild: "big" })} crews.`;
   }
   if (program === "some") {
     const extra = homebuildCost({ homebuild: "big" }, ledger.population, ledger.techs) - homebuildCost({ homebuild: "some" }, ledger.population, ledger.techs);
@@ -609,16 +615,22 @@ export function urbanPlannerAdvice(ledger: Ledger): UrbanPlannerAdvice {
   const housing = housingBracketsOf(ledger);
   const status = urbanPlannerStatus(housing);
   const tips: string[] = [];
+  const streaks = asHousingShortYears(ledger.migration?.housingShortYears);
   if (status === "calm") {
     tips.push(
-      `Every wealth bracket has a home it can afford. Poor ${avail(housing.brackets.poor.availability)}, middle ${avail(housing.brackets.middle.availability)}, wealthy ${avail(housing.brackets.rich.availability)}.`,
+      `Every income bracket has a home it can afford. Low income ${avail(housing.brackets.poor.availability)}, middle income ${avail(housing.brackets.middle.availability)}, high income ${avail(housing.brackets.rich.availability)}.`,
     );
   } else {
     const tight = housing.brackets[housing.tightest];
     const who = plural(tight.bracket);
+    const streak = streaks[tight.bracket];
     if (tight.availability < 100) {
+      const lasting =
+        streak >= 2
+          ? ` That shortage has lasted ${streak} years in a row, dragging down stability, lifting crime, and slowing hiring.`
+          : " Left unaddressed, a shortage erodes stability, pushes up crime, and slows hiring.";
       tips.push(
-        `${who} have homes for ${avail(tight.availability)} of those who need one (about ${people(tight.short)} short). Home prices are ${priceText(housing.homePrice)}.`,
+        `${who} have homes for ${avail(tight.availability)} of those who need one (about ${people(tight.short)} short). Home prices are ${priceText(housing.homePrice)}.${lasting}`,
       );
     } else {
       tips.push(

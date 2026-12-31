@@ -8,6 +8,7 @@ import {
   SETTLE_RATE,
 } from "./constants.ts";
 import { clamp, scaleOf } from "./math.ts";
+import { asHousingShortYears, emptyHousingShortYears } from "./housing-brackets.ts";
 import { asHomebuild, finiteOr } from "./normalize.ts";
 import type { Gates, Ledger, MigrationState, Policies, TechId, TechState } from "./types.ts";
 
@@ -18,6 +19,8 @@ export function openingMigration(pop: number): MigrationState {
     gateRamp: 0,
     price: 100,
     openYears: 0,
+    socialHousing: 0,
+    housingShortYears: emptyHousingShortYears(),
   };
 }
 
@@ -31,13 +34,16 @@ export function asMigration(raw: unknown, pop: number, gates: Gates): MigrationS
     };
   }
   const value = raw as Partial<MigrationState>;
+  const housing = Math.max(1, Math.round(finiteOr(value.housing, pop * OPEN_HOUSING_SLACK)));
   return {
     newcomers: Math.max(0, Math.round(finiteOr(value.newcomers, 0))),
-    housing: Math.max(1, Math.round(finiteOr(value.housing, pop * OPEN_HOUSING_SLACK))),
+    housing,
     gateRamp: clamp(finiteOr(value.gateRamp, 0), -1, 1),
     price: clamp(finiteOr(value.price, 100), 50, 400),
     // Older saves that already had open gates count as settled: their jobs have arrived.
     openYears: Math.max(0, Math.round(finiteOr(value.openYears, gates === "open" ? 3 : 0))),
+    socialHousing: clamp(Math.round(finiteOr(value.socialHousing, 0)), 0, housing),
+    housingShortYears: asHousingShortYears(value.housingShortYears),
   };
 }
 
@@ -117,6 +123,17 @@ export function nextMigration(
   const step = clamp(target - prev.gateRamp, -GATE_RAMP_STEP, GATE_RAMP_STEP);
   const pressure = prevPop / Math.max(1, prev.housing);
   const housing = nextHousing(prev.housing, pressure, policies, techs);
+  const program = asHomebuild(policies.homebuild);
+  const homebuildAdded =
+    program !== "off"
+      ? prev.housing * HOMEBUILD[program].build * (techs.housing?.on ? AUTO_BUILD_SPEED : 1)
+      : 0;
+  // Half of city-built homes are reserved as affordable units for low-income households.
+  const socialHousing = clamp(
+    Math.round((prev.socialHousing ?? 0) + homebuildAdded * 0.5),
+    0,
+    housing,
+  );
   return {
     newcomers: Math.round(prev.newcomers * (1 - SETTLE_RATE) + arrivals),
     housing,
@@ -129,5 +146,7 @@ export function nextMigration(
       pop / Math.max(1, housing),
     ),
     openYears: policies.gates === "open" ? (prev.openYears ?? 0) + 1 : 0,
+    socialHousing,
+    housingShortYears: asHousingShortYears(prev.housingShortYears),
   };
 }

@@ -108,11 +108,11 @@ test("Felix names lingering tax anger, then the costliest bracket", () => {
   const felix = treasuryAdvice(raised);
   assert.ok(felix.tips.some((tip) => /tax raise still stings: about 3\.0 stability/.test(tip)), felix.tips.join(" | "));
   const calmed = { ...raised, unrest: { ...raised.unrest, taxAnger: 0 } };
-  assert.ok(treasuryAdvice(calmed).tips.some((tip) => /middle class pays the biggest share/.test(tip)));
+  assert.ok(treasuryAdvice(calmed).tips.some((tip) => /Middle-income earners pay the biggest share/.test(tip)));
   const poor = { ...calmed, policies: { ...calmed.policies, tax: "mid" as const, taxPoor: "high" as const } };
   const poorTip = treasuryAdvice(poor);
   assert.equal(poorTip.status === "calm", false);
-  assert.ok(poorTip.tips.some((tip) => /Taxing the poor high/.test(tip)));
+  assert.ok(poorTip.tips.some((tip) => /Taxing low-income households high/.test(tip)));
   const rich = { ...calmed, policies: { ...calmed.policies, tax: "mid" as const, taxRich: "high" as const } };
   assert.ok(treasuryAdvice(rich).tips.some((tip) => /investors are leaving/.test(tip)));
 });
@@ -165,7 +165,7 @@ test("urban planner is calm when every bracket has a home it can afford", () => 
   const elena = urbanPlannerAdvice(closed());
   assert.equal(elena.status, "calm");
   assert.equal(elena.tips.length, 1);
-  assert.match(elena.tips[0]!, /^Every wealth bracket has a home it can afford\. Poor \d+%, middle \d+%, wealthy \d+%\.$/);
+  assert.match(elena.tips[0]!, /^Every income bracket has a home it can afford\. Low income \d+%, middle income \d+%, high income \d+%\.$/);
 });
 
 test("urban planner watches when the poor are a little short, and names the shortage", () => {
@@ -177,7 +177,7 @@ test("urban planner watches when the poor are a little short, and names the shor
   assert.equal(elena.status, "watch");
   assert.equal(elena.tightest, "poor");
   assert.equal(elena.tips.length, 2);
-  assert.match(elena.tips[0]!, /^Poor households have homes for \d+% of those who need one \(about [\d,]+ short\)\. Home prices are \d+\.$/);
+  assert.match(elena.tips[0]!, /^Low-income households have homes for \d+% of those who need one \(about [\d,]+ short\)\. Home prices are \d+\./);
   assert.ok(elena.tips[0]!.includes(`${Math.round(h.brackets.poor.availability)}%`));
 });
 
@@ -186,7 +186,7 @@ test("urban planner alerts when a bracket is under 90% or the city is crowded pa
   const tight: Ledger = { ...city, migration: { ...city.migration, housing: Math.round(city.population * 0.9), price: 150 } };
   const elena = urbanPlannerAdvice(tight);
   assert.equal(elena.status, "alert");
-  assert.match(elena.tips[0]!, /Poor households have homes for/);
+  assert.match(elena.tips[0]!, /Low-income households have homes for/);
 
   // Crowded past 105% is an alert even if availability stays high.
   const crowded: Ledger = { ...city, population: city.population, migration: { ...city.migration, housing: Math.round(city.population / 1.06), price: 60 } };
@@ -199,7 +199,7 @@ test("urban planner lever: suggests home building when off, stepping up from som
   const city = closed();
   const tightMig = { ...city.migration, housing: Math.round(city.population * 0.95), price: 120 };
   const off = urbanPlannerAdvice({ ...city, migration: tightMig, policies: { ...city.policies, homebuild: "off" } });
-  assert.match(off.tips[1]!, /City home building is off\. "Some" adds 0\.7% homes a year for .+ and 1 Build crew; "big" adds 1\.4%/);
+  assert.match(off.tips[1]!, /City home building is off\. "Some" adds 0\.7% homes a year \(half reserved for low-income households\) for .+ and 1 Build crew; "big" adds 1\.4%/);
 
   const some = urbanPlannerAdvice({ ...city, migration: tightMig, policies: { ...city.policies, homebuild: "some" } });
   assert.match(some.tips[1]!, /set to "some"\. Moving to "big"/);

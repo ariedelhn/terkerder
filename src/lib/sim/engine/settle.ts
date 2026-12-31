@@ -34,6 +34,13 @@ import {
 } from "./environment.ts";
 import { asMigration, crowdingPenalty, housingPressure, nextMigration } from "./housing.ts";
 import {
+  asHousingShortYears,
+  housingBracketsOf,
+  housingByBracket,
+  housingShortageImpact,
+  nextHousingShortYears,
+} from "./housing-brackets.ts";
+import {
   asAi,
   enactedTechMap,
   freshTechs,
@@ -124,8 +131,13 @@ export function nextPopulation(state: Ledger): number {
   growth += yearForces(state.year + 1).migration;
   const water = state.covers?.water ?? 1;
   if (water < 1) growth -= (1 - water) * 0.015;
-  // Crowded homes keep newcomers away and push some residents out.
-  growth -= Math.max(0, housingPressure(state) - 1) * 0.1;
+  // Crowded homes or bracket shortages keep newcomers away and push some residents out (merged, no double-count).
+  const hbPop = housingBracketsOf(state);
+  const popShortImpact = housingShortageImpact(
+    hbPop,
+    asHousingShortYears(state.migration?.housingShortYears),
+  );
+  growth -= Math.max(Math.max(0, housingPressure(state) - 1) * 0.1, popShortImpact.popOutflow);
   growth = clamp(growth, -0.02, 0.022);
   return clamp(Math.round(state.population * (1 + growth)), 12_000, 5_000_000);
 }
@@ -146,9 +158,9 @@ function statuteLabels(state: Ledger, nextTechs: Record<TechId, TechState>): str
   const before = taxBrackets(prev);
   const after = taxBrackets(next);
   const taxRows: [string, TaxBand, TaxBand][] = [
-    ["Middle-class tax", before.middle, after.middle],
-    ["Tax on the wealthy", before.rich, after.rich],
-    ["Tax on the poor", before.poor, after.poor],
+    ["Middle-income tax", before.middle, after.middle],
+    ["High-income tax", before.rich, after.rich],
+    ["Low-income tax", before.poor, after.poor],
     ["Heavy industry tax", asTaxBand(prev.taxHeavy), asTaxBand(next.taxHeavy)],
     ["Commerce tax", asTaxBand(prev.taxCommerce), asTaxBand(next.taxCommerce)],
     ["Tech tax", asTaxBand(prev.taxTech), asTaxBand(next.taxTech)],
@@ -478,6 +490,7 @@ function settle(
       unhired: earlyGates ? migration.newcomers * 0.6 : 0,
       constructionJobs: book ? constructionJobs(projects0, techs) : 0,
       programSlowdown: Math.min(0.45, damage.buildSlowdown + (protest && damage.buildSlowdown === 0 ? 0.15 : 0)),
+      crime: state.crime,
     },
   });
   let withCrews = econ;
@@ -520,23 +533,52 @@ function settle(
     ? [`Research done · ${researchDef(researched.finished).name}`]
     : [];
   const police = POLICE[asPolice(policies.police)];
+  const pressure = population / Math.max(1, migration.housing);
+  const support = incomeReplacement({ ...state, policies }, withCrews);
+  const yearHousing = housingByBracket({
+    population,
+    stock: migration.housing,
+    socialHousing: migration.socialHousing ?? 0,
+    newcomers: migration.newcomers,
+    homePrice: migration.price ?? 100,
+    unemployment: withCrews.unemployment,
+    incomeReplacement: support,
+    realWage: withCrews.realWage,
+  });
+  const housingShortYears = nextHousingShortYears(yearHousing, migration.housingShortYears);
+  const finalMigration = { ...migration, housingShortYears };
+  const shortImpact = housingShortageImpact(yearHousing, housingShortYears);
   const crime = clamp(
-    Math.round(crimeIndex(withCrews.unemployment, worstCover(covers), needsMet) * police.crime),
+    Math.round(
+      crimeIndex(withCrews.unemployment, worstCover(covers), needsMet, shortImpact.crimeAdd) *
+        police.crime,
+    ),
     0,
     100,
   );
-  const pressure = population / Math.max(1, migration.housing);
   // Tax hikes sting in the year they bite and fade over two or three years; cuts earn a small bump.
   const taxStep = taxChange(cleanPolicies(state.enacted ?? state.policies), policies);
   const taxAnger = Math.round(((unrest0.taxAnger ?? 0) * TAX_ANGER_FADE + taxStep.anger) * 10) / 10;
   const strain = newcomerStrain(
-    migration,
+    finalMigration,
     population,
     policies.gates === "open",
     withCrews.unemployment,
     pressure,
   );
-  const rent = rentPain(homePrice({ migration }));
+  const rent = rentPain(homePrice({ migration: finalMigration }));
+  const crowd = crowdingPenalty(pressure);
+  const shortHit = shortImpact.stabilityHit;
+  // Merge bracket shortage with overall crowding via max() and cap total housing pain at -7/yr.
+  const totalHousing = Math.min(7, Math.max(crowd, shortHit) + rent);
+  let housingShortagePart = 0;
+  let crowdingRentPart = 0;
+  if (shortHit > 0 && shortHit >= crowd) {
+    housingShortagePart = -Math.min(shortHit, totalHousing);
+    crowdingRentPart = -Math.max(0, totalHousing - shortHit);
+  } else {
+    crowdingRentPart = -totalHousing;
+  }
   const shortYears = nextShortYears(covers, state.shortYears);
   const air = pollutionMood(
     pollutionIndex({
@@ -547,7 +589,6 @@ function settle(
       population,
     }),
   );
-  const support = incomeReplacement({ ...state, policies }, withCrews);
   const calmResult = nextStability(
     { ...state, policies, crime, protest, covers, shortYears },
     withCrews,
@@ -560,8 +601,9 @@ function settle(
       debt: debtOf(loans),
       austerity: austerity.length > 0,
       police: police.stability,
-      crowding: -crowdingPenalty(pressure),
-      rent: -rent,
+      housingShortage: housingShortagePart,
+      crowding: crowdingRentPart,
+      rent: 0,
       taxAnger: -taxAnger,
       taxCut: taxStep.cut,
       newcomerStrain: -strain,
@@ -645,7 +687,7 @@ function settle(
     ai: { adoption, youthGap: withCrews.youthGap },
     jobs: withCrews.jobs,
     unrest: { ...unrestStep.unrest, taxAnger },
-    migration,
+    migration: finalMigration,
     priceIndex: withCrews.priceIndex,
     inflation: withCrews.inflation,
     wageScale: withCrews.wageScale,
@@ -1050,6 +1092,7 @@ function emptyRawParts(): Record<StabilityDriverKey, number> {
     unemployment: 0,
     youthDesk: 0,
     pollution: 0,
+    housingShortage: 0,
     crowdingRent: 0,
     newcomerStrain: 0,
     inflation: 0,
@@ -1098,6 +1141,7 @@ function nextStability(
     austerity?: boolean;
     social?: number;
     police?: number;
+    housingShortage?: number;
     crowding?: number;
     rent?: number;
     taxAnger?: number;
@@ -1248,6 +1292,7 @@ function nextStability(
     add("other", fiscal.social);
   } else {
     if (fiscal.police) add("police", fiscal.police);
+    if (fiscal.housingShortage) add("housingShortage", fiscal.housingShortage);
     if (fiscal.crowding) add("crowdingRent", fiscal.crowding);
     if (fiscal.rent) add("crowdingRent", fiscal.rent);
     if (fiscal.taxAnger) add("taxes", fiscal.taxAnger);

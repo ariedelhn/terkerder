@@ -164,8 +164,9 @@ function HousingTable({ ledger }: { ledger: Ledger }) {
         </tbody>
       </table>
       <p className="mt-2 text-xs text-subtle">
-        Demand is people who need a home; newcomers still settling count with the Poor. Available is
-        homes left for that bracket after richer households are housed. Below 100% means a shortage.
+        Demand is people who need a home; newcomers still settling count with Low income. Available
+        is homes left for that bracket after higher-income households are housed (city home building
+        reserves half its new homes for Low income). Below 100% means a shortage.
       </p>
     </div>
   );
@@ -229,13 +230,13 @@ export function HousingBracketView({
         })}
         <span className="text-base font-medium text-muted-foreground">
           {" "}
-          wealthy / middle / poor
+          high / middle / low income
         </span>
       </p>
       <p className="mt-2 text-sm text-muted-foreground" data-testid="housing-bracket-note">
         {view === "availability"
-          ? `Homes each bracket can get, as a share of the people in it who need one. The dotted line is 100%: enough homes. Wealthier households claim homes first, so the Poor feel a shortage first. Lines above ${HOUSING_AVAIL_CAP}% are drawn at ${HOUSING_AVAIL_CAP}%; hover or tap a year to see the real figure.`
-          : `Homes available to ${picked === "middle" ? "middle-class" : housingBracketLabel(picked).toLowerCase()} households, against the people in that bracket who need one. When the colored line falls below the dashed line, that bracket is short.`}
+          ? `Homes each bracket can get, as a share of the people in it who need one. The dotted line is 100%: enough homes. Higher-income households claim market homes first, so Low income feels a shortage first. Lines above ${HOUSING_AVAIL_CAP}% are drawn at ${HOUSING_AVAIL_CAP}%; hover or tap a year to see the real figure.`
+          : `Homes available to ${housingBracketLabel(picked).toLowerCase()} households, against the people in that bracket who need one. When the colored line falls below the dashed line, that bracket is short.`}
         {tightest.availability < 100
           ? ` Right now ${tightest.label} households are the tightest, at ${formatAvailabilityActual(tightest.availability)}.`
           : " Right now every bracket has enough homes."}

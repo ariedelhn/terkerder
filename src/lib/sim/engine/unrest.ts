@@ -16,11 +16,17 @@ import type {
   UnrestWave,
 } from "./types.ts";
 
-export function crimeIndex(unemployment: number, worstCover: number, needsMet = true): number {
+export function crimeIndex(
+  unemployment: number,
+  worstCover: number,
+  needsMet = true,
+  housingCrime = 0,
+): number {
   const fromJobs = Math.max(0, unemployment - 0.04) * 220;
   const fromShortage = Math.max(0, 1 - worstCover) * 55;
   const fromNeed = !needsMet && unemployment > 0.07 ? (unemployment - 0.07) * 90 : 0;
-  return clamp(Math.round(fromJobs + fromShortage + fromNeed), 0, 100);
+  const fromHousing = Math.max(0, housingCrime);
+  return clamp(Math.round(fromJobs + fromShortage + fromNeed + fromHousing), 0, 100);
 }
 
 export function willProtest(

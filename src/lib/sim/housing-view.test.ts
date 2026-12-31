@@ -69,7 +69,7 @@ test("current-year table lists Wealthy, Middle class, Poor and matches the indic
   const rows = housingTableRows(run(8));
   assert.deepEqual(
     rows.map((r) => r.label),
-    ["Wealthy", "Middle class", "Poor"],
+    ["High income", "Middle income", "Low income"],
   );
   for (const row of rows) {
     assert.equal(Math.round(row.short), Math.round(Math.max(0, row.demand - row.available)));

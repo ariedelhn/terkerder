@@ -86,10 +86,10 @@ export function PolicyList({
           />
         ))}
         <p className="text-sm text-muted-foreground" data-testid="tax-note">
-          The middle class pays most of the income tax and is angriest when it rises. Taxing the
-          poor brings in little but hurts stability most and pushes more people to look for work.
-          The wealthy pay a lot and protest little, but kept high for years, high earners and
-          investors slowly leave. Any raise costs stability the year it lands; the anger fades over
+          Middle-income residents pay most of the income tax and are angriest when it rises.
+          Taxing low-income households brings in little but hurts stability most and pushes more
+          people to look for work. High-income earners pay a lot and protest little, but kept high
+          for years, top earners and investors slowly leave. Any raise costs stability the year it lands; the anger fades over
           two or three years. Cuts win only a small bump.
           {taxAnger >= 1
             ? ` Anger from the last raise still costs about ${taxAnger.toFixed(1)} points a year.`

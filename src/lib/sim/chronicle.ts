@@ -255,7 +255,7 @@ function foundingParagraphs(ledger: Ledger, charter: CharterId | null, first: Ye
 
 function narrateTaxes(year: number, labels: string[], seed: string): string | null {
   const parsed = labels
-    .map((label) => /^(Middle-class tax|Tax on the wealthy|Tax on the poor|Heavy industry tax|Commerce tax|Tech tax) (raised|cut) to (low|mid|high)$/.exec(label))
+    .map((label) => /^(Middle-income tax|High-income tax|Low-income tax|Middle-class tax|Tax on the wealthy|Tax on the poor|Heavy industry tax|Commerce tax|Tech tax) (raised|cut) to (low|mid|high)$/.exec(label))
     .filter((row): row is RegExpExecArray => row != null)
     .map((row) => ({ name: row[1]!.toLowerCase(), verb: row[2]!, to: row[3]! }));
   if (parsed.length === 0) return null;
@@ -342,7 +342,7 @@ function narrateLabel(year: number, label: string, seed: string): string | null 
       `Year ${year} recorded a protest on the books. The ledgers are brief; the street, I suspect, was not.`,
     ]);
   }
-  const tax = /^(Middle-class tax|Tax on the wealthy|Tax on the poor|Heavy industry tax|Commerce tax|Tech tax) (raised|cut) to (low|mid|high)$/.exec(label);
+  const tax = /^(Middle-income tax|High-income tax|Low-income tax|Middle-class tax|Tax on the wealthy|Tax on the poor|Heavy industry tax|Commerce tax|Tech tax) (raised|cut) to (low|mid|high)$/.exec(label);
   if (tax) {
     const verb = tax[2] === "raised" ? pick(seed + "v", ["raised", "increased", "put up"]) : pick(seed + "v", ["cut", "lowered", "brought down"]);
     return pick(seed, [
