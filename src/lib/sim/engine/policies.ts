@@ -5,6 +5,7 @@ import {
   TAX_CUT_BUMP,
   TAX_HIKE_ANGER,
 } from "./constants.ts";
+import { asSupportAmount, DIVIDEND_MAX, STIPEND_MAX } from "./cost-of-living.ts";
 import { asHomebuild, asOwnership, asPolice, asPublicHiring, asTaxBand, asWorksOffice } from "./normalize.ts";
 import type { Bracket, FirmDeal, Policies, TaxBand } from "./types.ts";
 
@@ -70,7 +71,7 @@ export function trainsNow(policies: Policies): boolean {
 /** Policies from any save: missing or damaged new levers fall back to off. */
 export function cleanPolicies(raw: Policies): Policies {
   const bands = taxBrackets(raw);
-  return {
+  const cleaned: Policies = {
     ...raw,
     tax: bands.middle,
     taxRich: bands.rich,
@@ -86,4 +87,12 @@ export function cleanPolicies(raw: Policies): Policies {
     police: asPolice(raw.police),
     worksOffice: asWorksOffice(raw.worksOffice),
   };
+  // Amounts are only kept when valid, so older policies stay exactly as they were.
+  const stipendAmount = asSupportAmount(raw.stipendAmount, STIPEND_MAX);
+  const dividendAmount = asSupportAmount(raw.dividendAmount, DIVIDEND_MAX);
+  if (stipendAmount === undefined) delete cleaned.stipendAmount;
+  else cleaned.stipendAmount = stipendAmount;
+  if (dividendAmount === undefined) delete cleaned.dividendAmount;
+  else cleaned.dividendAmount = dividendAmount;
+  return cleaned;
 }

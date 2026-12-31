@@ -10,7 +10,20 @@ import {
 import { formatInt, formatMarks, formatPct, stabilityWord } from "../format.ts";
 import { programCosts, spendTotal, trimDiscretionary } from "./budget.ts";
 import {
+  LIVING_BASKET_BASE,
+  dividendAmountOf,
+  livingBasket,
+  overallGoodsRatio,
+  sectorGoodsRatio,
+  stipendAmountOf,
+  supportLevel,
+  policyDividendPaid,
+  basketInputsOf,
+} from "./cost-of-living.ts";
+import {
   AUTOMATON_OUTPUT,
+  DIVIDEND_PER,
+  STIPEND_PER,
   BAND_RANK,
   BASE_POP,
   INFLATION_TARGET,
@@ -439,8 +452,27 @@ function settle(
     adoption[sector.id] = Math.max(0, gone - (industry.deep[sector.id] ?? 0));
   }
   const money = industryMoney(industry, state.sectors, stanceNow, civicNow, state.population);
+  // Cost of living this year: home prices and last year's housing squeeze, oil, and air quality.
+  const livingPain = housingShortageImpact(
+    housingBracketsOf(state),
+    state.migration?.housingShortYears ?? { poor: 0, middle: 0, rich: 0 },
+  ).bracketPain;
+  const livingAir = pollutionIndex({
+    sectors: state.sectors,
+    energy: priced,
+    policies,
+    covers,
+    population,
+  });
+  const livingInputs = {
+    homePrice: migration.price ?? 100,
+    bracketPain: livingPain,
+    oilPrice,
+    pollution: livingAir,
+  };
   const econ = project({
     pop: population,
+    living: livingInputs,
     policies,
     techs,
     year: state.year + 1,
@@ -534,7 +566,19 @@ function settle(
     : [];
   const police = POLICE[asPolice(policies.police)];
   const pressure = population / Math.max(1, migration.housing);
-  const support = incomeReplacement({ ...state, policies }, withCrews);
+  const adoptionNow = adoption;
+  const yearBasket = livingBasket({
+    ...livingInputs,
+    foodGoods: sectorGoodsRatio("food", techs, adoptionNow, industry),
+    transportGoods: sectorGoodsRatio("transport", techs, adoptionNow, industry),
+    goods: overallGoodsRatio(techs, adoptionNow, industry),
+  });
+  const support = incomeReplacement({ ...state, policies }, withCrews, yearBasket.total);
+  const colaNow = Math.max(0.1, (withCrews.priceIndex ?? PRICE_CENSUS) / PRICE_CENSUS);
+  const joblessSupport =
+    withCrews.spend.stipend / colaNow / Math.max(1, withCrews.unemployed) +
+    policyDividendPaid(withCrews.spend.dividend, policies, population, colaNow) /
+      Math.max(1, population);
   const yearHousing = housingByBracket({
     population,
     stock: migration.housing,
@@ -702,6 +746,8 @@ function settle(
     covers,
     shortYears,
     incomeReplacement: Math.round(support * 1000) / 1000,
+    livingBasket: Math.round(yearBasket.total),
+    joblessSupport: Math.round(joblessSupport),
     stabilityBreakdown,
     bulletin: book
       ? writeBulletin(state, nextView, newTechNames, {
@@ -1050,11 +1096,13 @@ export function incomeReplacement(
   prev: Pick<Ledger, "population" | "policies">,
   econ: Pick<Project, "spend" | "firmPaid" | "avgWage" | "unemployed" | "jobs"> &
     Partial<Pick<Project, "priceIndex">>,
+  /** Cost of living per person-year, census coins. Defaults to the 16,000 census basket. */
+  livingFloor: number = LIVING_BASKET_BASE,
 ): number {
-  // Compare transfers in real census coins against a real living floor (~16,000 census coins/yr),
+  // Compare transfers in real census coins against the cost-of-living basket (16,000 at the census),
   // so deflation from abundant automated goods does not make CPI-indexed stipends look tiny.
   const cola = Math.max(0.1, (econ.priceIndex ?? PRICE_CENSUS) / PRICE_CENSUS);
-  const livingFloor = 16_000;
+  if (!(livingFloor > 0)) livingFloor = LIVING_BASKET_BASE;
   const unemployed = Math.max(1, econ.unemployed);
   const stipendReal = econ.spend.stipend / cola / unemployed;
   const dividendReal =
@@ -1165,7 +1213,7 @@ function nextStability(
   };
   const deal = dealOf(prev.policies);
   // Income decides protest risk, not job loss alone.
-  const support = incomeReplacement(prev, econ);
+  const support = incomeReplacement(prev, econ, livingBasket(basketInputsOf(prev)).total);
   // Unemployed with no income support suffer heavily (72x); with full income replacement, job loss alone is mild (14x).
   const uSlope = 72 - support * 58;
   if (u > 0.09) add("unemployment", (0.09 - u) * uSlope);
@@ -1196,8 +1244,12 @@ function nextStability(
     const deskCap = 3.8 - support * 2.5;
     add("youthDesk", -Math.min(deskCap, desk * deskSlope));
   }
-  if (prev.policies.stipend) add("programs", 4.2 + (u > 0.08 ? Math.min(3.2, (u - 0.08) * 24) : 0));
-  if (prev.policies.dividend) add("programs", 3.6);
+  // A smaller stipend or dividend helps less; paying above the old standard adds no extra calm.
+  const stipendLevel = supportLevel(stipendAmountOf(prev.policies), STIPEND_PER);
+  const dividendLevel = supportLevel(dividendAmountOf(prev.policies), DIVIDEND_PER);
+  if (stipendLevel > 0)
+    add("programs", stipendLevel * (4.2 + (u > 0.08 ? Math.min(3.2, (u - 0.08) * 24) : 0)));
+  if (dividendLevel > 0) add("programs", dividendLevel * 3.6);
   if (deal === "offramp" && !prev.policies.dividend && (econ.firmPaid?.dividend ?? 0) > 0) {
     const full = Math.max(1, programCosts(prev.population, econ.unemployed).dividend);
     add("programs", 3.6 * clamp((econ.firmPaid?.dividend ?? 0) / full, 0, 1));

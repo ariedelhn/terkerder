@@ -7,6 +7,8 @@ import {
   STIPEND_PER,
   WORKS_AT_BASE,
 } from "./constants.ts";
+import { dividendAmountOf, stipendAmountOf } from "./cost-of-living.ts";
+import type { Policies } from "./types.ts";
 import { scaleOf } from "./math.ts";
 import type { SpendParts } from "./types.ts";
 
@@ -29,12 +31,17 @@ export function emptySpend(): SpendParts {
   };
 }
 
-export function programCosts(pop: number, unemployed: number): SpendParts {
+export function programCosts(
+  pop: number,
+  unemployed: number,
+  policies?: Partial<Policies> | null,
+): SpendParts {
   const scale = scaleOf(pop);
   return {
     standing: Math.round(pop * STANDING_PER_CAPITA),
-    stipend: Math.round(unemployed * STIPEND_PER),
-    dividend: Math.round(pop * DIVIDEND_PER),
+    // With policies, use the amounts the player set; without, the standard 11,000 / 1,200.
+    stipend: Math.round(unemployed * (policies ? stipendAmountOf({ ...policies, stipend: true }) : STIPEND_PER)),
+    dividend: Math.round(pop * (policies ? dividendAmountOf({ ...policies, dividend: true }) : DIVIDEND_PER)),
     works: Math.round(WORKS_AT_BASE * scale),
     retrain: Math.round(RETRAIN_AT_BASE * scale),
     services: 0,

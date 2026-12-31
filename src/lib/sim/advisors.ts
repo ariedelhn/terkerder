@@ -2,6 +2,7 @@
  * Advisors who read the ledger and give one or two tips each. The historian looks back.
  * Every number in a tip comes from the ledger or the engine's own rules; nothing is invented.
  */
+import { supportViewOf, OVERPAY_WARN_RATIO } from "./engine/cost-of-living.ts";
 import {
   FIRM_AI,
   LEVY_TAKE,
@@ -503,6 +504,31 @@ export function treasuryAdvice(ledger: Ledger): Advisor {
   if (debtTip) {
     tips.unshift(debtTip.text);
     status = worst(status, debtTip.status);
+  }
+  // Cost of living (stage 2 step 2): overpaying pushes prices up; a big shortfall leaves jobless people struggling.
+  const living = supportViewOf(ledger);
+  const basketText = formatInt(Math.round(living.basket.total));
+  const supportText = formatInt(Math.round(living.joblessSupport));
+  const share = Math.round(living.ratio * 100);
+  if (living.ratio > OVERPAY_WARN_RATIO) {
+    status = worst(status, "watch");
+    tips.unshift(
+      `A jobless person gets ${supportText} in stipend and dividend, ${share}% of the ${basketText} cost of living. Paying above it adds about ${(living.overpayInflation * 100).toFixed(1)}% inflation a year and buys no extra stability.`,
+    );
+  } else if (
+    ledger.hasClosedYear &&
+    ledger.unemployment > 0.1 &&
+    living.ratio < 0.5 &&
+    (ledger.policies.stipend || ledger.policies.dividend)
+  ) {
+    status = worst(status, "watch");
+    tips.push(
+      `A jobless person gets ${supportText} in stipend and dividend, only ${share}% of the ${basketText} cost of living. Raising the stipend or dividend toward the cost of living eases the pain of joblessness.`,
+    );
+  } else if (living.healthSurcharge >= 0.03) {
+    tips.push(
+      `Pollution (index ${Math.round(living.pollution)}) adds ${Math.round(living.healthSurcharge * 100)}% to city clinic and public health costs, and raises household healthcare costs.`,
+    );
   }
   return { id: "treasury", name: "Felix Moreau", role: "Treasurer", status, tips: tips.slice(0, 2) };
 }

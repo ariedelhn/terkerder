@@ -1,4 +1,5 @@
 import { INFLATION_TARGET, PRICE_CENSUS, WAGE_PASS_THROUGH } from "./constants.ts";
+import { overpayInflation } from "./cost-of-living.ts";
 import { clamp } from "./math.ts";
 import type { PriceDrivers } from "./types.ts";
 
@@ -34,8 +35,11 @@ export function yearInflation(input: PriceDrivers): number {
 
   const oil = Number.isFinite(input.oilShock) ? (input.oilShock ?? 0) : 0;
 
+  // Paying a jobless person more than the cost of living adds demand and pushes prices up.
+  const overpay = overpayInflation(input.supportRatio ?? 0);
+
   return clamp(
-    expected + phillips + demand + supply + oil + abundanceLevel + abundanceDelta,
+    expected + phillips + demand + supply + oil + abundanceLevel + abundanceDelta + overpay,
     -0.08,
     1.2,
   );

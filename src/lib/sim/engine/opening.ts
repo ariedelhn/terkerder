@@ -1,6 +1,7 @@
 import { asEnergy, freshEnergy, oilMw } from "../energy.ts";
 import { formatInt, formatPct } from "../format.ts";
 import { emptySpend } from "./budget.ts";
+import { supportViewOf } from "./cost-of-living.ts";
 import {
   asIncomeParts,
   asSpendGroups,
@@ -166,6 +167,20 @@ export function openingState(charter: CharterId = "census", options?: { oilSeed?
   return { ...base, history: [snapshot(base)] };
 }
 
+/** Cost of living and jobless support for a saved year. Older years without a recorded basket get it rebuilt from that year's state. */
+function livingMark(state: Ledger): { livingBasket: number; joblessSupport: number } {
+  if (
+    typeof state.livingBasket === "number" &&
+    Number.isFinite(state.livingBasket) &&
+    typeof state.joblessSupport === "number" &&
+    Number.isFinite(state.joblessSupport)
+  ) {
+    return { livingBasket: state.livingBasket, joblessSupport: state.joblessSupport };
+  }
+  const view = supportViewOf(state);
+  return { livingBasket: Math.round(view.basket.total), joblessSupport: Math.round(view.joblessSupport) };
+}
+
 export function snapshot(state: Ledger): YearMark {
   const bill = serviceBill(state.works, state.energy);
   return {
@@ -220,6 +235,7 @@ export function snapshot(state: Ledger): YearMark {
     oilMw: state.energy ? Math.round(oilMw(state.energy) * 10) / 10 : undefined,
     crime: state.crime,
     incomeReplacement: state.incomeReplacement,
+    ...livingMark(state),
     stabilityBreakdown: state.stabilityBreakdown,
   };
 }

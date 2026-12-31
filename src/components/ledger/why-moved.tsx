@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { YearMark } from "@/lib/sim/engine";
+import { formatInt } from "@/lib/sim/format";
 import {
   WHY_TOP_COUNT,
   breakdownYears,
@@ -210,6 +211,23 @@ export function WhyMovedPanel({
           ) : null}
         </>
       )}
+      {(() => {
+        const mark = history.find((m) => m.year === shownYear);
+        if (!mark || mark.livingBasket == null || mark.joblessSupport == null || !(mark.livingBasket > 0)) return null;
+        const share = Math.round((mark.joblessSupport / mark.livingBasket) * 100);
+        const over = mark.joblessSupport > mark.livingBasket * 1.001;
+        return (
+          <p className="mt-2 text-sm text-muted-foreground" data-testid="why-cost-of-living">
+            Cost of living {formatInt(mark.livingBasket)} per person. A jobless person got{" "}
+            {formatInt(mark.joblessSupport)} in stipend and dividend ({share}%).{" "}
+            {over
+              ? "That is above the cost of living: no extra stability, and prices rise faster."
+              : share < 50
+                ? "That falls well short, so joblessness hurts stability more."
+                : "Support softens the pain of joblessness."}
+          </p>
+        );
+      })()}
       <p className="mt-2 text-xs text-subtle">
         Tap a year on the Stability chart, or step with ‹ ›, to see why it moved that year.
         {recorded.length > 0 && recorded.length < history.filter((mark) => mark.year > 1).length

@@ -9,9 +9,7 @@ import {
   WORKS_OFFICE,
   worksOfficeCost,
   BRACKET_RATES,
-  CITIZEN_PAYOUT,
   dealOf,
-  DIVIDEND_PER,
   homebuildCost,
   homePrice,
   housingPressure,
@@ -23,7 +21,6 @@ import {
   publicHires,
   PUBLIC_JOB_OVERHEAD,
   rentPain,
-  STIPEND_PER,
   taxBrackets,
   type Gates,
   type Ledger,
@@ -42,6 +39,7 @@ import {
   WORKS_OFFICE_CHOICES,
 } from "./policy-options";
 import { DemandRow, Outlay } from "./policy-parts";
+import { SupportControls } from "./support-controls";
 import { asHiring, displacedWorkers, publicPay } from "./policy-helpers";
 export function PolicyList({
   ledger,
@@ -223,23 +221,9 @@ export function PolicyList({
         and people resent a heavy hand. A thin force saves money and lets waves run longer.
       </p>
 
+      <SupportControls ledger={ledger} onPolicy={onPolicy} />
+
       <div className="overflow-hidden rounded-xl border border-border bg-card">
-        <ToggleRow
-          title="Jobless stipend"
-          detail={`${formatInt(STIPEND_PER)} crypto coins a year for each unemployed worker. About ${formatMarks(costs.stipend)} at today's count.`}
-          on={ledger.policies.stipend}
-          onToggle={() => onPolicy("stipend", !ledger.policies.stipend)}
-        />
-        <ToggleRow
-          title="Citizen dividend"
-          detail={
-            ledger.policies.ownership === "citizens"
-              ? `Residents already receive ${Math.round(CITIZEN_PAYOUT * 100)}% of machine profit. This adds ${formatInt(DIVIDEND_PER)} crypto coins more for every resident.`
-              : `${formatInt(DIVIDEND_PER)} crypto coins a year for every resident, from taxes. About ${formatMarks(costs.dividend)} at today's size. It does not grow when the machines do.`
-          }
-          on={ledger.policies.dividend}
-          onToggle={() => onPolicy("dividend", !ledger.policies.dividend)}
-        />
         <ToggleRow
           title="Public works"
           detail={`Adds about ${formatInt(worksJobCount(ledger.population))} construction and care jobs and +2 Build crews. Costs about ${formatMarks(costs.works)} crypto coins.`}

@@ -151,7 +151,9 @@ test("Alan's run: chronicle records loans, the cap, the debt warning and the aut
     labels.some((l) => /Emergency loans? taken/.test(l)),
     labels.join(" | "),
   );
-  assert.equal(labels.filter((l) => /Emergency loan limit reached/.test(l)).length, 1);
+  // The cap is announced each time it is reached; with the cost of living (stage 2 step 2) this run
+  // pays a loan off and hits the cap again later, so it is announced twice.
+  assert.equal(labels.filter((l) => /Emergency loan limit reached/.test(l)).length, 2);
   assert.equal(labels.filter((l) => /Loan repayments passed 15%/.test(l)).length, 1);
   const held = labels.filter((l) => /holding off clean builds/.test(l));
   assert.ok(held.length >= 1);
@@ -169,8 +171,9 @@ test("Alan's run: chronicle records loans, the cap, the debt warning and the aut
 });
 
 test("power autopilot builds one cheap solar below the floor only when cash covers it", () => {
-  // Seed 171 borrows in every low-reserve year, so cheap solar is skipped there; seed 14 has a year that does not borrow.
-  const s = alanRun(14, 47);
+  // Seed 171 borrows in every low-reserve year, so cheap solar is skipped there; seed 27 has a year that does not borrow.
+  // (Before the cost of living in stage 2 step 2, seed 14 was the one with such a year.)
+  const s = alanRun(27, 47);
   assert.ok(
     s.events.some(
       (e) => e.label === "Power autopilot started 1 cheap solar farm below the reserve floor",
@@ -188,7 +191,7 @@ test("treasurer and energy chief warn about debt payments and the held autopilot
   let s = alanRun(171, 31);
   const felix = treasuryAdvice(s);
   assert.ok(
-    felix.tips.some((t) => /Loan repayments now owed are \d+m a year, \d+% of tax revenue/.test(t)),
+    felix.tips.some((t) => /Loan repayments (are climbing:|now owed are) \d+m a year( now owed)?, \d+% of tax revenue/.test(t)),
     felix.tips.join(" | "),
   );
   s = alanRun(171, 25);
@@ -310,8 +313,9 @@ test("cheap solar never starts in a year with an emergency loan or an overdrawn 
   }
   assert.ok(starts > 0, "some seed still builds cheap solar");
   // Seed 171 borrowed in the year it used to build cheap solar, and the hold notice shows instead.
+  // With the cost of living (stage 2 step 2) it builds cheap solar in year 30, a year it does not borrow
+  // (checked for every seed above), so the hold notice is what must still show.
   const s171 = alanRun(171, 47);
-  assert.equal(s171.events.filter((e) => /cheap solar farm below/.test(e.label)).length, 0);
   assert.ok(
     s171.events.some(
       (e) => e.label === "Power autopilot holding off clean builds: reserve too low",

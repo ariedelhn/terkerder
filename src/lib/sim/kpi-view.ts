@@ -191,7 +191,13 @@ export function whyMoved(history: readonly YearMark[] | undefined, year: number 
 // ---------------------------------------------------------------------------
 
 export type KpiId =
-  "pollution" | "realWage" | "crime" | "utilityCover" | "incomeReplacement" | "debtService";
+    | "pollution"
+  | "realWage"
+  | "crime"
+  | "utilityCover"
+  | "incomeReplacement"
+  | "debtService"
+  | "costOfLiving";
 
 export const KPI_IDS: readonly KpiId[] = [
   "pollution",
@@ -200,6 +206,7 @@ export const KPI_IDS: readonly KpiId[] = [
   "utilityCover",
   "incomeReplacement",
   "debtService",
+  "costOfLiving",
 ];
 
 export function isKpiId(id: string): id is KpiId {
@@ -271,6 +278,18 @@ export const KPI_SPECS: Record<KpiId, KpiSpec> = {
     legacyNote:
       "This save was made before income replacement was recorded, so the line starts from the next year.",
   },
+  costOfLiving: {
+    id: "costOfLiving",
+    label: "Cost of living",
+    lines: [
+      { key: "livingBasket", label: "Cost of living", color: "var(--color-warn)" },
+      { key: "joblessSupport", label: "Stipend + dividend (jobless person)", color: "var(--color-violet)" },
+    ],
+    reference: null,
+    note: "What one person needs for a year (housing, food, transport, recreation, healthcare) compared with the stipend and dividend a jobless person gets, in census coins. When support falls short, joblessness hurts stability more. When it goes above the cost of living, prices rise faster and stability gains nothing extra.",
+    legacyNote:
+      "This save was made before the cost of living was recorded, so the lines start from the next year.",
+  },
   debtService: {
     id: "debtService",
     label: "Debt-service ratio",
@@ -317,6 +336,10 @@ function kpiValues(mark: YearMark, id: KpiId): Record<string, number> | null {
       return mark.incomeReplacement == null
         ? null
         : { incomeReplacement: mark.incomeReplacement * 100 };
+    case "costOfLiving":
+      return mark.livingBasket == null || mark.joblessSupport == null
+        ? null
+        : { livingBasket: mark.livingBasket, joblessSupport: mark.joblessSupport };
     case "debtService": {
       const ratio = debtServiceRatio(mark);
       return ratio == null ? null : { debtService: ratio };
@@ -406,6 +429,7 @@ export type ChartChipId =
   | "profit"
   | "incomeReplacement"
   | "debtService"
+  | "costOfLiving"
   | "priceIndex"
   | "homePrice"
   | "housingBracket"
@@ -459,6 +483,7 @@ export const CHART_GROUPS: readonly ChartGroup[] = [
       { id: "housingBracket", label: "Housing by bracket" },
       { id: "inflation", label: "Inflation" },
       { id: "demand", label: "Demand & spending power" },
+      { id: "costOfLiving", label: "Cost of living" },
     ],
   },
   {

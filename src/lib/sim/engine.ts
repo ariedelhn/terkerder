@@ -298,6 +298,29 @@ export { cancelProject } from "./engine/actions.ts";
 export type { BuildProject, CrewsSummary, WorksOffice } from "./engine/types.ts";
 
 export { incomeReplacement } from "./engine/settle.ts";
+export {
+  livingBasket,
+  supportViewOf,
+  basketInputsOf,
+  stipendAmountOf,
+  dividendAmountOf,
+  overpayInflation,
+  healthSurcharge,
+  asSupportAmount,
+  sectorGoodsRatio,
+  STIPEND_PRESETS,
+  DIVIDEND_PRESETS,
+  STIPEND_STEP,
+  DIVIDEND_STEP,
+  STIPEND_MAX,
+  DIVIDEND_MAX,
+  LIVING_BASKET_BASE,
+  OVERPAY_INFLATION_MAX,
+  OVERPAY_WARN_RATIO,
+  type LivingBasket,
+  type SupportView,
+  type SupportPreset,
+} from "./engine/cost-of-living.ts";
 
 export type {
   IndustryBook,

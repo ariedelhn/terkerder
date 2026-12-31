@@ -16,6 +16,9 @@ import {
   type TechId,
   type TechState,
   type YearMark,
+  asSupportAmount,
+  STIPEND_MAX,
+  DIVIDEND_MAX,
 } from "./engine.ts";
 
 const KEY = "vesper-ledger-v1";
@@ -78,6 +81,16 @@ function isPolicies(value: unknown): value is Policies {
   return asPolicies(value) !== null;
 }
 
+/** Saved stipend/dividend amounts (stage 2 step 2). Missing or damaged: dropped, so the old fixed amounts apply. */
+function supportAmounts(value: Record<string, unknown>): Pick<Policies, "stipendAmount" | "dividendAmount"> {
+  const out: Pick<Policies, "stipendAmount" | "dividendAmount"> = {};
+  const stipend = asSupportAmount(value.stipendAmount, STIPEND_MAX);
+  const dividend = asSupportAmount(value.dividendAmount, DIVIDEND_MAX);
+  if (stipend !== undefined) out.stipendAmount = stipend;
+  if (dividend !== undefined) out.dividendAmount = dividend;
+  return out;
+}
+
 /** Accept a policy block, filling in a safe ownership default when it is missing or damaged. */
 export function asPolicies(value: unknown): Policies | null {
   if (!isRecord(value)) return null;
@@ -101,6 +114,7 @@ export function asPolicies(value: unknown): Policies | null {
     gates: value.gates as Gates,
     stipend: value.stipend,
     dividend: value.dividend,
+    ...supportAmounts(value),
     works: value.works,
     retrain: value.retrain,
     wageFloor: value.wageFloor,

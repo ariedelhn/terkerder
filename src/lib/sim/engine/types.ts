@@ -119,6 +119,10 @@ export type Policies = {
   gates: Gates;
   stipend: boolean;
   dividend: boolean;
+  /** Yearly stipend per unemployed person, census coins. Missing on older saves: 11,000 when on. */
+  stipendAmount?: number;
+  /** Yearly dividend per resident, census coins. Missing on older saves: 1,200 when on. */
+  dividendAmount?: number;
   works: boolean;
   retrain: boolean;
   wageFloor: boolean;
@@ -511,6 +515,10 @@ export type YearMark = {
   crime?: number;
   /** Share of lost income replaced by programs & public jobs, 0..1 (roadmap #10). Missing on older saved years. */
   incomeReplacement?: number;
+  /** Cost of living per person-year, census coins (stage 2 step 2). Missing on older saved years. */
+  livingBasket?: number;
+  /** Real stipend + dividend for a jobless person, census coins a year (stage 2 step 2). Missing on older saved years. */
+  joblessSupport?: number;
   /** Yearly stability driver breakdown (roadmap #10). Missing on opening census and older saved years. */
   stabilityBreakdown?: StabilityBreakdown;
 };
@@ -620,6 +628,10 @@ export type Ledger = {
   shortYears?: ShortYears;
   /** Share of lost income replaced in the latest closed year, 0..1 (roadmap #10). Missing on older saves. */
   incomeReplacement?: number;
+  /** Cost of living per person-year in the latest closed year, census coins (stage 2 step 2). Missing on older saves. */
+  livingBasket?: number;
+  /** Real stipend + dividend for a jobless person in the latest closed year, census coins (stage 2 step 2). */
+  joblessSupport?: number;
   /** Latest closed year's stability driver breakdown (roadmap #10). Missing on opening census and older saves. */
   stabilityBreakdown?: StabilityBreakdown;
   bulletin: string;
@@ -707,6 +719,8 @@ export type PriceDrivers = {
   moneyFinancing: number;
   /** Inflation pushed by imported oil prices. */
   oilShock?: number;
+  /** Support for a jobless person (stipend + dividend) divided by the cost of living. Above 1 adds inflation. */
+  supportRatio?: number;
 };
 
 export type DemandExtra = {

@@ -287,8 +287,8 @@ test("chart chips are grouped into four groups, each chart once", () => {
     ["Jobs & people", "Money", "Prices & homes", "City health"],
   );
   const all = CHART_GROUPS.flatMap((group) => group.chips.map((chip) => chip.id));
-  assert.equal(all.length, 24);
-  assert.equal(new Set(all).size, 24);
+  assert.equal(all.length, 25);
+  assert.equal(new Set(all).size, 25);
   for (const id of [
     "books",
     "demand",

@@ -1,4 +1,6 @@
 import { cleanPolicies } from "./policies.ts";
+import { asSupportAmount, DIVIDEND_MAX, STIPEND_MAX } from "./cost-of-living.ts";
+import { DIVIDEND_PER, STIPEND_PER } from "./constants.ts";
 import type { Policies } from "./types.ts";
 import { asEnergy, chooseResearch, kindUnlocked, retireTarget, stageRoom } from "../energy.ts";
 import type { PowerKind, ResearchId } from "../energy.ts";
@@ -205,6 +207,20 @@ export function applyPolicy<K extends keyof Policies>(
   value: Policies[K],
 ): Ledger {
   const policies: Policies = { ...current.policies, [key]: value };
+  // Stipend and dividend amounts (stage 2 step 2) stay in step with their on/off flags.
+  if (key === "stipendAmount") {
+    const amount = asSupportAmount(value, STIPEND_MAX) ?? 0;
+    policies.stipendAmount = amount;
+    policies.stipend = amount > 0;
+  } else if (key === "dividendAmount") {
+    const amount = asSupportAmount(value, DIVIDEND_MAX) ?? 0;
+    policies.dividendAmount = amount;
+    policies.dividend = amount > 0;
+  } else if (key === "stipend" && value === true && policies.stipendAmount === 0) {
+    policies.stipendAmount = STIPEND_PER;
+  } else if (key === "dividend" && value === true && policies.dividendAmount === 0) {
+    policies.dividendAmount = DIVIDEND_PER;
+  }
   if (key === "firmDeal") policies.aiLevy = value === "levy";
   if (key === "aiLevy") {
     policies.firmDeal =

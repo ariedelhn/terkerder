@@ -1,5 +1,14 @@
 import type { EnergyState } from "../energy.ts";
 import { programCosts, spendTotal } from "./budget.ts";
+import {
+  dividendAmountOf,
+  policyDividendPaid,
+  healthSurcharge,
+  livingBasket,
+  stipendAmountOf,
+  sectorGoodsRatio,
+  type BasketInputs,
+} from "./cost-of-living.ts";
 import { incomeParts } from "./books-breakdown.ts";
 import {
   AI_GDP_WEIGHT,
@@ -73,6 +82,31 @@ import type {
   Works,
 } from "./types.ts";
 
+
+/** Real stipend + dividend for a jobless person, divided by the cost-of-living basket. */
+function supportRatioFor(
+  books: { spend: { stipend: number; dividend: number } },
+  priceLevel: number,
+  pop: number,
+  unemployed: number,
+  policies: Policies,
+  goods: { food: number; transport: number; all: number },
+  living: Partial<BasketInputs> | undefined,
+): number {
+  const cola = Math.max(0.1, priceLevel / PRICE_CENSUS);
+  const stipend = books.spend.stipend / cola / Math.max(1, unemployed);
+  // Only the stipend and dividend the city itself pays count as overpaying. Profit shares from
+  // citizen ownership and firm off-ramps are earnings, not a payout the player sets.
+  const dividend = policyDividendPaid(books.spend.dividend, policies, pop, cola) / Math.max(1, pop);
+  const basket = livingBasket({
+    ...(living ?? {}),
+    foodGoods: goods.food,
+    transportGoods: goods.transport,
+    goods: goods.all,
+  }).total;
+  return basket > 0 ? (stipend + dividend) / basket : 0;
+}
+
 export function project(args: {
   pop: number;
   policies: Policies;
@@ -115,6 +149,8 @@ export function project(args: {
   prevIndustry?: IndustryBook | null;
   /** Automation tax collected this year, added to revenue. */
   automationTax?: number;
+  /** Cost-of-living drivers other than goods prices (stage 2 step 2). Missing: census values. */
+  living?: Partial<BasketInputs>;
   /** Automation subsidies and public modernization cost this year, added to spending. */
   automationSubsidies?: number;
   /** Utilities autopilot setup and yearly fees this year, census coins (scaled by prices here). */
@@ -327,15 +363,19 @@ export function project(args: {
     }
     const unemployed = Math.max(0, laborForce - employed);
     const cola = priceIndex / PRICE_CENSUS;
-    const costs = programCosts(args.pop, unemployed);
-    let dividend = args.policies.dividend ? Math.round(costs.dividend * cola) : 0;
+    const costs = programCosts(args.pop, unemployed, args.policies);
+    const stipendEach = stipendAmountOf(args.policies);
+    const dividendEach = dividendAmountOf(args.policies);
+    // City clinics and public health cost more when the air is dirty.
+    const health = 1 + healthSurcharge(args.living?.pollution ?? 100);
+    let dividend = dividendEach > 0 ? Math.round(costs.dividend * cola) : 0;
     if (ownership === "citizens") dividend += Math.round(taxableProfit * CITIZEN_PAYOUT);
     const trainPay = Math.round(offrampFund * OFFRAMP_TRAIN_SPLIT);
     const firmPaid: FirmPaid = { retrain: trainPay, dividend: offrampFund - trainPay };
     const spend: SpendParts = {
       // Standing services are mostly public pay, so they rise with wages rather than with every price.
-      standing: Math.round(costs.standing * Math.max(wageScale, 0.2)),
-      stipend: args.policies.stipend ? Math.round(costs.stipend * cola) : 0,
+      standing: Math.round(costs.standing * Math.max(wageScale, 0.2) * health),
+      stipend: stipendEach > 0 ? Math.round(costs.stipend * cola) : 0,
       dividend,
       works: args.policies.works ? Math.round(costs.works * cola) : 0,
       retrain: args.policies.retrain ? Math.round(costs.retrain * cola) : 0,
@@ -409,6 +449,19 @@ export function project(args: {
       transfers: first.spend.stipend + first.spend.dividend + first.spend.works,
       moneyFinancing,
       oilShock: args.oilShock,
+      supportRatio: supportRatioFor(
+        first,
+        priceLevel0,
+        args.pop,
+        unemployed,
+        args.policies,
+        {
+          food: sectorGoodsRatio("food", args.techs, args.adoption, args.industry),
+          transport: sectorGoodsRatio("transport", args.techs, args.adoption, args.industry),
+          all: goodsRatio,
+        },
+        args.living,
+      ),
     });
     // Unsold output is a glut: it cools prices, so a city that cannot sell what it makes
     // does not inflate its way into an endless debt spiral.
