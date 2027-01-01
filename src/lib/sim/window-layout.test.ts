@@ -43,21 +43,79 @@ test("layout storage key is distinct from the vesper-ledger-v1 save key", () => 
   assert.ok(WINDOW_LAYOUT_KEY.includes("window"));
 });
 
-test("default layout opens the Menu window on the right without covering the center", () => {
+test("default layout opens Overview on the left and Menu on the right without covering the center", () => {
   const layout = defaultWindowLayout(BOUNDS);
   assert.equal(layout.windows.menu.open, true);
   assert.equal(layout.windows.menu.minimized, false);
-  // Menu sits on the right side, leaving the center x=720 uncovered.
+  assert.equal(layout.windows.overview.open, true);
+  assert.equal(layout.windows.overview.minimized, false);
+  // Menu sits on the right, Overview sits on the left, leaving center x=720 uncovered.
   assert.ok(layout.windows.menu.rect.x > BOUNDS.width / 2);
   assert.equal(
     layout.windows.menu.rect.x + layout.windows.menu.rect.width,
     BOUNDS.width - WINDOW_MARGIN,
   );
+  assert.equal(layout.windows.overview.rect.x, WINDOW_MARGIN);
+  assert.ok(layout.windows.overview.rect.x + layout.windows.overview.rect.width < BOUNDS.width / 2);
   // All other panels start closed.
   for (const id of WINDOW_IDS) {
-    if (id === "menu") continue;
+    if (id === "menu" || id === "overview") continue;
     assert.equal(layout.windows[id].open, false);
   }
+});
+
+test("existing saved layouts without Overview gain it open once without wiping other windows", () => {
+  const store = makeMemoryStorage();
+  // Simulate a pre-Overview saved layout (from commit 6ce9042).
+  const legacy = defaultWindowLayout(BOUNDS);
+  legacy.windows.policy = {
+    id: "policy",
+    open: true,
+    minimized: false,
+    dock: null,
+    rect: { x: 220, y: 120, width: 440, height: 500 },
+    zIndex: 25,
+  };
+  legacy.windows.charts = {
+    id: "charts",
+    open: true,
+    minimized: true,
+    dock: null,
+    rect: { x: 500, y: 90, width: 480, height: 520 },
+    zIndex: 20,
+  };
+  legacy.windows.menu = {
+    ...legacy.windows.menu,
+    dock: "right",
+    zIndex: 18,
+  };
+  const legacyRaw: Record<string, unknown> = {
+    version: 1,
+    nextZ: 26,
+    windows: { ...legacy.windows },
+  };
+  delete (legacyRaw.windows as Record<string, unknown>).overview;
+  store.setItem(WINDOW_LAYOUT_KEY, JSON.stringify(legacyRaw));
+
+  const migrated = loadWindowLayout(BOUNDS, store);
+  // Overview is added open by default once.
+  assert.equal(migrated.windows.overview.open, true);
+  assert.equal(migrated.windows.overview.minimized, false);
+  assert.ok(migrated.windows.overview.zIndex > 25);
+  assert.ok(migrated.nextZ > migrated.windows.overview.zIndex);
+  // All previously saved windows remain intact.
+  assert.equal(migrated.windows.policy.open, true);
+  assert.equal(migrated.windows.policy.rect.x, 220);
+  assert.equal(migrated.windows.charts.open, true);
+  assert.equal(migrated.windows.charts.minimized, true);
+  assert.equal(migrated.windows.menu.dock, "right");
+
+  // Once saved again with Overview closed, future reloads respect that choice.
+  const closedOverview = closeWindowInLayout(migrated, "overview");
+  saveWindowLayout(closedOverview, store);
+  const reloaded = loadWindowLayout(BOUNDS, store);
+  assert.equal(reloaded.windows.overview.open, false);
+  assert.equal(reloaded.windows.policy.rect.x, 220);
 });
 
 test("clampWindowRect keeps windows inside viewport bounds and respects minimum size", () => {

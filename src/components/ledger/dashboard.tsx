@@ -14,9 +14,6 @@ import {
   pollutionIndex,
   programCosts,
   rentPain,
-  serviceOutlook,
-  crewsSummary,
-  SERVICES,
 } from "@/lib/sim/engine";
 import {
   formatInt,
@@ -49,7 +46,8 @@ import {
   type WindowRect,
 } from "@/lib/sim/window-layout";
 import { Trends } from "@/components/ledger/trends";
-import { CityMap, MapSummary, UnrestBanner } from "@/components/ledger/city-map";
+import { CityMap } from "@/components/ledger/city-map";
+import { CityOverviewSummary } from "@/components/ledger/city-overview";
 import { Advisors } from "@/components/ledger/story";
 import { Chronicle } from "@/components/ledger/chronicle";
 import { useGame } from "./use-game";
@@ -57,14 +55,12 @@ import { Modals } from "./modals";
 import { DesktopWindowLayer } from "./desktop-windows";
 import { useDesktopMode } from "./use-desktop-mode";
 import { Metric, TabButton } from "./panels/shared";
-import { SERVICE_ICON } from "./panels/styles";
 import type { Tab } from "./panels/tabs";
 import { Ages } from "./panels/people";
 import { AiFigures, ServiceMeters, UtilityShortNote } from "./panels/figures";
 import { Expenses } from "./panels/expenses";
 import { SectorList } from "./panels/sectors";
 import { CityList, ResearchList } from "./panels/services";
-import { buildsPaused } from "./panels/crews";
 import { PolicyList } from "./panels/policy";
 import { TechList } from "./panels/technology";
 
@@ -82,6 +78,11 @@ const menuItems: { id: Tab; label: string }[] = [
   { id: "figures", label: "Figures" },
   { id: "charts", label: "Charts" },
   { id: "expenses", label: "Books" },
+];
+
+const desktopPanelItems: { id: Exclude<WindowId, "menu">; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  ...menuItems,
 ];
 
 const FALLBACK_BOUNDS: PlayfieldBounds = { width: 1280, height: 720 };
@@ -232,6 +233,12 @@ export function Dashboard() {
   const gapNow = jobsGap(ledger.history);
 
   const panelTitle = menuItems.find((item) => item.id === tab)?.label ?? "";
+  const pickDesktopPanel = (next: Exclude<WindowId, "menu">) => {
+    playClick();
+    openDesktopWindow(next);
+    setSheetOpen(false);
+  };
+
   const pickScreen = (next: Tab) => {
     playClick();
     if (desktopMode) {
@@ -552,7 +559,7 @@ export function Dashboard() {
             Panels
           </p>
           <div className="grid grid-cols-2 gap-1.5">
-            {menuItems.map((item) => {
+            {desktopPanelItems.map((item) => {
               const win = windowLayout.windows[item.id];
               const active = win.open && !win.minimized;
               const minimized = win.open && win.minimized;
@@ -561,7 +568,7 @@ export function Dashboard() {
                   key={item.id}
                   type="button"
                   data-testid={"menu-open-" + item.id}
-                  onClick={() => pickScreen(item.id)}
+                  onClick={() => pickDesktopPanel(item.id)}
                   className={
                     "flex min-h-10 items-center justify-between rounded-xl border px-3 text-left text-sm font-semibold transition-colors " +
                     (active
@@ -598,6 +605,10 @@ export function Dashboard() {
           {renderSoundSettings()}
         </div>
       );
+    }
+
+    if (id === "overview") {
+      return <CityOverviewSummary ledger={game.ledger} reserveChange={reserveChange} />;
     }
 
     return (
@@ -686,7 +697,7 @@ export function Dashboard() {
                 className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1"
                 data-testid="desktop-panel-bar"
               >
-                {menuItems.map((item) => {
+                {desktopPanelItems.map((item) => {
                   const win = windowLayout.windows[item.id];
                   const isOpen = win.open && !win.minimized;
                   const isMin = win.open && win.minimized;
@@ -704,7 +715,7 @@ export function Dashboard() {
                             ? "border-accent/30 bg-[#10141c]/70 text-foreground/85"
                             : "border-white/10 bg-[#10141c]/55 text-muted-foreground hover:border-white/25 hover:text-foreground")
                       }
-                      onClick={() => pickScreen(item.id)}
+                      onClick={() => pickDesktopPanel(item.id)}
                     >
                       {item.label}
                     </button>
@@ -800,105 +811,7 @@ export function Dashboard() {
                 className="status-sheet mx-auto flex w-full max-w-md flex-col gap-2 border-b border-white/10 bg-[#0c1218]/90 px-4 py-3 backdrop-blur-md"
                 data-testid="status-sheet"
               >
-                <p className="text-sm tabular-nums text-muted-foreground">
-                  {formatInt(game.ledger.population)} residents
-                  {reserveChange != null ? (
-                    <span className={reserveChange < 0 ? "text-danger" : "text-ok"}>
-                      {" · "}
-                      {formatSignedMarks(reserveChange)} last year
-                    </span>
-                  ) : null}
-                </p>
-                <p className="text-sm tabular-nums">
-                  {game.ledger.hasClosedYear ? (
-                    <>
-                      <span className="text-ok">Income {formatMarks(game.ledger.taxRevenue)}</span>
-                      <span className="text-muted-foreground"> · </span>
-                      <span
-                        className={
-                          game.ledger.spending > game.ledger.taxRevenue
-                            ? "text-danger"
-                            : "text-foreground"
-                        }
-                      >
-                        Expenses {formatMarks(game.ledger.spending)}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground">
-                      Income and expenses close with the year
-                    </span>
-                  )}
-                </p>
-                <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm tabular-nums">
-                  {SERVICES.map((def) => {
-                    const nextCover = serviceOutlook(game.ledger, def.id).nextCover;
-                    const pct = Math.round(nextCover * 100);
-                    const Icon = SERVICE_ICON[def.id];
-                    return (
-                      <span
-                        key={def.id}
-                        className={
-                          "inline-flex items-center gap-1 " +
-                          (nextCover < 1 ? "text-warn" : "text-ok")
-                        }
-                      >
-                        <Icon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                        {def.name} {pct}% next
-                      </span>
-                    );
-                  })}
-                </p>
-                {(() => {
-                  const c = crewsSummary(game.ledger);
-                  const paused = buildsPaused(game.ledger);
-                  if (c.over > 0) {
-                    return (
-                      <p
-                        className="text-sm font-medium text-warn tabular-nums"
-                        data-testid="status-crews"
-                      >
-                        Build crews overloaded ({c.used}/{c.available}) · +
-                        {Math.round((c.costMultiplier - 1) * 100)}% build cost,{" "}
-                        {Math.round(c.speed * 100)}% speed
-                      </p>
-                    );
-                  }
-                  if (paused) {
-                    return (
-                      <p
-                        className="text-sm font-medium text-warn"
-                        data-testid="status-crews"
-                      >
-                        Projects paused last year — short on cash
-                      </p>
-                    );
-                  }
-                  return null;
-                })()}
-                <p className="text-sm tabular-nums">
-                  <span
-                    className={game.ledger.unemployment > 0.12 ? "text-warn" : "text-foreground"}
-                  >
-                    Unemployment {formatPct(game.ledger.unemployment)}
-                  </span>
-                  <span className="text-muted-foreground"> · </span>
-                  <span
-                    className={
-                      game.ledger.inflation > 0.04 || game.ledger.priceIndex > 110
-                        ? "text-warn"
-                        : game.ledger.inflation < -0.01
-                          ? "text-ok"
-                          : "text-foreground"
-                    }
-                  >
-                    Prices {Math.round(game.ledger.priceIndex)} ·{" "}
-                    {formatSignedPct(game.ledger.inflation)}
-                  </span>
-                </p>
-                <UnrestBanner ledger={game.ledger} />
-                <MapSummary ledger={game.ledger} />
-                <p className="text-sm text-foreground">{game.ledger.bulletin}</p>
+                <CityOverviewSummary ledger={game.ledger} reserveChange={reserveChange} />
                 <button
                   type="button"
                   className="min-h-10 self-end rounded-lg px-3 text-sm font-semibold text-muted-foreground"

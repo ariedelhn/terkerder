@@ -1,6 +1,6 @@
 import type { Tab } from "@/components/ledger/panels/tabs";
 
-export type WindowId = "menu" | Tab;
+export type WindowId = "menu" | "overview" | Tab;
 export type DockSide = "left" | "right" | null;
 export type EdgeName = "left" | "right" | "top" | "bottom";
 
@@ -54,6 +54,7 @@ export const DOCK_COLUMN_WIDTH = 340;
 
 export const WINDOW_SPECS: readonly WindowSpec[] = [
   { id: "menu", title: "Menu", defaultWidth: 310, defaultHeight: 540, minWidth: 260, minHeight: 260 },
+  { id: "overview", title: "Overview", defaultWidth: 360, defaultHeight: 370, minWidth: 280, minHeight: 220 },
   { id: "advisors", title: "Advisors", defaultWidth: 420, defaultHeight: 500, minWidth: 280, minHeight: 240 },
   { id: "chronicle", title: "Chronicle", defaultWidth: 420, defaultHeight: 500, minWidth: 280, minHeight: 240 },
   { id: "sectors", title: "Jobs", defaultWidth: 440, defaultHeight: 520, minWidth: 300, minHeight: 240 },
@@ -229,13 +230,35 @@ export function defaultWindowLayout(bounds: PlayfieldBounds): WindowLayout {
         rect,
         zIndex: 10,
       };
+    } else if (spec.id === "overview") {
+      // First-use default: Overview executive summary on the left edge, keeping the center clear.
+      const height = Math.min(spec.defaultHeight, safeH - WINDOW_MARGIN * 2);
+      const rect = clampWindowRect(
+        {
+          x: WINDOW_MARGIN,
+          y: WINDOW_MARGIN,
+          width: spec.defaultWidth,
+          height,
+        },
+        bounds,
+        spec.minWidth,
+        spec.minHeight,
+      );
+      windows[spec.id] = {
+        id: spec.id,
+        open: true,
+        minimized: false,
+        dock: null,
+        rect,
+        zIndex: 11,
+      };
     } else {
       const step = (cascadeIndex % 6) * 28;
       const colOffset = cascadeIndex >= 6 ? 48 : 0;
       const rect = clampWindowRect(
         {
-          x: WINDOW_MARGIN + step + colOffset,
-          y: WINDOW_MARGIN + step,
+          x: WINDOW_MARGIN + 40 + step + colOffset,
+          y: WINDOW_MARGIN + 36 + step,
           width: spec.defaultWidth,
           height: Math.min(spec.defaultHeight, safeH - WINDOW_MARGIN * 2),
         },
@@ -258,7 +281,7 @@ export function defaultWindowLayout(bounds: PlayfieldBounds): WindowLayout {
   return {
     version: 1,
     windows,
-    nextZ: 11,
+    nextZ: 12,
   };
 }
 
@@ -430,10 +453,14 @@ export function parseWindowLayout(raw: string | null, bounds: PlayfieldBounds): 
 
   const windows = { ...fallback.windows };
   let maxZ = 10;
+  const missingIds: WindowId[] = [];
 
   for (const id of WINDOW_IDS) {
     const entry = parsed.windows[id];
-    if (!isRecord(entry)) continue;
+    if (!isRecord(entry)) {
+      missingIds.push(id);
+      continue;
+    }
     const spec = SPEC_MAP[id];
     const rawRect = entry.rect;
     let rect = fallback.windows[id].rect;
@@ -464,6 +491,13 @@ export function parseWindowLayout(raw: string | null, bounds: PlayfieldBounds): 
       rect,
       zIndex,
     };
+  }
+
+  for (const id of missingIds) {
+    if (windows[id].open) {
+      maxZ += 1;
+      windows[id] = { ...windows[id], zIndex: maxZ };
+    }
   }
 
   const nextZ =
