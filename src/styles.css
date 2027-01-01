@@ -382,3 +382,127 @@
     transform: none;
   }
 }
+
+/*
+ * Desktop and tablet widths: one wide cinematic card, about 78% of the viewport height,
+ * with the picture filling the card and the text sitting on a gradient along the bottom.
+ * Phones (under 768px wide) keep the original stacked layout unchanged.
+ */
+@media (min-width: 768px) {
+  .intro-card {
+    position: relative;
+    display: block;
+    width: min(94vw, calc(78dvh * 16 / 9), 1680px);
+    max-width: none;
+    height: min(78dvh, calc(94vw * 9 / 16));
+    max-height: calc(100dvh - 2rem);
+  }
+
+  .intro-card > [data-testid="intro-scene"] {
+    position: absolute;
+    inset: 0;
+    aspect-ratio: auto;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .intro-card-body {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    max-height: 72%;
+    overflow-y: auto;
+    padding: 3.2rem 2rem 1.25rem;
+    background: linear-gradient(to top, rgba(12, 16, 24, 0.96) 0%, rgba(12, 16, 24, 0.88) 62%, rgba(12, 16, 24, 0.35) 86%, rgba(12, 16, 24, 0) 100%);
+  }
+
+  .intro-kicker,
+  .intro-skip {
+    font-size: 1rem;
+  }
+
+  .intro-title {
+    font-size: clamp(1.9rem, 3.2dvh + 0.6rem, 2.75rem);
+  }
+
+  .intro-lines {
+    gap: 0.45rem;
+    font-size: clamp(1.1rem, 1.5dvh + 0.45rem, 1.45rem);
+    line-height: 1.4;
+  }
+
+  .intro-chip {
+    padding: 0.3rem 0.65rem;
+    font-size: 1.02rem;
+  }
+
+  .intro-controls {
+    margin-top: 0.9rem;
+  }
+
+  .intro-controls button {
+    min-height: 3.1rem;
+    padding-left: 1.25rem;
+    padding-right: 1.25rem;
+    font-size: 1.1rem;
+  }
+
+  .intro-advisors {
+    column-gap: 1.5rem;
+    row-gap: 1rem;
+    width: 88%;
+    padding-bottom: 7rem;
+  }
+
+  .intro-advisor-face {
+    width: clamp(4.2rem, 11dvh, 7.5rem);
+  }
+
+  .intro-advisor-name {
+    margin-top: 0.4rem;
+    font-size: 1.15rem;
+  }
+
+  .intro-advisor-role {
+    font-size: 0.98rem;
+  }
+}
+
+/* Desktop/tablet: the picture fills the cinematic card. */
+@media (min-width: 768px) {
+  .intro-card > [data-testid="intro-scene"] {
+    background: #0b0e14;
+  }
+
+  .intro-scene-backdrop {
+    display: none;
+  }
+
+  .intro-card > [data-testid="intro-scene"] > img.intro-drift {
+    position: relative;
+    object-fit: cover;
+    object-position: center;
+  }
+}
+
+/* Tablet: the card is shorter, so keep the advisor portraits above the caption. */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .intro-advisors {
+    padding-bottom: 11.5rem;
+    row-gap: 0.45rem;
+  }
+  .intro-advisor-face {
+    width: clamp(3.4rem, 8.5dvh, 5.2rem);
+  }
+  .intro-advisor-name {
+    font-size: 1rem;
+  }
+  .intro-advisor-role {
+    font-size: 0.85rem;
+  }
+}

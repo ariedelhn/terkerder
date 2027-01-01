@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
+import { playClick } from "@/lib/sim/sound";
+import { setIntroAudioCard, startIntroAudio, stopIntroAudio } from "@/lib/sim/intro-audio";
 import { INTRO_SLIDES, INTRO_SLIDE_COUNT, clampSlide, type IntroArt } from "@/lib/sim/intro";
 import { HISTORIAN_NAME, HISTORIAN_ROLE } from "@/lib/sim/chronicle";
 import { URBAN_PLANNER_NAME, URBAN_PLANNER_ROLE } from "@/lib/sim/advisors";
@@ -60,13 +62,25 @@ export function IntroCutscene({ onClose }: { onClose: () => void }) {
   const last = index === INTRO_SLIDE_COUNT - 1;
 
   const goNext = () => {
-    if (last) onClose();
-    else setIndex((i) => clampSlide(i + 1));
+    if (last) {
+      playClick();
+      onClose();
+    } else setIndex((i) => clampSlide(i + 1));
   };
   const goBack = () => setIndex((i) => clampSlide(i - 1));
 
   useEffect(() => {
     nextRef.current?.focus({ preventScroll: true });
+  }, [index]);
+
+  // Per-card intro sound; fades back to the normal city soundscape when the intro closes.
+  useEffect(() => {
+    startIntroAudio(0);
+    return () => stopIntroAudio();
+  }, []);
+
+  useEffect(() => {
+    setIntroAudioCard(index);
   }, [index]);
 
   useEffect(() => {
@@ -135,55 +149,62 @@ export function IntroCutscene({ onClose }: { onClose: () => void }) {
     >
       <div
         key={slide.id}
-        className="rise my-auto w-full max-w-md overflow-hidden rounded-2xl border border-border bg-[#151b25] lg:max-w-2xl"
+        className="intro-card rise my-auto w-full max-w-md overflow-hidden rounded-2xl border border-border bg-[#151b25]"
       >
         <div className="relative aspect-video w-full overflow-hidden bg-[#0b0e14]" data-testid="intro-scene">
           {slide.art === "advisors" ? (
             <div
               className={`intro-drift ${DRIFT.advisors} flex h-full w-full items-center justify-center bg-[radial-gradient(ellipse_at_50%_0%,#22304a,#0f1520_70%)] px-3 py-2`}
             >
-              <ul className="grid w-full grid-cols-3 gap-x-2 gap-y-1.5 lg:gap-x-6 lg:gap-y-3" data-testid="intro-advisors">
+              <ul className="intro-advisors grid w-full grid-cols-3 gap-x-2 gap-y-1.5" data-testid="intro-advisors">
                 {ADVISORS.map((advisor) => (
                   <li key={advisor.name} className="flex flex-col items-center text-center">
                     <img
                       src={advisor.face}
                       alt=""
-                      className="aspect-square w-14 rounded-full border border-accent/40 object-cover lg:w-24"
+                      className="intro-advisor-face aspect-square w-14 rounded-full border border-accent/40 object-cover"
                     />
-                    <span className="mt-1 text-xs leading-tight font-semibold text-foreground lg:text-base">
+                    <span className="intro-advisor-name mt-1 text-xs leading-tight font-semibold text-foreground">
                       {advisor.name}
                     </span>
-                    <span className="text-[11px] leading-tight text-muted-foreground lg:text-sm">{advisor.role}</span>
+                    <span className="intro-advisor-role text-[11px] leading-tight text-muted-foreground">{advisor.role}</span>
                   </li>
                 ))}
               </ul>
             </div>
           ) : (
+            <>
+            <div
+              className="intro-scene-backdrop"
+              style={{ backgroundImage: `url(${SCENE[slide.art]})` }}
+              aria-hidden="true"
+            />
             <img
               src={SCENE[slide.art]}
               alt={slide.imageAlt}
               className={`intro-drift ${DRIFT[slide.art]} block h-full w-full object-cover`}
               draggable={false}
             />
+            </>
           )}
         </div>
 
-        <div className="px-4 pt-4 pb-4 lg:px-6">
+        <div className="intro-card-body px-4 pt-4 pb-4">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm font-semibold tracking-wide text-gold uppercase">{slide.kicker}</p>
+            <p className="intro-kicker text-sm font-semibold tracking-wide text-gold uppercase">{slide.kicker}</p>
             <button
               type="button"
-              className="min-h-9 rounded-lg px-2 text-sm font-semibold text-muted-foreground hover:text-foreground"
+              className="intro-skip min-h-9 rounded-lg px-2 text-sm font-semibold text-muted-foreground hover:text-foreground"
               data-testid="intro-skip"
               onClick={onClose}
             >
               Skip intro
             </button>
           </div>
-          <h2 id="intro-title" className="font-display mt-1 text-2xl leading-tight lg:text-3xl">
+          <h2 id="intro-title" className="intro-title font-display mt-1 text-2xl leading-tight">
             {slide.title}
           </h2>
-          <div className="mt-3 flex flex-col gap-1.5 text-base text-muted-foreground lg:text-lg">
+          <div className="intro-lines mt-3 flex flex-col gap-1.5 text-base text-muted-foreground">
             {slide.lines.map((line, i) => (
               <p key={line} className="intro-line" style={{ animationDelay: `${120 + i * 240}ms` }}>
                 {line}
@@ -196,7 +217,7 @@ export function IntroCutscene({ onClose }: { onClose: () => void }) {
               {WATCH.map(({ label, where }) => (
                 <li
                   key={label}
-                  className="rounded-lg border border-border bg-[#0f1520] px-2 py-1 text-sm text-foreground"
+                  className="intro-chip rounded-lg border border-border bg-[#0f1520] px-2 py-1 text-sm text-foreground"
                 >
                   {label} <span className="text-muted-foreground">· {where}</span>
                 </li>
@@ -204,7 +225,7 @@ export function IntroCutscene({ onClose }: { onClose: () => void }) {
             </ul>
           ) : null}
 
-          <div className="mt-4 flex items-center gap-2">
+          <div className="intro-controls mt-4 flex items-center gap-2" data-intro-controls>
             <button
               type="button"
               className="flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground/85 disabled:opacity-35"

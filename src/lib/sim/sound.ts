@@ -198,7 +198,7 @@ function applyGains() {
   const now = ctx.currentTime;
   const active = settings.enabled && !document.hidden;
   masterGain.gain.setTargetAtTime(active ? 0.92 : 0.0001, now, 0.08);
-  ambienceGain.gain.setTargetAtTime(settings.ambience, now, 0.08);
+  ambienceGain.gain.setTargetAtTime(settings.ambience * ambienceDuck, now, 0.08);
   effectsGain.gain.setTargetAtTime(settings.effects, now, 0.06);
 }
 
@@ -513,4 +513,48 @@ export function playYearOutcome(outcome: YearSoundOutcome) {
   logEvent("advance-complete");
   const r = readyForEffect();
   if (r) playAdvanceCompleteSynth(r.c, r.dest, r.c.currentTime);
+}
+
+// ---------- Intro cutscene hooks ----------
+
+export interface IntroAudioBus {
+  ctx: AudioContext;
+  /** City ambience bus (respects the ambience volume slider). */
+  ambience: GainNode;
+  /** Effects bus (respects the effects volume slider). */
+  effects: GainNode;
+}
+
+/**
+ * The shared audio graph for the new-game intro, or null when sound is off or unavailable.
+ * Starting it counts on a user gesture having happened (the preset click, or the first tap/key).
+ */
+export function getIntroAudioBus(): IntroAudioBus | null {
+  if (!settings.enabled) return null;
+  const c = ensureContext();
+  if (!c || !ambienceGain || !effectsGain) return null;
+  if (c.state === "suspended" && !document.hidden) void c.resume().catch(() => undefined);
+  return { ctx: c, ambience: ambienceGain, effects: effectsGain };
+}
+
+/** A recorded protest chant clip (1-4), if it has loaded. */
+export function getProtestChantBuffer(n: number): AudioBuffer | null {
+  return chantBuffers[n - 1] ?? null;
+}
+
+/** True once every chant clip finished loading (or failed). */
+export function protestChantClipsSettled(): boolean {
+  return chantLoadStarted && chantLoadsSettled >= PROTEST_CHANT_CLIPS;
+}
+
+let ambienceDuck = 1;
+
+/**
+ * Temporarily lower the city ambience (0-1) under an intro card, without touching the saved
+ * volume settings. 1 restores the normal level.
+ */
+export function setAmbienceDuck(factor: number, rampSec = 0.8) {
+  ambienceDuck = Math.max(0, Math.min(1, factor));
+  if (!ctx || !ambienceGain) return;
+  ambienceGain.gain.setTargetAtTime(settings.ambience * ambienceDuck, ctx.currentTime, Math.max(0.01, rampSec / 3));
 }
