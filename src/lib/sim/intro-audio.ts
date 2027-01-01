@@ -173,6 +173,22 @@ function buildRecordedCheer(ctx: AudioContext, layer: Layer) {
 
   const begin = (clip: AudioBuffer | null) => {
     if (layer.stopped || current !== layer) return;
+    // A first page load may open the intro before any user gesture. Wait for running audio
+    // so the cheer and its fade-to-city timer start together.
+    if (ctx.state !== "running") {
+      const onState = () => {
+        if (layer.stopped || current !== layer) {
+          ctx.removeEventListener("statechange", onState);
+          return;
+        }
+        if (ctx.state === "running") {
+          ctx.removeEventListener("statechange", onState);
+          begin(clip);
+        }
+      };
+      ctx.addEventListener("statechange", onState);
+      return;
+    }
     const t = ctx.currentTime;
     layer.gain.gain.cancelScheduledValues(t);
     if (!clip) {
@@ -490,25 +506,28 @@ function applyCard(index: number) {
   log(`intro-sound-card-${index + 1}-${scene}`);
 }
 
+const GESTURE_EVENTS = ["pointerdown", "keydown", "pointerup", "touchend", "click"] as const;
+
 function onGesture() {
   if (!active) return;
+  if (!getSoundSettings().enabled) return;
+  const bus = getIntroAudioBus();
   // Audio may have been blocked until this gesture; start the current card now.
   if (!current && introSceneForCard(currentCard) !== "city") applyCard(currentCard);
-  removeGesture();
+  // A touch pointerdown does not unlock audio on every browser; keep listening for release.
+  if (bus?.ctx.state === "running") removeGesture();
 }
 
 function installGesture() {
   if (gestureInstalled || typeof window === "undefined") return;
   gestureInstalled = true;
-  window.addEventListener("pointerdown", onGesture, true);
-  window.addEventListener("keydown", onGesture, true);
+  for (const e of GESTURE_EVENTS) window.addEventListener(e, onGesture, true);
 }
 
 function removeGesture() {
   if (!gestureInstalled || typeof window === "undefined") return;
   gestureInstalled = false;
-  window.removeEventListener("pointerdown", onGesture, true);
-  window.removeEventListener("keydown", onGesture, true);
+  for (const e of GESTURE_EVENTS) window.removeEventListener(e, onGesture, true);
 }
 
 /** Start (or restart) intro audio at a card. Safe to call when sound is off. */

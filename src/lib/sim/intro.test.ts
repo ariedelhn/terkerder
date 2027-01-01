@@ -114,9 +114,14 @@ test("intro has 5 story cards, each with art, and the index stays in range", () 
   assert.equal(clampSlide(2), 2);
 });
 
-test("intro copy is first person and gender-neutral", () => {
-  const text = INTRO_SLIDES.flatMap((s) => [s.title, s.kicker, ...s.lines]).join(" ");
-  assert.doesNotMatch(text, /\b(he|she|him|her|his|hers)\b/i);
-  assert.match(text, /\bI\b/);
-  assert.doesNotMatch(text, /\byou\b/i.source ? /\b(you have|you've)\b/i : /x/);
+test("intro copy is second person and gender-neutral", () => {
+  const text = INTRO_SLIDES.flatMap((s) => [s.title, s.kicker, s.imageAlt, ...s.lines]).join(" ");
+  assert.doesNotMatch(text, /\b(he|she|him|her|his|hers|himself|herself)\b/i);
+  assert.doesNotMatch(text, /\b(I|me|my|mine|myself|we|us|our|ours|ourselves)\b/i);
+  for (const i of [0, 2, 4]) {
+    assert.match(INTRO_SLIDES[i]!.lines.join(" "), /\b(you|your|yours|yourself)\b/i);
+  }
+  assert.equal(INTRO_SLIDES[2]!.kicker, "Your job");
+  assert.equal(INTRO_SLIDES[4]!.kicker, "Your advisors");
+  assert.equal(INTRO_SLIDES[4]!.title, "Your advisors");
 });

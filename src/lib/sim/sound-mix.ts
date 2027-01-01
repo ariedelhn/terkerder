@@ -13,7 +13,7 @@ export type SoundSettings = {
 };
 
 export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
-  enabled: false,
+  enabled: true,
   ambience: 0.75,
   effects: 0.85,
 };
@@ -74,7 +74,7 @@ export function parseSoundSettings(raw: string | null | undefined): SoundSetting
   try {
     const parsed = JSON.parse(raw) as Partial<SoundSettings>;
     return {
-      enabled: parsed.enabled === true,
+      enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : DEFAULT_SOUND_SETTINGS.enabled,
       ambience:
         typeof parsed.ambience === "number" && Number.isFinite(parsed.ambience)
           ? clamp01(parsed.ambience)

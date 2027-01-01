@@ -101,7 +101,7 @@ export const INTRO_SLIDES: readonly IntroSlide[] = [
     kicker: "Election night",
     title: "Election night",
     lines: [
-      "The crowd is cheering for me. Tonight, I became the governor of the city-state of Terkerder.",
+      "The crowd is cheering for you. Tonight, you became the governor of the city-state of Terkerder.",
     ],
     art: "election",
     imageAlt: "Election night, seen through the governor's eyes, as a crowd cheers under Terkerder banners",
@@ -119,11 +119,11 @@ export const INTRO_SLIDES: readonly IntroSlide[] = [
   },
   {
     id: "job",
-    kicker: "My job",
+    kicker: "Your job",
     title: "Keep the people content",
     lines: [
-      "My job is to keep the people of Terkerder content, so they allow me to keep taking care of them.",
-      "If I let them protest too long, they will block the city's growth. It becomes a perpetual cycle of destruction.",
+      "Your job is to keep the people of Terkerder content, so they allow you to keep taking care of them.",
+      "If you let them protest too long, they will block the city's growth. It becomes a perpetual cycle of destruction.",
     ],
     art: "protest",
     imageAlt: "Protesters blocking a street in Terkerder with barricades",
@@ -133,8 +133,8 @@ export const INTRO_SLIDES: readonly IntroSlide[] = [
     kicker: "The governor's office",
     title: "The governor's desk",
     lines: [
-      "In this age, I manage everything electronically.",
-      "I must keep an eye on energy, water and waste, on unemployment, and on the stability indicator.",
+      "In this age, you manage everything electronically.",
+      "Keep an eye on energy, water and waste, on unemployment, and on the stability indicator.",
       "Stability is in the top bar. Power (energy), water, waste and unemployment are in the Overview: tap the top bar on a phone, or open the Overview window on a desktop.",
     ],
     art: "desk",
@@ -142,10 +142,10 @@ export const INTRO_SLIDES: readonly IntroSlide[] = [
   },
   {
     id: "advisors",
-    kicker: "My advisors",
-    title: "My advisors",
+    kicker: "Your advisors",
+    title: "Your advisors",
     lines: [
-      "My advisors will give me advice, but from here on out, no more hand-holding.",
+      "Your advisors will give you advice, but from here on out, no more hand-holding.",
       "Good luck.",
     ],
     art: "advisors",

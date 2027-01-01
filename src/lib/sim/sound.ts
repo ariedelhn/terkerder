@@ -399,6 +399,10 @@ export function installSoundLifecycle() {
 
   window.addEventListener("pointerdown", onGesture, true);
   window.addEventListener("keydown", onGesture, true);
+  // Touch browsers grant audio activation on release, not on pointerdown.
+  window.addEventListener("pointerup", onGesture, true);
+  window.addEventListener("touchend", onGesture, true);
+  window.addEventListener("click", onGesture, true);
   document.addEventListener("visibilitychange", onVisibility);
 }
 

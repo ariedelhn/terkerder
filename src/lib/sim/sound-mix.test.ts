@@ -28,8 +28,8 @@ function rectAround(cx: number, cy: number, halfW: number, halfH: number) {
   return { x0: cx - halfW, y0: cy - halfH, x1: cx + halfW, y1: cy + halfH };
 }
 
-test("sound settings default to OFF and round-trip cleanly", () => {
-  assert.equal(DEFAULT_SOUND_SETTINGS.enabled, false);
+test("sound settings default to ON and round-trip cleanly", () => {
+  assert.equal(DEFAULT_SOUND_SETTINGS.enabled, true);
   assert.deepEqual(parseSoundSettings(null), DEFAULT_SOUND_SETTINGS);
   assert.deepEqual(parseSoundSettings("not-json"), DEFAULT_SOUND_SETTINGS);
 
@@ -38,6 +38,16 @@ test("sound settings default to OFF and round-trip cleanly", () => {
 
   const clamped = parseSoundSettings(JSON.stringify({ enabled: true, ambience: 5, effects: -1 }));
   assert.deepEqual(clamped, { enabled: true, ambience: 1, effects: 0 });
+});
+
+test("first visits enable sound while an explicitly saved off setting stays off", () => {
+  assert.equal(parseSoundSettings(null).enabled, true);
+  assert.equal(parseSoundSettings("").enabled, true);
+  assert.equal(parseSoundSettings("{}").enabled, true);
+  assert.equal(parseSoundSettings(JSON.stringify({ ambience: 0.5 })).enabled, true);
+  assert.equal(parseSoundSettings(JSON.stringify({ enabled: "invalid" })).enabled, true);
+  const off = serializeSoundSettings({ enabled: false, ambience: 0.4, effects: 0.6 });
+  assert.deepEqual(parseSoundSettings(off), { enabled: false, ambience: 0.4, effects: 0.6 });
 });
 
 test("zoomLevelFromShare crossfades smoothly from rooftop to street level", () => {
