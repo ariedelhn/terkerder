@@ -279,3 +279,31 @@
     align-items: start;
   }
 }
+
+.ledger-panel {
+  container-type: inline-size;
+}
+
+/* Desktop floating windows: keep map controls visible and highlight snapped edges while dragging. */
+[data-testid="game-root"][data-desktop-windows="true"] [data-testid="iso-city"] .transition-opacity,
+[data-testid="game-root"][data-desktop-windows="true"] [data-testid="city-map"] .transition-opacity {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.desktop-window[data-snapped~="left"] {
+  border-left-color: var(--color-accent);
+  box-shadow: inset 2px 0 0 var(--color-accent), 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+.desktop-window[data-snapped~="right"] {
+  border-right-color: var(--color-accent);
+  box-shadow: inset -2px 0 0 var(--color-accent), 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+.desktop-window[data-snapped~="top"] {
+  border-top-color: var(--color-accent);
+  box-shadow: inset 0 2px 0 var(--color-accent), 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+.desktop-window[data-snapped~="bottom"] {
+  border-bottom-color: var(--color-accent);
+  box-shadow: inset 0 -2px 0 var(--color-accent), 0 18px 48px rgba(0, 0, 0, 0.55);
+}

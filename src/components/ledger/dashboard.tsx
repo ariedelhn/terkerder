@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, Menu, Volume2, VolumeX, X } from "lucide-react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRight, ChevronDown, Menu, RotateCcw, Volume2, VolumeX, X } from "lucide-react";
 import {
   playClick,
   setAmbienceVolume,
@@ -29,12 +29,33 @@ import {
   formatSignedPp,
   stabilityWord,
 } from "@/lib/sim/format";
+import {
+  clampLayoutToBounds,
+  clearWindowLayout,
+  closeWindowInLayout,
+  defaultWindowLayout,
+  focusWindowInLayout,
+  loadWindowLayout,
+  moveResizeWindowInLayout,
+  openWindowInLayout,
+  saveWindowLayout,
+  setWindowDockInLayout,
+  toggleMinimizeInLayout,
+  topmostOpenWindowId,
+  type DockSide,
+  type PlayfieldBounds,
+  type WindowId,
+  type WindowLayout,
+  type WindowRect,
+} from "@/lib/sim/window-layout";
 import { Trends } from "@/components/ledger/trends";
 import { CityMap, MapSummary, UnrestBanner } from "@/components/ledger/city-map";
 import { Advisors } from "@/components/ledger/story";
 import { Chronicle } from "@/components/ledger/chronicle";
 import { useGame } from "./use-game";
 import { Modals } from "./modals";
+import { DesktopWindowLayer } from "./desktop-windows";
+import { useDesktopMode } from "./use-desktop-mode";
 import { Metric, TabButton } from "./panels/shared";
 import { SERVICE_ICON } from "./panels/styles";
 import type { Tab } from "./panels/tabs";
@@ -46,6 +67,8 @@ import { CityList, ResearchList } from "./panels/services";
 import { buildsPaused } from "./panels/crews";
 import { PolicyList } from "./panels/policy";
 import { TechList } from "./panels/technology";
+
+const MemoCityMap = memo(CityMap);
 
 const menuItems: { id: Tab; label: string }[] = [
   { id: "advisors", label: "Advisors" },
@@ -61,15 +84,25 @@ const menuItems: { id: Tab; label: string }[] = [
   { id: "expenses", label: "Books" },
 ];
 
+const FALLBACK_BOUNDS: PlayfieldBounds = { width: 1280, height: 720 };
+
 export function Dashboard() {
   const game = useGame();
   const sound = useSoundSettings();
+  const desktopMode = useDesktopMode();
   const { ledger, tab } = game;
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const footerRef = useRef<HTMLElement>(null);
+  const playfieldRef = useRef<HTMLDivElement>(null);
+
+  const [playfieldBounds, setPlayfieldBounds] = useState<PlayfieldBounds>(FALLBACK_BOUNDS);
+  const [windowLayout, setWindowLayout] = useState<WindowLayout>(() =>
+    defaultWindowLayout(FALLBACK_BOUNDS),
+  );
+  const layoutHydratedRef = useRef(false);
 
   // The map controls sit between the status bar and the Advance bar, so tell the map how tall they are.
   useEffect(() => {
@@ -88,16 +121,108 @@ export function Dashboard() {
     return () => ro.disconnect();
   }, []);
 
+  // Track playfield dimensions and keep desktop windows clamped inside the viewport on resize.
+  useEffect(() => {
+    const el = playfieldRef.current;
+    if (!el) return;
+    const updateBounds = () => {
+      const width = el.clientWidth;
+      const height = el.clientHeight;
+      if (width <= 0 || height <= 0) return;
+      const next = { width, height };
+      setPlayfieldBounds((prev) =>
+        prev.width === next.width && prev.height === next.height ? prev : next,
+      );
+      if (layoutHydratedRef.current) {
+        setWindowLayout((prev) => clampLayoutToBounds(prev, next));
+      }
+    };
+    updateBounds();
+    const ro = new ResizeObserver(updateBounds);
+    ro.observe(el);
+    window.addEventListener("resize", updateBounds);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", updateBounds);
+    };
+  }, []);
+
+  // Hydrate saved desktop window layout once desktop mode is active.
+  useEffect(() => {
+    if (!desktopMode || layoutHydratedRef.current) return;
+    const el = playfieldRef.current;
+    const bounds =
+      el && el.clientWidth > 0 && el.clientHeight > 0
+        ? { width: el.clientWidth, height: el.clientHeight }
+        : playfieldBounds;
+    setPlayfieldBounds(bounds);
+    setWindowLayout(loadWindowLayout(bounds));
+    layoutHydratedRef.current = true;
+  }, [desktopMode, playfieldBounds]);
+
+  // Persist desktop window layout changes to localStorage.
+  useEffect(() => {
+    if (!desktopMode || !layoutHydratedRef.current) return;
+    saveWindowLayout(windowLayout);
+  }, [desktopMode, windowLayout]);
+
+  const openDesktopWindow = useCallback(
+    (id: WindowId) => {
+      setWindowLayout((prev) => openWindowInLayout(prev, id, playfieldBounds));
+    },
+    [playfieldBounds],
+  );
+
+  const closeDesktopWindow = useCallback((id: WindowId) => {
+    setWindowLayout((prev) => closeWindowInLayout(prev, id));
+  }, []);
+
+  const toggleDesktopMinimize = useCallback((id: WindowId) => {
+    setWindowLayout((prev) => toggleMinimizeInLayout(prev, id));
+  }, []);
+
+  const focusDesktopWindow = useCallback((id: WindowId) => {
+    setWindowLayout((prev) => focusWindowInLayout(prev, id));
+  }, []);
+
+  const commitDesktopRect = useCallback(
+    (id: WindowId, rect: WindowRect) => {
+      setWindowLayout((prev) => moveResizeWindowInLayout(prev, id, rect, playfieldBounds));
+    },
+    [playfieldBounds],
+  );
+
+  const setDesktopDock = useCallback(
+    (id: WindowId, dock: DockSide) => {
+      setWindowLayout((prev) => setWindowDockInLayout(prev, id, dock, playfieldBounds));
+    },
+    [playfieldBounds],
+  );
+
+  const resetDesktopLayout = useCallback(() => {
+    playClick();
+    clearWindowLayout();
+    setWindowLayout(defaultWindowLayout(playfieldBounds));
+  }, [playfieldBounds]);
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      if (desktopMode) {
+        if (sheetOpen) setSheetOpen(false);
+        else {
+          const topId = topmostOpenWindowId(windowLayout);
+          if (topId) closeDesktopWindow(topId);
+        }
+        return;
+      }
       if (menuOpen) setMenuOpen(false);
       else if (sheetOpen) setSheetOpen(false);
       else if (tab) game.setTab(null);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menuOpen, sheetOpen, tab, game]);
+  }, [desktopMode, menuOpen, sheetOpen, tab, game, windowLayout, closeDesktopWindow]);
 
   const costs = programCosts(ledger.population, Math.max(0, ledger.laborForce - ledger.employed));
   const stability = Math.round(ledger.stability);
@@ -109,9 +234,386 @@ export function Dashboard() {
   const panelTitle = menuItems.find((item) => item.id === tab)?.label ?? "";
   const pickScreen = (next: Tab) => {
     playClick();
+    if (desktopMode) {
+      openDesktopWindow(next);
+      setSheetOpen(false);
+      return;
+    }
     game.selectTab(next);
     setMenuOpen(false);
     setSheetOpen(false);
+  };
+
+  const topmostWindowId = desktopMode ? topmostOpenWindowId(windowLayout) : null;
+  const menuWinOpen = desktopMode
+    ? windowLayout.windows.menu.open && !windowLayout.windows.menu.minimized
+    : menuOpen;
+
+  const renderSoundSettings = () => (
+    <section
+      aria-label="Sound settings"
+      className="mt-1 rounded-xl border border-white/15 bg-[#10141c]/70 p-3.5"
+      data-testid="sound-settings"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+          {sound.enabled ? (
+            <Volume2 className="size-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <VolumeX className="size-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+          )}
+          City soundscape
+        </span>
+        <button
+          type="button"
+          className={
+            "min-h-9 rounded-lg border px-3 text-sm font-semibold transition-colors " +
+            (sound.enabled
+              ? "border-accent/60 bg-accent/25 text-accent"
+              : "border-white/15 bg-white/5 text-muted-foreground")
+          }
+          aria-pressed={sound.enabled}
+          data-testid="sound-menu-toggle"
+          onClick={() => {
+            const next = !sound.enabled;
+            setSoundEnabled(next);
+            if (next) playClick();
+          }}
+        >
+          {sound.enabled ? "On" : "Off"}
+        </button>
+      </div>
+
+      <div className="mt-3 flex flex-col gap-2.5 text-sm">
+        <label className="flex flex-col gap-1">
+          <span className="flex items-center justify-between text-muted-foreground">
+            <span>Ambience (city, harbor, parks)</span>
+            <span className="tabular-nums text-foreground">
+              {Math.round(sound.ambience * 100)}%
+            </span>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={Math.round(sound.ambience * 100)}
+            aria-label="Ambience volume"
+            data-testid="sound-ambience-slider"
+            className="h-2 w-full cursor-pointer accent-[#3ecfb2]"
+            onChange={(e) => setAmbienceVolume(Number(e.target.value) / 100)}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="flex items-center justify-between text-muted-foreground">
+            <span>Effects (buttons, events)</span>
+            <span className="tabular-nums text-foreground">
+              {Math.round(sound.effects * 100)}%
+            </span>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={Math.round(sound.effects * 100)}
+            aria-label="Effects volume"
+            data-testid="sound-effects-slider"
+            className="h-2 w-full cursor-pointer accent-[#3ecfb2]"
+            onChange={(e) => setEffectsVolume(Number(e.target.value) / 100)}
+          />
+        </label>
+      </div>
+    </section>
+  );
+
+  const renderTabBody = (screen: Tab) => (
+    <>
+      {screen === "figures" ? (
+        <>
+          <section
+            aria-label="City accounts"
+            className="grid grid-cols-2 gap-3"
+            key={game.ledger.year}
+          >
+            <Metric
+              label="Unemployment"
+              value={formatPct(game.ledger.unemployment)}
+              delta={
+                game.ledger.deltas.unemployment == null
+                  ? null
+                  : formatSignedPp(game.ledger.deltas.unemployment)
+              }
+              unit="of people looking for work"
+              testId="unemployment"
+              tone={game.ledger.unemployment > 0.15 ? "danger" : "coral"}
+            />
+            <Metric
+              label="Average wage"
+              value={formatInt(game.ledger.avgWage)}
+              unit="crypto coins"
+              delta={
+                game.ledger.deltas.avgWage == null ? null : formatSignedInt(game.ledger.deltas.avgWage)
+              }
+              testId="avg-wage"
+              tone="gold"
+            />
+            <Metric
+              label="Tax revenue"
+              value={formatMarks(game.ledger.taxRevenue)}
+              unit="crypto coins"
+              delta={
+                game.ledger.deltas.taxRevenue == null
+                  ? null
+                  : formatSignedMarks(game.ledger.deltas.taxRevenue)
+              }
+              testId="tax"
+              tone="ok"
+            />
+            <Metric
+              label="Stability"
+              value={String(stability)}
+              unit={word}
+              delta={
+                game.ledger.deltas.stability == null
+                  ? null
+                  : formatSignedPoints(game.ledger.deltas.stability)
+              }
+              testId="stability"
+              tone={stability < 35 ? "danger" : stability >= 80 ? "ok" : "water"}
+              meter={stability}
+            />
+            <Metric
+              label="Inflation"
+              value={formatSignedPct(game.ledger.inflation)}
+              unit={game.ledger.hasClosedYear ? "in prices this year" : "the going rate"}
+              delta={null}
+              testId="inflation"
+              tone={
+                game.ledger.inflation > 0.08
+                  ? "danger"
+                  : game.ledger.inflation > 0.04
+                    ? "coral"
+                    : game.ledger.inflation < -0.01
+                      ? "ok"
+                      : "default"
+              }
+            />
+            <Metric
+              label="Real wage"
+              value={formatInt(game.ledger.realWage)}
+              unit="crypto coins of goods"
+              delta={null}
+              testId="real-wage"
+              tone="gold"
+            />
+            <Metric
+              label="Youth unemployment"
+              value={formatPct(game.ledger.jobs.youthUnemployment)}
+              unit="of teens and early twenties looking"
+              delta={null}
+              testId="youth-unemployment"
+              tone={game.ledger.jobs.youthUnemployment > 0.3 ? "danger" : "coral"}
+            />
+            <Metric
+              label="Missing jobs"
+              value={gapNow ? formatInt(Math.max(0, gapNow.gap)) : "—"}
+              unit={
+                gapNow && gapNow.gap > 0
+                  ? "fewer than output growth suggests"
+                  : "none: jobs keep pace with output"
+              }
+              delta={null}
+              testId="jobs-gap"
+              tone={gapNow && gapNow.gap > game.ledger.laborForce * 0.05 ? "danger" : "default"}
+            />
+          </section>
+          <AiFigures ledger={game.ledger} />
+          <div className="mt-4">
+            <ServiceMeters ledger={game.ledger} onOpen={() => pickScreen("city")} />
+            <UtilityShortNote ledger={game.ledger} />
+          </div>
+          <section
+            className="mt-4 rounded-xl border border-border bg-card px-4 py-4"
+            aria-label="Reserve"
+          >
+            <p className="text-sm font-medium text-muted-foreground">
+              {game.ledger.treasury < 0 ? "Reserve overdrawn" : "Reserve"}
+            </p>
+            <p
+              className={`font-sans text-metric font-semibold tabular-nums ${game.ledger.treasury < 0 ? "text-danger" : "text-accent"}`}
+              data-testid="reserve"
+            >
+              {formatMarks(game.ledger.treasury)}
+            </p>
+            {reserveChange != null ? (
+              <p
+                className={`mt-1 text-base tabular-nums ${reserveChange < 0 ? "text-danger" : "text-ok"}`}
+              >
+                {formatSignedMarks(reserveChange)} last year
+              </p>
+            ) : null}
+            <p className="mt-2 text-sm text-muted-foreground tabular-nums">
+              {formatInt(game.ledger.employed)} working · {formatInt(game.ledger.laborForce)}{" "}
+              looking
+              {game.ledger.debt > 0 ? ` · debt ${formatMarks(game.ledger.debt)}` : ""}
+            </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Prices {Math.round(game.ledger.priceIndex)}, {formatSignedPct(game.ledger.inflation)}.
+              A wage buys {formatInt(game.ledger.realWage)} crypto coins of goods.
+              {game.ledger.profit > 0
+                ? ` Machine profit ${formatMarks(game.ledger.profit)}, held by ${game.ledger.policies.ownership}.`
+                : " No machine profit yet."}
+            </p>
+            <p
+              className={`mt-2 text-sm tabular-nums ${rentPain(homePrice(game.ledger)) > 0 ? "text-warn" : "text-muted-foreground"}`}
+              data-testid="home-price-figure"
+            >
+              Home prices {Math.round(homePrice(game.ledger))} · homes{" "}
+              {Math.round(housingPressure(game.ledger) * 100)}% full · air pollution{" "}
+              {Math.round(pollutionIndex(game.ledger))}
+              {rentPain(homePrice(game.ledger)) > 0 ? ". Rent pain is costing stability." : "."}
+            </p>
+          </section>
+        </>
+      ) : null}
+      {screen === "advisors" ? (
+        <Advisors ledger={game.ledger} onOpenChronicle={() => pickScreen("chronicle")} />
+      ) : null}
+      {screen === "chronicle" ? <Chronicle ledger={game.ledger} /> : null}
+      {screen === "people" ? <Ages ledger={game.ledger} /> : null}
+      {screen === "charts" ? <Trends ledger={game.ledger} /> : null}
+      {screen === "expenses" ? <Expenses ledger={game.ledger} /> : null}
+      {screen === "sectors" ? <SectorList ledger={game.ledger} /> : null}
+      {screen === "city" ? (
+        <CityList
+          ledger={game.ledger}
+          onStage={game.stage}
+          onStagePower={game.stagePowerPlant}
+          onCancelProject={game.cancel}
+          onRetire={game.retire}
+          onOpenResearch={() => pickScreen("research")}
+          onBorrow={game.takeLoan}
+          onPrepay={game.repayLoan}
+          onAutopilot={game.setAutopilot}
+        />
+      ) : null}
+      {screen === "policy" ? (
+        <PolicyList ledger={game.ledger} costs={costs} onPolicy={game.setPolicy} />
+      ) : null}
+      {screen === "research" ? (
+        <ResearchList
+          ledger={game.ledger}
+          onPick={game.pickResearch}
+          onOpenCity={() => pickScreen("city")}
+        />
+      ) : null}
+      {screen === "technology" ? (
+        <TechList
+          ledger={game.ledger}
+          onPrivateStance={game.setPrivateStance}
+          onPublicStance={game.setCivicStance}
+        />
+      ) : null}
+    </>
+  );
+
+  const renderDesktopWindowContent = (id: WindowId) => {
+    if (id === "menu") {
+      return (
+        <div className="flex flex-col gap-2" data-testid="desktop-menu-content">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              className="min-h-10 rounded-xl border border-accent/40 bg-accent/55 px-3 text-left text-sm font-semibold text-foreground/90"
+              onClick={() => {
+                playClick();
+                game.setSaveLabel("");
+                game.setNamingSave(true);
+              }}
+            >
+              Save game
+            </button>
+            <button
+              type="button"
+              className="min-h-10 rounded-xl border border-white/15 bg-[#10141c]/55 px-3 text-left text-sm font-semibold text-foreground/85"
+              onClick={() => {
+                playClick();
+                game.openSaves();
+              }}
+            >
+              Load game
+            </button>
+          </div>
+
+          <p className="pt-1 text-xs font-medium tracking-wide text-subtle uppercase">
+            Panels
+          </p>
+          <div className="grid grid-cols-2 gap-1.5">
+            {menuItems.map((item) => {
+              const win = windowLayout.windows[item.id];
+              const active = win.open && !win.minimized;
+              const minimized = win.open && win.minimized;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-testid={"menu-open-" + item.id}
+                  onClick={() => pickScreen(item.id)}
+                  className={
+                    "flex min-h-10 items-center justify-between rounded-xl border px-3 text-left text-sm font-semibold transition-colors " +
+                    (active
+                      ? "border-accent/60 bg-accent/20 text-accent"
+                      : minimized
+                        ? "border-accent/30 bg-[#10141c]/70 text-foreground/85"
+                        : "border-white/15 bg-[#10141c]/55 text-foreground/85 hover:bg-white/10")
+                  }
+                >
+                  <span className="truncate">{item.label}</span>
+                  {active ? (
+                    <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                  ) : minimized ? (
+                    <span
+                      className="size-1.5 shrink-0 rounded-full border border-accent"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            className="mt-1 flex min-h-10 items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#10141c]/60 px-3 text-sm font-semibold text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
+            data-testid="menu-reset-layout"
+            onClick={resetDesktopLayout}
+          >
+            <RotateCcw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+            Reset window layout
+          </button>
+
+          {renderSoundSettings()}
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex flex-col gap-3.5">
+        <p
+          className="rise text-sm text-foreground/95"
+          data-testid={"bulletin-" + id}
+          aria-live="polite"
+          key={"note-" + id + "-" + game.ledger.year}
+        >
+          {game.ledger.bulletin}
+        </p>
+        {renderTabBody(id)}
+        <p className="text-xs text-subtle">
+          Switches apply when the year advances. Power, water, and waste do not grow on their own.
+        </p>
+      </div>
+    );
   };
 
   return (
@@ -119,18 +621,25 @@ export function Dashboard() {
       ref={rootRef}
       className="fixed inset-0 overflow-hidden bg-[#0c1218]"
       data-testid="game-root"
+      data-desktop-windows={desktopMode ? "true" : undefined}
     >
-      <CityMap ledger={game.ledger} covered={menuOpen || sheetOpen || game.tab !== null} />
+      <MemoCityMap
+        ledger={game.ledger}
+        covered={desktopMode ? false : menuOpen || sheetOpen || game.tab !== null}
+      />
       <div className="pointer-events-none relative z-10 mx-auto flex h-dvh w-full flex-col">
         <header
           ref={headerRef}
-          className="safe-top pointer-events-auto relative z-20 shrink-0 border-b border-white/10 bg-[#0c1218]/70 px-3 pb-2"
+          className="safe-top pointer-events-auto relative z-20 shrink-0 border-b border-white/10 bg-[#0c1218]/75 px-3 pb-2 backdrop-blur-sm"
           data-testid="status-bar"
         >
           <div className="hud-col mx-auto flex w-full max-w-md items-center gap-2">
             <button
               type="button"
-              className="min-h-12 min-w-0 flex-1 rounded-xl px-1 text-left"
+              className={
+                "min-h-12 min-w-0 rounded-xl px-1 text-left " +
+                (desktopMode ? "shrink-0 pr-2" : "flex-1")
+              }
               aria-expanded={sheetOpen}
               aria-controls="status-sheet"
               aria-label="City status details"
@@ -168,6 +677,54 @@ export function Dashboard() {
                 </span>
               </span>
             </button>
+
+            {desktopMode ? (
+              <nav
+                aria-label="Open panel windows"
+                className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1"
+                data-testid="desktop-panel-bar"
+              >
+                {menuItems.map((item) => {
+                  const win = windowLayout.windows[item.id];
+                  const isOpen = win.open && !win.minimized;
+                  const isMin = win.open && win.minimized;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-testid={"nav-window-" + item.id}
+                      aria-pressed={isOpen}
+                      className={
+                        "shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors " +
+                        (isOpen
+                          ? "border-accent/60 bg-accent/20 text-accent"
+                          : isMin
+                            ? "border-accent/30 bg-[#10141c]/70 text-foreground/85"
+                            : "border-white/10 bg-[#10141c]/55 text-muted-foreground hover:border-white/25 hover:text-foreground")
+                      }
+                      onClick={() => pickScreen(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </nav>
+            ) : null}
+
+            {desktopMode ? (
+              <button
+                type="button"
+                className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-[#10141c]/60 px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground"
+                aria-label="Reset window layout"
+                title="Reset window layout"
+                data-testid="reset-layout"
+                onClick={resetDesktopLayout}
+              >
+                <RotateCcw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+                <span className="hidden xl:inline">Reset layout</span>
+              </button>
+            ) : null}
+
             <button
               type="button"
               className={
@@ -194,18 +751,30 @@ export function Dashboard() {
             </button>
             <button
               type="button"
-              className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#10141c]/60"
-              aria-expanded={menuOpen}
-              aria-controls="city-menu"
-              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              className={
+                "flex size-12 shrink-0 items-center justify-center rounded-xl border transition-colors " +
+                (desktopMode && menuWinOpen
+                  ? "border-accent/55 bg-accent/20 text-accent"
+                  : "border-white/15 bg-[#10141c]/60")
+              }
+              aria-expanded={menuWinOpen}
+              aria-controls={desktopMode ? undefined : "city-menu"}
+              aria-label={menuWinOpen ? "Close menu" : "Open menu"}
+              title={desktopMode ? "Toggle Menu window" : undefined}
               data-testid="menu-toggle"
               onClick={() => {
                 playClick();
+                if (desktopMode) {
+                  setSheetOpen(false);
+                  if (menuWinOpen) closeDesktopWindow("menu");
+                  else openDesktopWindow("menu");
+                  return;
+                }
                 setMenuOpen((open) => !open);
                 setSheetOpen(false);
               }}
             >
-              {menuOpen ? (
+              {menuWinOpen && !desktopMode ? (
                 <X className="size-6" strokeWidth={1.75} aria-hidden="true" />
               ) : (
                 <Menu className="size-6" strokeWidth={1.75} aria-hidden="true" />
@@ -214,10 +783,10 @@ export function Dashboard() {
           </div>
         </header>
 
-        <div className="relative z-10 min-h-0 flex-1">
+        <div ref={playfieldRef} className="relative z-10 min-h-0 flex-1">
           {sheetOpen ? (
             <div
-              className="sheet-scrim pointer-events-auto absolute inset-0 overflow-y-auto overscroll-contain bg-black/45"
+              className="sheet-scrim pointer-events-auto absolute inset-0 z-[950] overflow-y-auto overscroll-contain bg-black/45"
               data-testid="status-sheet-scrim"
               onClick={(event) => {
                 if (event.target === event.currentTarget) setSheetOpen(false);
@@ -226,7 +795,7 @@ export function Dashboard() {
               <section
                 id="status-sheet"
                 aria-label="City status"
-                className="status-sheet mx-auto flex w-full max-w-md flex-col gap-2 border-b border-white/10 bg-[#0c1218]/85 px-4 py-3"
+                className="status-sheet mx-auto flex w-full max-w-md flex-col gap-2 border-b border-white/10 bg-[#0c1218]/90 px-4 py-3 backdrop-blur-md"
                 data-testid="status-sheet"
               >
                 <p className="text-sm tabular-nums text-muted-foreground">
@@ -283,7 +852,10 @@ export function Dashboard() {
                   const paused = buildsPaused(game.ledger);
                   if (c.over > 0) {
                     return (
-                      <p className="text-sm font-medium text-warn tabular-nums" data-testid="status-crews">
+                      <p
+                        className="text-sm font-medium text-warn tabular-nums"
+                        data-testid="status-crews"
+                      >
                         Build crews overloaded ({c.used}/{c.available}) · +
                         {Math.round((c.costMultiplier - 1) * 100)}% build cost,{" "}
                         {Math.round(c.speed * 100)}% speed
@@ -292,7 +864,10 @@ export function Dashboard() {
                   }
                   if (paused) {
                     return (
-                      <p className="text-sm font-medium text-warn" data-testid="status-crews">
+                      <p
+                        className="text-sm font-medium text-warn"
+                        data-testid="status-crews"
+                      >
                         Projects paused last year — short on cash
                       </p>
                     );
@@ -333,378 +908,124 @@ export function Dashboard() {
             </div>
           ) : null}
 
-          {menuOpen ? (
-            <nav
-              id="city-menu"
-              className="menu-scrim pointer-events-auto absolute inset-0 overflow-y-auto overscroll-contain bg-black/45"
-              aria-label="City menu"
-              data-testid="city-menu"
-              onClick={(event) => {
-                if (event.target === event.currentTarget) setMenuOpen(false);
-              }}
-            >
-              <div
-                className="menu-col mx-auto flex w-full max-w-md flex-col gap-2 px-4 pt-3 pb-6"
-                onClick={(event) => {
-                  if (event.target === event.currentTarget) setMenuOpen(false);
-                }}
-              >
-                <button
-                  type="button"
-                  className="min-h-12 rounded-xl border border-accent/40 bg-accent/55 px-4 text-left text-base font-semibold text-foreground/85"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    game.setSaveLabel("");
-                    game.setNamingSave(true);
-                  }}
-                >
-                  Save game
-                </button>
-                <button
-                  type="button"
-                  className="min-h-12 rounded-xl border border-white/15 bg-[#10141c]/55 px-4 text-left text-base font-semibold text-foreground/85"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    game.openSaves();
-                  }}
-                >
-                  Load game
-                </button>
-                <div
-                  className="grid grid-cols-2 gap-2 pt-1"
+          {desktopMode ? (
+            <DesktopWindowLayer
+              layout={windowLayout}
+              bounds={playfieldBounds}
+              topmostId={topmostWindowId}
+              renderContent={renderDesktopWindowContent}
+              onFocus={focusDesktopWindow}
+              onClose={closeDesktopWindow}
+              onToggleMinimize={toggleDesktopMinimize}
+              onCommitRect={commitDesktopRect}
+              onSetDock={setDesktopDock}
+            />
+          ) : (
+            <>
+              {menuOpen ? (
+                <nav
+                  id="city-menu"
+                  className="menu-scrim pointer-events-auto absolute inset-0 overflow-y-auto overscroll-contain bg-black/45"
+                  aria-label="City menu"
+                  data-testid="city-menu"
                   onClick={(event) => {
                     if (event.target === event.currentTarget) setMenuOpen(false);
                   }}
                 >
-                  {menuItems.map((item) => (
-                    <TabButton
-                      key={item.id}
-                      id={item.id}
-                      current={game.tab}
-                      onSelect={pickScreen}
-                      label={item.label}
-                    />
-                  ))}
-                </div>
-
-                <section
-                  aria-label="Sound settings"
-                  className="mt-1 rounded-xl border border-white/15 bg-[#10141c]/70 p-3.5"
-                  data-testid="sound-settings"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
-                      {sound.enabled ? (
-                        <Volume2 className="size-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
-                      ) : (
-                        <VolumeX className="size-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
-                      )}
-                      City soundscape
-                    </span>
+                  <div
+                    className="menu-col mx-auto flex w-full max-w-md flex-col gap-2 px-4 pt-3 pb-6"
+                    onClick={(event) => {
+                      if (event.target === event.currentTarget) setMenuOpen(false);
+                    }}
+                  >
                     <button
                       type="button"
-                      className={
-                        "min-h-9 rounded-lg border px-3 text-sm font-semibold transition-colors " +
-                        (sound.enabled
-                          ? "border-accent/60 bg-accent/25 text-accent"
-                          : "border-white/15 bg-white/5 text-muted-foreground")
-                      }
-                      aria-pressed={sound.enabled}
-                      data-testid="sound-menu-toggle"
+                      className="min-h-12 rounded-xl border border-accent/40 bg-accent/55 px-4 text-left text-base font-semibold text-foreground/85"
                       onClick={() => {
-                        const next = !sound.enabled;
-                        setSoundEnabled(next);
-                        if (next) playClick();
+                        setMenuOpen(false);
+                        game.setSaveLabel("");
+                        game.setNamingSave(true);
                       }}
                     >
-                      {sound.enabled ? "On" : "Off"}
+                      Save game
+                    </button>
+                    <button
+                      type="button"
+                      className="min-h-12 rounded-xl border border-white/15 bg-[#10141c]/55 px-4 text-left text-base font-semibold text-foreground/85"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        game.openSaves();
+                      }}
+                    >
+                      Load game
+                    </button>
+                    <div
+                      className="grid grid-cols-2 gap-2 pt-1"
+                      onClick={(event) => {
+                        if (event.target === event.currentTarget) setMenuOpen(false);
+                      }}
+                    >
+                      {menuItems.map((item) => (
+                        <TabButton
+                          key={item.id}
+                          id={item.id}
+                          current={game.tab}
+                          onSelect={pickScreen}
+                          label={item.label}
+                        />
+                      ))}
+                    </div>
+
+                    {renderSoundSettings()}
+                  </div>
+                </nav>
+              ) : null}
+
+              {game.tab && !menuOpen ? (
+                <section
+                  className="screen-panel pointer-events-auto absolute inset-x-2 top-2 bottom-2 mx-auto flex max-w-md flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0c1218]/80 shadow-xl"
+                  aria-label={panelTitle}
+                  data-testid="screen-panel"
+                  data-books={game.tab === "expenses" ? "true" : undefined}
+                >
+                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-1.5">
+                    <h2 className="text-lg font-semibold">{panelTitle}</h2>
+                    <button
+                      type="button"
+                      className="flex size-11 items-center justify-center rounded-xl border border-white/15 bg-white/5"
+                      aria-label={"Close " + panelTitle}
+                      data-testid="panel-close"
+                      onClick={() => {
+                        playClick();
+                        game.setTab(null);
+                      }}
+                    >
+                      <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   </div>
+                  <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-4 pb-4">
+                    <p
+                      className="rise text-base text-foreground"
+                      data-testid="bulletin"
+                      aria-live="polite"
+                      key={"note-" + game.ledger.year}
+                    >
+                      {game.ledger.bulletin}
+                    </p>
 
-                  <div className="mt-3 flex flex-col gap-2.5 text-sm">
-                    <label className="flex flex-col gap-1">
-                      <span className="flex items-center justify-between text-muted-foreground">
-                        <span>Ambience (city, harbor, parks)</span>
-                        <span className="tabular-nums text-foreground">
-                          {Math.round(sound.ambience * 100)}%
-                        </span>
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        step={5}
-                        value={Math.round(sound.ambience * 100)}
-                        aria-label="Ambience volume"
-                        data-testid="sound-ambience-slider"
-                        className="h-2 w-full cursor-pointer accent-[#3ecfb2]"
-                        onChange={(e) => setAmbienceVolume(Number(e.target.value) / 100)}
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="flex items-center justify-between text-muted-foreground">
-                        <span>Effects (buttons, events)</span>
-                        <span className="tabular-nums text-foreground">
-                          {Math.round(sound.effects * 100)}%
-                        </span>
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        step={5}
-                        value={Math.round(sound.effects * 100)}
-                        aria-label="Effects volume"
-                        data-testid="sound-effects-slider"
-                        className="h-2 w-full cursor-pointer accent-[#3ecfb2]"
-                        onChange={(e) => setEffectsVolume(Number(e.target.value) / 100)}
-                      />
-                    </label>
-                  </div>
+                    <div id="ledger-panel" className="ledger-panel">
+                      {renderTabBody(game.tab)}
+                    </div>
+
+                    <p className="text-sm text-subtle">
+                      Switches apply when the year advances. Power, water, and waste do not grow on
+                      their own.
+                    </p>
+                  </main>
                 </section>
-              </div>
-            </nav>
-          ) : null}
-
-          {game.tab && !menuOpen ? (
-            <section
-              className="screen-panel pointer-events-auto absolute inset-x-2 top-2 bottom-2 mx-auto flex max-w-md flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0c1218]/80 shadow-xl"
-              aria-label={panelTitle}
-              data-testid="screen-panel"
-              data-books={game.tab === "expenses" ? "true" : undefined}
-            >
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-1.5">
-                <h2 className="text-lg font-semibold">{panelTitle}</h2>
-                <button
-                  type="button"
-                  className="flex size-11 items-center justify-center rounded-xl border border-white/15 bg-white/5"
-                  aria-label={"Close " + panelTitle}
-                  data-testid="panel-close"
-                  onClick={() => {
-                    playClick();
-                    game.setTab(null);
-                  }}
-                >
-                  <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
-                </button>
-              </div>
-              <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-4 pb-4">
-                <p
-                  className="rise text-base text-foreground"
-                  data-testid="bulletin"
-                  aria-live="polite"
-                  key={"note-" + game.ledger.year}
-                >
-                  {game.ledger.bulletin}
-                </p>
-
-                <div id="ledger-panel">
-                  {game.tab === "figures" ? (
-                    <>
-                      <section
-                        aria-label="City accounts"
-                        className="grid grid-cols-2 gap-3"
-                        key={game.ledger.year}
-                      >
-                        <Metric
-                          label="Unemployment"
-                          value={formatPct(game.ledger.unemployment)}
-                          delta={
-                            game.ledger.deltas.unemployment == null
-                              ? null
-                              : formatSignedPp(game.ledger.deltas.unemployment)
-                          }
-                          unit="of people looking for work"
-                          testId="unemployment"
-                          tone={game.ledger.unemployment > 0.15 ? "danger" : "coral"}
-                        />
-                        <Metric
-                          label="Average wage"
-                          value={formatInt(game.ledger.avgWage)}
-                          unit="crypto coins"
-                          delta={
-                            game.ledger.deltas.avgWage == null
-                              ? null
-                              : formatSignedInt(game.ledger.deltas.avgWage)
-                          }
-                          testId="avg-wage"
-                          tone="gold"
-                        />
-                        <Metric
-                          label="Tax revenue"
-                          value={formatMarks(game.ledger.taxRevenue)}
-                          unit="crypto coins"
-                          delta={
-                            game.ledger.deltas.taxRevenue == null
-                              ? null
-                              : formatSignedMarks(game.ledger.deltas.taxRevenue)
-                          }
-                          testId="tax"
-                          tone="ok"
-                        />
-                        <Metric
-                          label="Stability"
-                          value={String(stability)}
-                          unit={word}
-                          delta={
-                            game.ledger.deltas.stability == null
-                              ? null
-                              : formatSignedPoints(game.ledger.deltas.stability)
-                          }
-                          testId="stability"
-                          tone={stability < 35 ? "danger" : stability >= 80 ? "ok" : "water"}
-                          meter={stability}
-                        />
-                        <Metric
-                          label="Inflation"
-                          value={formatSignedPct(game.ledger.inflation)}
-                          unit={
-                            game.ledger.hasClosedYear ? "in prices this year" : "the going rate"
-                          }
-                          delta={null}
-                          testId="inflation"
-                          tone={
-                            game.ledger.inflation > 0.08
-                              ? "danger"
-                              : game.ledger.inflation > 0.04
-                                ? "coral"
-                                : game.ledger.inflation < -0.01
-                                  ? "ok"
-                                  : "default"
-                          }
-                        />
-                        <Metric
-                          label="Real wage"
-                          value={formatInt(game.ledger.realWage)}
-                          unit="crypto coins of goods"
-                          delta={null}
-                          testId="real-wage"
-                          tone="gold"
-                        />
-                        <Metric
-                          label="Youth unemployment"
-                          value={formatPct(game.ledger.jobs.youthUnemployment)}
-                          unit="of teens and early twenties looking"
-                          delta={null}
-                          testId="youth-unemployment"
-                          tone={game.ledger.jobs.youthUnemployment > 0.3 ? "danger" : "coral"}
-                        />
-                        <Metric
-                          label="Missing jobs"
-                          value={gapNow ? formatInt(Math.max(0, gapNow.gap)) : "—"}
-                          unit={
-                            gapNow && gapNow.gap > 0
-                              ? "fewer than output growth suggests"
-                              : "none: jobs keep pace with output"
-                          }
-                          delta={null}
-                          testId="jobs-gap"
-                          tone={
-                            gapNow && gapNow.gap > game.ledger.laborForce * 0.05
-                              ? "danger"
-                              : "default"
-                          }
-                        />
-                      </section>
-                      <AiFigures ledger={game.ledger} />
-                      <div className="mt-4">
-                        <ServiceMeters ledger={game.ledger} onOpen={() => game.selectTab("city")} />
-                        <UtilityShortNote ledger={game.ledger} />
-                      </div>
-                      <section
-                        className="mt-4 rounded-xl border border-border bg-card px-4 py-4"
-                        aria-label="Reserve"
-                      >
-                        <p className="text-sm font-medium text-muted-foreground">
-                          {game.ledger.treasury < 0 ? "Reserve overdrawn" : "Reserve"}
-                        </p>
-                        <p
-                          className={`font-sans text-metric font-semibold tabular-nums ${game.ledger.treasury < 0 ? "text-danger" : "text-accent"}`}
-                          data-testid="reserve"
-                        >
-                          {formatMarks(game.ledger.treasury)}
-                        </p>
-                        {reserveChange != null ? (
-                          <p
-                            className={`mt-1 text-base tabular-nums ${reserveChange < 0 ? "text-danger" : "text-ok"}`}
-                          >
-                            {formatSignedMarks(reserveChange)} last year
-                          </p>
-                        ) : null}
-                        <p className="mt-2 text-sm text-muted-foreground tabular-nums">
-                          {formatInt(game.ledger.employed)} working ·{" "}
-                          {formatInt(game.ledger.laborForce)} looking
-                          {game.ledger.debt > 0 ? ` · debt ${formatMarks(game.ledger.debt)}` : ""}
-                        </p>
-                        <p className="mt-2 text-sm text-muted-foreground">
-                          Prices {Math.round(game.ledger.priceIndex)},{" "}
-                          {formatSignedPct(game.ledger.inflation)}. A wage buys{" "}
-                          {formatInt(game.ledger.realWage)} crypto coins of goods.
-                          {game.ledger.profit > 0
-                            ? ` Machine profit ${formatMarks(game.ledger.profit)}, held by ${game.ledger.policies.ownership}.`
-                            : " No machine profit yet."}
-                        </p>
-                        <p
-                          className={`mt-2 text-sm tabular-nums ${rentPain(homePrice(game.ledger)) > 0 ? "text-warn" : "text-muted-foreground"}`}
-                          data-testid="home-price-figure"
-                        >
-                          Home prices {Math.round(homePrice(game.ledger))} · homes{" "}
-                          {Math.round(housingPressure(game.ledger) * 100)}% full · air pollution{" "}
-                          {Math.round(pollutionIndex(game.ledger))}
-                          {rentPain(homePrice(game.ledger)) > 0
-                            ? ". Rent pain is costing stability."
-                            : "."}
-                        </p>
-                      </section>
-                    </>
-                  ) : null}
-                  {game.tab === "advisors" ? (
-                    <Advisors
-                      ledger={game.ledger}
-                      onOpenChronicle={() => game.selectTab("chronicle")}
-                    />
-                  ) : null}
-                  {game.tab === "chronicle" ? <Chronicle ledger={game.ledger} /> : null}
-                  {game.tab === "people" ? <Ages ledger={game.ledger} /> : null}
-                  {game.tab === "charts" ? <Trends ledger={game.ledger} /> : null}
-                  {game.tab === "expenses" ? <Expenses ledger={game.ledger} /> : null}
-                  {game.tab === "sectors" ? <SectorList ledger={game.ledger} /> : null}
-                  {game.tab === "city" ? (
-                    <CityList
-                      ledger={game.ledger}
-                      onStage={game.stage}
-                      onStagePower={game.stagePowerPlant}
-                      onCancelProject={game.cancel}
-                      onRetire={game.retire}
-                      onOpenResearch={() => game.selectTab("research")}
-                      onBorrow={game.takeLoan}
-                      onPrepay={game.repayLoan}
-                      onAutopilot={game.setAutopilot}
-                    />
-                  ) : null}
-                  {game.tab === "policy" ? (
-                    <PolicyList ledger={game.ledger} costs={costs} onPolicy={game.setPolicy} />
-                  ) : null}
-                  {game.tab === "research" ? (
-                    <ResearchList
-                      ledger={game.ledger}
-                      onPick={game.pickResearch}
-                      onOpenCity={() => game.selectTab("city")}
-                    />
-                  ) : null}
-                  {game.tab === "technology" ? (
-                    <TechList ledger={game.ledger} onPrivateStance={game.setPrivateStance}
-                      onPublicStance={game.setCivicStance} />
-                  ) : null}
-                </div>
-
-                <p className="text-sm text-subtle">
-                  Switches apply when the year advances. Power, water, and waste do not grow on
-                  their own.
-                </p>
-              </main>
-            </section>
-          ) : null}
+              ) : null}
+            </>
+          )}
         </div>
 
         <footer
