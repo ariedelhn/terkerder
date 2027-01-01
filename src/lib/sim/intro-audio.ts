@@ -1,18 +1,22 @@
 /**
  * Sound for the new-game intro cards, built on the game's shared audio graph (sound.ts).
  *
- * Card 1  election : synthesized happy crowd (cheers, applause, whistles), no words; city ducked.
+ * Card 1  election : recorded happy crowd (cheers and applause), no words; city ducked.
+ *                    Plays once and fades out under the returning city ambience.
+ *                    Synthesized crowd only if the recording cannot be loaded.
  * Card 2  dawn     : normal city ambience + light synthesized drones and servo/robot-arm moves.
  * Card 3  job      : the game's tier-1 protest chant (recorded clip 1, "They took our jobs!").
  * Card 4  desk     : normal city soundscape only.
  * Card 5  advisors : normal city soundscape only.
  *
- * All synthesized layers are generated with WebAudio (noise + oscillators), like the existing
- * soundscape; no new audio files. Everything respects the sound on/off setting and the
+ * Synthesized layers are generated with WebAudio (noise + oscillators), like the existing
+ * soundscape. Everything respects the sound on/off setting and the
  * ambience/effects volume sliders, and fades out cleanly on Skip or Start governing.
  */
 import {
   getIntroAudioBus,
+  getElectionCheerBuffer,
+  loadElectionCheer,
   getProtestChantBuffer,
   protestChantClipsSettled,
   setAmbienceDuck,
@@ -159,6 +163,58 @@ function buildCheer(ctx: AudioContext, layer: Layer) {
   for (let i = 0; i < 26; i++) clap(ctx, out, t0 + rand(0, 0.9), rand(0.06, 0.15));
   whistle(ctx, out, t0 + 0.4);
   layer.timer = window.setTimeout(schedule, 700);
+}
+
+/** One recording of a celebrating indoor crowd; never loops. */
+function buildRecordedCheer(ctx: AudioContext, layer: Layer) {
+  const bus = getIntroAudioBus();
+  layer.gain.disconnect();
+  if (bus) layer.gain.connect(bus.electionCheer);
+
+  const begin = (clip: AudioBuffer | null) => {
+    if (layer.stopped || current !== layer) return;
+    const t = ctx.currentTime;
+    layer.gain.gain.cancelScheduledValues(t);
+    if (!clip) {
+      // The recording failed to load: restore the previous synthesized crowd and its routing.
+      layer.gain.disconnect();
+      const live = getIntroAudioBus();
+      if (live) layer.gain.connect(live.ambience);
+      layer.gain.gain.setValueAtTime(0.0001, t);
+      layer.gain.gain.exponentialRampToValueAtTime(1, t + FADE_IN);
+      buildCheer(ctx, layer);
+      log("intro-cheer-synth-fallback");
+      return;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = clip;
+    src.loop = false;
+    src.connect(layer.gain);
+    layer.stoppables.push(src);
+    // Almost immediate start, with only a few milliseconds to avoid a click.
+    layer.gain.gain.setValueAtTime(0, t);
+    layer.gain.gain.linearRampToValueAtTime(0.9, t + 0.015);
+    src.start(t);
+    log("intro-cheer-recorded-clip");
+
+    // The clip itself fades from 5.6 s. Bring the city back as it fades.
+    layer.timer = window.setTimeout(() => {
+      if (layer.stopped || current !== layer) return;
+      setAmbienceDuck(1, Math.max(0.5, clip.duration - 5.6));
+      log("intro-cheer-fading-to-city");
+      layer.timer = null;
+    }, 5600);
+    src.onended = () => {
+      src.disconnect();
+      if (layer.stopped || current !== layer) return;
+      setAmbienceDuck(1, FADE_OUT);
+      log("intro-cheer-recorded-ended");
+    };
+  };
+
+  const ready = getElectionCheerBuffer();
+  if (ready) begin(ready);
+  else void loadElectionCheer().then(begin);
 }
 
 function clap(ctx: AudioContext, dest: AudioNode, t: number, vol: number) {
@@ -381,7 +437,11 @@ function startLayer(scene: IntroSoundScene): Layer | null {
   // Crowd and machines sit with the ambience; route through the ambience bus so its slider applies.
   gain.connect(bus.ambience);
   const layer: Layer = { scene, gain, stoppables: [], timer: null, stopped: false };
-  if (scene === "cheer") buildCheer(ctx, layer);
+  if (scene === "cheer") {
+    current = layer;
+    buildRecordedCheer(ctx, layer);
+    return layer;
+  }
   else if (scene === "industry") buildIndustry(ctx, layer);
   else if (scene === "protest") buildProtest(ctx, layer);
   if (scene !== "city") {

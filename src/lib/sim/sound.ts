@@ -46,6 +46,7 @@ let cutsceneTier = 0;
 let ctx: AudioContext | null = null;
 let masterGain: GainNode | null = null;
 let ambienceGain: GainNode | null = null;
+let electionCheerGain: GainNode | null = null;
 let effectsGain: GainNode | null = null;
 let beds: AmbienceBeds | null = null;
 let oneShotNoise: AudioBuffer | null = null;
@@ -168,12 +169,17 @@ function ensureContext(): AudioContext | null {
     effectsGain.gain.setValueAtTime(settings.effects, ctx.currentTime);
 
     ambienceGain.connect(masterGain);
+    // The recorded election cheer follows the ambience slider, but not the city's ducking.
+    electionCheerGain = ctx.createGain();
+    electionCheerGain.gain.setValueAtTime(settings.ambience, ctx.currentTime);
+    electionCheerGain.connect(masterGain);
     effectsGain.connect(masterGain);
     masterGain.connect(comp).connect(ctx.destination);
 
     beds = createAmbienceBeds(ctx, ambienceGain, ctx.currentTime);
     oneShotNoise = createNoiseBuffer(ctx, "pink", 2, 777);
     preloadChantClips(ctx);
+    void loadElectionCheer();
 
     const now = ctx.currentTime;
     nextHonkAt = now + 2.5;
@@ -199,6 +205,7 @@ function applyGains() {
   const active = settings.enabled && !document.hidden;
   masterGain.gain.setTargetAtTime(active ? 0.92 : 0.0001, now, 0.08);
   ambienceGain.gain.setTargetAtTime(settings.ambience * ambienceDuck, now, 0.08);
+  electionCheerGain?.gain.setTargetAtTime(settings.ambience, now, 0.06);
   effectsGain.gain.setTargetAtTime(settings.effects, now, 0.06);
 }
 
@@ -523,6 +530,8 @@ export interface IntroAudioBus {
   ambience: GainNode;
   /** Effects bus (respects the effects volume slider). */
   effects: GainNode;
+  /** Recorded election cheer bus (ambience volume, without city ducking). */
+  electionCheer: GainNode;
 }
 
 /**
@@ -532,9 +541,59 @@ export interface IntroAudioBus {
 export function getIntroAudioBus(): IntroAudioBus | null {
   if (!settings.enabled) return null;
   const c = ensureContext();
-  if (!c || !ambienceGain || !effectsGain) return null;
+  if (!c || !ambienceGain || !effectsGain || !electionCheerGain) return null;
   if (c.state === "suspended" && !document.hidden) void c.resume().catch(() => undefined);
-  return { ctx: c, ambience: ambienceGain, effects: effectsGain };
+  return { ctx: c, ambience: ambienceGain, effects: effectsGain, electionCheer: electionCheerGain };
+}
+
+// Recorded election crowd: two CC0 indoor recordings mixed together.
+// - "Audience Clapping 03.wav" by Zeraora, CC0: https://freesound.org/people/Zeraora/sounds/447961/
+// - "Applause 4.mp3" by FunWithSound, CC0: https://freesound.org/people/FunWithSound/sounds/381358/
+export const ELECTION_CHEER_FILE = "audio/intro-election-cheer.mp3";
+let electionCheerBuffer: AudioBuffer | null = null;
+let electionCheerLoad: Promise<AudioBuffer | null> | null = null;
+
+/** Load the recorded card 1 cheer; null means the synthesized fallback should be used. */
+export function loadElectionCheer(): Promise<AudioBuffer | null> {
+  if (electionCheerBuffer) return Promise.resolve(electionCheerBuffer);
+  if (electionCheerLoad) return electionCheerLoad;
+  const c = ctx;
+  if (!c || typeof fetch !== "function") return Promise.resolve(null);
+  const base = import.meta.env.BASE_URL || "/";
+  const url = [base.endsWith("/") ? base : base + "/", ELECTION_CHEER_FILE].join("");
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const load = fetch(url, controller ? { signal: controller.signal } : undefined)
+    .then((res) => {
+      if (!res.ok) throw new Error("election cheer: HTTP " + res.status);
+      return res.arrayBuffer();
+    })
+    .then((data) => c.decodeAudioData(data));
+  const expired = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => {
+      reject(new Error("election cheer: load timed out"));
+      controller?.abort();
+    }, 5000);
+  });
+  electionCheerLoad = Promise.race([load, expired])
+    .then((buf) => {
+      electionCheerBuffer = buf;
+      logEvent("intro-election-cheer-loaded");
+      return buf;
+    })
+    .catch(() => {
+      logEvent("intro-election-cheer-missing");
+      return null;
+    })
+    .finally(() => {
+      if (timeout !== undefined) clearTimeout(timeout);
+      electionCheerLoad = null;
+    });
+  return electionCheerLoad;
+}
+
+export function getElectionCheerBuffer(): AudioBuffer | null {
+  return electionCheerBuffer;
 }
 
 /** A recorded protest chant clip (1-4), if it has loaded. */
