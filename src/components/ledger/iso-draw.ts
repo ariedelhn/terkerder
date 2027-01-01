@@ -8,9 +8,11 @@ import {
   TILE_H,
   TILE_W,
   darkness,
+  droneAt,
   moverAt,
   project,
   rand01,
+  type Drone,
   type IsoState,
   type IsoWorld,
   type Mover,
@@ -155,7 +157,7 @@ function windows(
 }
 
 /** Glowing window positions for night lights. */
-export type Light = { x: number; y: number; kind: "window" | "street" | "beacon"; seed: number };
+export type Light = { x: number; y: number; kind: "window" | "street" | "beacon" | "neon"; seed: number };
 
 function windowLights(
   out: Light[],
@@ -606,22 +608,89 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       if (lights) windowLights(lights, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, cols, v, 0.5);
       break;
     }
+    case "megatower": {
+      // Futuristic density-4 mega-tower: stepped podium, glass shaft, vertical greenery & neon strips.
+      const b = s.bracket;
+      const h = s.height;
+      const podH = 12;
+      const midH = Math.round(h * 0.56);
+      const topH = Math.max(12, h - podH - midH);
+      const baseTone =
+        b === "rich" ? "#c8dae6" : b === "poor" ? "#7e858c" : "#8ea4b8";
+      const podTone = b === "rich" ? "#3b4c5c" : "#323b45";
+      const neon = b === "rich" ? "#3ecfb2" : b === "poor" ? "#f0a83a" : v % 2 === 0 ? "#3ecfb2" : "#56b4e9";
+      box(ctx, x0 + 0.1, y0 + 0.1, x1 - 0.1, y1 - 0.1, podH, boxColors(podTone, "#5c6b78"));
+      box(ctx, x0 + 0.16, y0 + 0.16, x1 - 0.16, y1 - 0.16, 1.8, boxColors("#4ea858"), podH);
+      const m1 = 0.24;
+      box(ctx, x0 + m1, y0 + m1, x1 - m1, y1 - m1, midH, boxColors(baseTone, "#cfdbe3"), podH + 1.5);
+      ctx.save();
+      ctx.translate(0, -(podH + 1.5));
+      windows(ctx, x0 + m1, y0 + m1, x1 - m1, y1 - m1, midH, Math.max(4, Math.floor(s.floors * 0.5)), 5, "#233547");
+      ctx.restore();
+      const midTop = podH + 1.5 + midH;
+      box(ctx, x0 + 0.28, y0 + 0.28, x1 - 0.28, y1 - 0.28, 1.8, boxColors("#58ba62"), midTop);
+      const m2 = 0.42;
+      const crownTone = b === "rich" ? "#d8e7f0" : b === "poor" ? "#9299a1" : "#a4b9cc";
+      box(ctx, x0 + m2, y0 + m2, x1 - m2, y1 - m2, topH, boxColors(crownTone, "#e3edf4"), midTop + 1.5);
+      ctx.save();
+      ctx.translate(0, -(midTop + 1.5));
+      windows(ctx, x0 + m2, y0 + m2, x1 - m2, y1 - m2, topH, Math.max(2, Math.floor(s.floors * 0.28)), 3, "#1f3245");
+      ctx.restore();
+      const crownTop = midTop + 1.5 + topH;
+      for (const bandH of [podH + 1, midTop + 0.5, crownTop - 1.5]) {
+        const l0 = leftFace(x0 + m1, y1 - m1, x1 - m1, 0.15, bandH);
+        const l1 = leftFace(x0 + m1, y1 - m1, x1 - m1, 0.85, bandH);
+        ctx.strokeStyle = neon;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(l0.x, l0.y);
+        ctx.lineTo(l1.x, l1.y);
+        ctx.stroke();
+        if (lights) {
+          lights.push({ x: (l0.x + l1.x) / 2, y: (l0.y + l1.y) / 2, kind: "neon", seed: v + Math.round(bandH) });
+        }
+      }
+      ctx.fillStyle = "#6c7a86";
+      ctx.fillRect(center.x - 0.4, center.y - crownTop - 8, 0.8, 8);
+      lights?.push({ x: center.x, y: center.y - crownTop - 8, kind: "beacon", seed: v });
+      if (lights) {
+        const local: Light[] = [];
+        windowLights(local, x0 + m1, y0 + m1, x1 - m1, y1 - m1, midH, Math.max(4, Math.floor(s.floors * 0.5)), 5, v, 0.55);
+        for (const l of local) lights.push({ ...l, y: l.y - (podH + 1.5) });
+      }
+      break;
+    }
     case "shop": {
       const m = 0.12;
       const h = s.height;
-      const open = s.lit;
-      const wall = open ? pick(["#efe3c8", "#e6d3b3", "#dcd6cc", "#f2d8c0"], v) : "#9b958c";
+      const shut = Boolean(s.shuttered) && s.lit;
+      const open = s.lit && !shut;
+      const wall = open
+        ? pick(["#efe3c8", "#e6d3b3", "#dcd6cc", "#f2d8c0"], v)
+        : shut
+          ? "#bab4aa"
+          : "#9b958c";
       box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(wall));
-      // Shop windows.
-      ctx.fillStyle = open ? "#8fc1dc" : "#5b4a3a";
+      ctx.fillStyle = open ? "#8fc1dc" : shut ? "#66717d" : "#5b4a3a";
       for (const u of [0.25, 0.7]) {
         const a = leftFace(x0 + m, y1 - m, x1 - m, u, 1.2);
         ctx.fillRect(a.x - 2, a.y - 3.2, 4, 3.2);
         const b = rightFace(x1 - m, y0 + m, y1 - m, u, 1.2);
         ctx.fillRect(b.x - 2, b.y - 3.2, 4, 3.2);
+        if (shut) {
+          ctx.strokeStyle = "#48515c";
+          ctx.lineWidth = 0.45;
+          ctx.beginPath();
+          ctx.moveTo(a.x - 2, a.y - 2.1);
+          ctx.lineTo(a.x + 2, a.y - 2.1);
+          ctx.moveTo(a.x - 2, a.y - 1.1);
+          ctx.lineTo(a.x + 2, a.y - 1.1);
+          ctx.moveTo(b.x - 2, b.y - 2.1);
+          ctx.lineTo(b.x + 2, b.y - 2.1);
+          ctx.stroke();
+        }
       }
-      // Awning: a striped band sticking out over the windows.
-      const colour = open ? pick(AWNING, v >> 1) : "#6b665f";
+      const colour = open ? pick(AWNING, v >> 1) : shut ? "#7c838c" : "#6b665f";
       const top = 5.6;
       const a0 = leftFace(x0 + m, y1 - m + 0.08, x1 - m, 0, top);
       const a1 = leftFace(x0 + m, y1 - m + 0.08, x1 - m + 0.08, 1, top);
@@ -655,7 +724,7 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
           const a = leftFace(x0 + m, y1 - m, x1 - m, 0.5, 2.5);
           lights.push({ x: a.x, y: a.y, kind: "window", seed: v });
         }
-      } else {
+      } else if (!shut) {
         // Looted and boarded up.
         ctx.strokeStyle = "#c8a46a";
         ctx.lineWidth = 0.8;
@@ -993,10 +1062,9 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
         [s.wx + 0.6, s.wy + 0.6],
         [s.wx + 1.4, s.wy + 1.4],
       ] as const) {
-        box(ctx, px - 0.2, py - 0.2, px + 0.2, py + 0.2, 4, boxColors("#c9ced2"));
-        ctx.fillStyle = "#e9ecee";
-        const p = project(px, py);
-        ctx.fillRect(p.x - 0.8, p.y - 22, 1.6, 18);
+        // Offshore marine tidal caisson & yellow safety rail (low-profile ocean turbine).
+        box(ctx, px - 0.26, py - 0.26, px + 0.26, py + 0.26, 4.5, boxColors("#98a8ad", "#1f7a7a"));
+        box(ctx, px - 0.2, py - 0.2, px + 0.2, py + 0.2, 1.2, boxColors("#e6b83a"), 4.5);
       }
       break;
     }
@@ -1042,6 +1110,32 @@ export function drawStructures(
     if (view && !overlaps(structureBounds(s), view)) continue;
     drawStructure(ctx, s, map.tiles[s.tile]!, decor, powerOut);
   }
+  for (const sb of world.skybridges) {
+    const a = project(sb.ax, sb.ay);
+    const b = project(sb.bx, sb.by);
+    const ay = a.y - sb.h;
+    const by = b.y - sb.h;
+    if (
+      view &&
+      (Math.max(a.x, b.x) < view.x0 - 10 ||
+        Math.min(a.x, b.x) > view.x1 + 10 ||
+        Math.max(ay, by) < view.y0 - 10 ||
+        Math.min(ay, by) > view.y1 + 10)
+    )
+      continue;
+    ctx.strokeStyle = "#8eb4cc";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(a.x, ay);
+    ctx.lineTo(b.x, by);
+    ctx.stroke();
+    ctx.strokeStyle = "#3ecfb2";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(a.x, ay + 1.5);
+    ctx.lineTo(b.x, by + 1.5);
+    ctx.stroke();
+  }
 }
 
 // ---------- live layers ----------
@@ -1079,19 +1173,23 @@ export function drawCars(
     const x1 = run.axis === "x" ? p.wx + L : p.wx + W;
     const y0 = run.axis === "y" ? p.wy - L : p.wy - W;
     const y1 = run.axis === "y" ? p.wy + L : p.wy + W;
-    const colour = CAR_COLOURS[car.color]!;
-    box(ctx, x0, y0, x1, y1, 2.2, boxColors(colour));
-    const inset = 0.05;
+    const colour = car.pod ? "#eef4f8" : CAR_COLOURS[car.color]!;
+    box(ctx, x0, y0, x1, y1, 2.2, boxColors(colour, car.pod ? "#ffffff" : undefined));
+    const inset = car.pod ? 0.03 : 0.05;
     box(
       ctx,
-      x0 + inset + (run.axis === "x" ? 0.06 : 0),
-      y0 + inset + (run.axis === "y" ? 0.06 : 0),
-      x1 - inset - (run.axis === "x" ? 0.06 : 0),
-      y1 - inset - (run.axis === "y" ? 0.06 : 0),
+      x0 + inset + (run.axis === "x" ? (car.pod ? 0.03 : 0.06) : 0),
+      y0 + inset + (run.axis === "y" ? (car.pod ? 0.03 : 0.06) : 0),
+      x1 - inset - (run.axis === "x" ? (car.pod ? 0.03 : 0.06) : 0),
+      y1 - inset - (run.axis === "y" ? (car.pod ? 0.03 : 0.06) : 0),
       1.3,
-      boxColors("#2d3b48"),
+      boxColors(car.pod ? "#162c3d" : "#2d3b48"),
       2.2,
     );
+    if (car.pod) {
+      ctx.fillStyle = "#3ecfb2";
+      ctx.fillRect(c.x - 1.5, c.y - 2.6, 3, 0.9);
+    }
     if (heads) {
       const f =
         run.axis === "x" ? project(p.wx + L * car.dir, p.wy) : project(p.wx, p.wy + L * car.dir);
@@ -1286,19 +1384,25 @@ export function drawTidal(ctx: Ctx, world: IsoWorld, t: number, view: Rect | nul
         (p.x < view.x0 - 20 || p.x > view.x1 + 20 || p.y < view.y0 - 30 || p.y > view.y1 + 10)
       )
         continue;
-      const hub = { x: p.x + 1.5, y: p.y - 18 };
-      ctx.strokeStyle = "#f4f6f7";
+      const pulse = (t * 0.8 + s.variant * 0.13) % 1;
+      ctx.strokeStyle = `rgba(210,245,255,${(0.65 - pulse * 0.45).toFixed(2)})`;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + 1, 5 + pulse * 5, 2.5 + pulse * 2.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      const hub = { x: p.x, y: p.y - 1.5 };
+      ctx.strokeStyle = "#dff7f4";
       ctx.lineWidth = 1.2;
       for (let k = 0; k < 3; k += 1) {
-        const a = t * 1.6 + (k * Math.PI * 2) / 3 + s.variant;
+        const a = t * 2.1 + (k * Math.PI * 2) / 3 + s.variant;
         ctx.beginPath();
         ctx.moveTo(hub.x, hub.y);
-        ctx.lineTo(hub.x + Math.cos(a) * 3, hub.y + Math.sin(a) * 9);
+        ctx.lineTo(hub.x + Math.cos(a) * 6.5, hub.y + Math.sin(a) * 2.6);
         ctx.stroke();
       }
-      ctx.fillStyle = "#16a085";
+      ctx.fillStyle = "#16b8a6";
       ctx.beginPath();
-      ctx.arc(hub.x, hub.y, 1.3, 0, Math.PI * 2);
+      ctx.arc(hub.x, hub.y - 4.5, 1.3, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -1381,6 +1485,50 @@ export function drawBoats(ctx: Ctx, world: IsoWorld, t: number, view: Rect | nul
   }
 }
 
+/** Bounded airborne delivery & utility drones flying above the skyline. */
+export function drawDrones(
+  ctx: Ctx,
+  list: readonly Drone[],
+  t: number,
+  view: Rect | null,
+  night = 0,
+) {
+  for (const d of list) {
+    const pos = droneAt(d, t);
+    const g = project(pos.wx, pos.wy);
+    const x = g.x;
+    const y = g.y - pos.alt;
+    if (
+      view &&
+      (x < view.x0 - 12 || x > view.x1 + 12 || y < view.y0 - 12 || g.y > view.y1 + 12)
+    )
+      continue;
+    ctx.fillStyle = "rgba(0,0,0,0.16)";
+    ctx.beginPath();
+    ctx.ellipse(g.x, g.y, 2.2, 1.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#526373";
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(x - 3, y - 0.8);
+    ctx.lineTo(x + 3, y + 0.8);
+    ctx.moveTo(x - 3, y + 0.8);
+    ctx.lineTo(x + 3, y - 0.8);
+    ctx.stroke();
+    ctx.fillStyle = d.kind === "utility" ? "#d9e4ec" : "#f4f7fa";
+    ctx.beginPath();
+    ctx.ellipse(x, y, 2.1, 1.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const on = Math.sin(t * 5 + d.phase * 10) > -0.2;
+    if (on) {
+      ctx.fillStyle = d.kind === "utility" ? "#f5b942" : "#3ecfb2";
+      ctx.beginPath();
+      ctx.arc(x, y - 0.4, night > 0.25 ? 1.35 : 1.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
 /** Night tint, smog, then glowing lights on top. */
 export function drawAtmosphere(
   ctx: Ctx,
@@ -1416,6 +1564,12 @@ export function drawAtmosphere(
   const windowShare = state.blackout > 0 ? Math.max(0.03, 0.18 - state.blackout * 0.15) : 1;
   for (const l of lights) {
     if (l.x < rect.x0 || l.x > rect.x1 || l.y < rect.y0 || l.y > rect.y1) continue;
+    if (l.kind === "neon") {
+      if (state.blackout > 0) continue;
+      ctx.fillStyle = l.seed % 3 === 0 ? `rgba(245,185,66,${(0.75 * glow).toFixed(2)})` : `rgba(62,207,178,${(0.8 * glow).toFixed(2)})`;
+      ctx.fillRect(l.x - 2.6, l.y - 0.6, 5.2, 1.2);
+      continue;
+    }
     if (l.kind === "beacon") {
       if (state.blackout > 0) continue;
       const on = Math.sin(t * 3 + l.seed) > 0.3;

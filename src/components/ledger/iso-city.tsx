@@ -13,8 +13,10 @@ import {
   BLOCK,
   buildIsoWorld,
   clampView,
-  defaultZoom,
   crowdSpots,
+  darkness,
+  defaultZoom,
+  drones,
   hallView,
   hotSpots,
   isoState,
@@ -31,6 +33,7 @@ import {
   drawAtmosphere,
   drawBoats,
   drawCars,
+  drawDrones,
   drawFountains,
   drawGround,
   drawProtest,
@@ -81,10 +84,12 @@ function miniFill(tile: MapTile): string {
   if (tile.terrain === "sea") return tile.kind === "dock" ? "#8a6a42" : "#2a6f97";
   if (tile.terrain === "river") return tile.kind === "bridge" ? "#9aa0a6" : "#3d93c4";
   if (tile.kind === "house") {
+    if (tile.density >= 4) return "#7fe7d6";
     if (tile.bracket === "rich") return "#d6b85a";
     if (tile.bracket === "poor") return "#58764f";
     return "#6aa35a";
   }
+  if (tile.kind === "shop" && tile.shuttered) return "#4a5c6e";
   return (
     MINI_FILL[tile.kind] ??
     (tile.zone === "industrial" ? "#7d7558" : tile.zone === "commercial" ? "#7b8086" : "#4d7a3f")
@@ -96,8 +101,8 @@ type Scene = ReturnType<typeof makeScene>;
 function makeScene(ledger: Ledger, map: CityMapModel) {
   const world = buildIsoWorld(map);
   const state = isoState(ledger);
-  const fires = hotSpots(world, state.protest.fires, "fire");
-  const barricades = hotSpots(world, state.protest.barricades, "barricade");
+  const fires = hotSpots(world, state.protest.fires, "fire", map);
+  const barricades = hotSpots(world, state.protest.barricades, "barricade", map);
   return {
     world,
     map,
@@ -107,8 +112,9 @@ function makeScene(ledger: Ledger, map: CityMapModel) {
     fires,
     protestActivity: [...barricades, ...fires],
     trash: trashSpots(world, map, state.wasteShort),
-    cars: movers(world.runs, state.cars, ledger.year, "car", [0.9, 1.9]),
+    cars: movers(world.runs, state.cars, ledger.year, "car", [0.9, 1.9], state.podShare),
     walkers: movers(world.runs, state.walkers, ledger.year, "walker", [0.22, 0.42]),
+    drones: drones(world, map, state.drones, ledger.year),
     fireEmitters: fires.map((f): Emitter => {
       const p = project(f.wx, f.wy);
       return { x: p.x, y: p.y - 8, seed: f.seed, kind: "fire" };
@@ -382,6 +388,7 @@ export function IsoCity({
       drawBoats(ctx!, s.world, tm, rect);
       drawSmoke(ctx!, wc.decor.emitters, tm, s.state.pollution, rect);
       if (s.fireEmitters.length) drawSmoke(ctx!, s.fireEmitters, tm, 200, rect);
+      drawDrones(ctx!, s.drones, tm, rect, darkness(phase, 0.55));
       drawAtmosphere(ctx!, rect, s.state, phase, tm, wc.decor.lights, heads, streetlights(s.world));
 
       const share = viewShare(view, vw, vh);

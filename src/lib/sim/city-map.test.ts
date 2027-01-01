@@ -261,3 +261,49 @@ test("government vs private district around City Hall grows with public programs
   assert.ok(civicTiles.every((t) => t.zone === "commercial" && t.automated));
   assert.ok(bigMap.counts.shops >= 6, "private shops still have room alongside the civic district");
 });
+
+test("past ~185k population core residential lots evolve to density-4 futuristic mega-towers", () => {
+  const open = openingState();
+  const megaCity: Ledger = {
+    ...open,
+    population: 215_000,
+    migration: { ...open.migration, housing: 225_000 },
+  };
+  const map = buildCityMap(megaCity);
+  assert.ok(map.counts.megaTowers >= 10);
+  const megaTiles = map.tiles.filter((t) => t.kind === "house" && t.density === 4);
+  assert.equal(megaTiles.length, map.counts.megaTowers);
+  assert.ok(megaTiles.every((t) => t.label.endsWith("mega-tower")));
+});
+
+test("output cutbacks shutter a proportional share of shops without looting them", () => {
+  const open = openingState();
+  const quiet: Ledger = {
+    ...open,
+    cutback: {
+      services: { orders: 0.65, use: 0.7, jobs: 0.9, glutYears: 2, idle: 0.3, jobCut: 0.1 },
+    },
+  };
+  const map = buildCityMap(quiet);
+  assert.ok(map.counts.shuttered >= 1);
+  const shutTiles = map.tiles.filter((t) => t.kind === "shop" && t.shuttered);
+  assert.equal(shutTiles.length, map.counts.shuttered);
+  assert.ok(shutTiles.every((t) => t.density === 1 && t.label.includes("cutting output")));
+});
+
+test("reckless protests mark automated buildings and data centers as protest targets", () => {
+  const open = openingState();
+  const angry: Ledger = {
+    ...open,
+    sectors: open.sectors.map((s) =>
+      s.id === "services" || s.id === "transport" ? { ...s, automatons: 4_000 } : s,
+    ),
+    unrest: {
+      ...open.unrest,
+      wave: { started: 3, yearsLeft: 2, length: 2, cut: 0.12, closed: 0.12, line: 25 },
+    },
+  };
+  const map = buildCityMap(angry);
+  const dataProtests = map.tiles.filter((t) => t.kind === "data" && t.protest);
+  assert.ok(dataProtests.length >= 1, "data centers draw anti-automation protests in reckless waves");
+});

@@ -60,6 +60,8 @@ export type MapTile = {
   staged: boolean;
   /** Income bracket for residential house tiles (proportional map). */
   bracket?: Bracket;
+  /** Quiet/shuttered commercial tile while its industry is cutting output. */
+  shuttered?: boolean;
   /** Protesters or blockades on this square during a protest wave. */
   protest: boolean;
   label: string;
@@ -73,7 +75,11 @@ export type CityMapModel = {
     homes: number;
     homeUnits: number;
     homesByBracket: Record<Bracket, number>;
+    /** Density-4 futuristic residential mega-tower tiles (past ~180k-200k pop). */
+    megaTowers: number;
     shops: number;
+    /** Shops shuttered/quiet because Services is cutting output. */
+    shuttered: number;
     civic: number;
     /** Government district share of the civic/commercial area, 0..100. */
     govShare: number;
@@ -408,6 +414,11 @@ function densityFor(index: number, units: number, lots: number): number {
   if (units <= 0 || index >= lots) return 0;
   if (units <= lots) return index < units ? 1 : 0;
   if (units <= lots * 2) return index < units - lots ? 2 : 1;
+  const megaThreshold = Math.floor(lots * 2.5);
+  if (units > megaThreshold) {
+    const quad = Math.min(lots, Math.round((units - megaThreshold) * 1.1));
+    if (index < quad) return 4;
+  }
   const triple = Math.min(lots, units - lots * 2);
   if (index < triple) return 3;
   return 2;
@@ -488,7 +499,14 @@ const BRACKET_PREFIX: Record<Bracket, string> = {
 
 function houseLabel(density: number, bracket?: Bracket): string {
   if (density <= 0) return "Residential lot";
-  const kind = density === 1 ? "houses" : density === 2 ? "housing block" : "dense housing";
+  const kind =
+    density === 1
+      ? "houses"
+      : density === 2
+        ? "housing block"
+        : density === 3
+          ? "dense housing"
+          : "mega-tower";
   if (!bracket) return kind[0]!.toUpperCase() + kind.slice(1);
   return `${BRACKET_PREFIX[bracket]} ${kind}`;
 }
@@ -590,7 +608,7 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
   const place = (
     x: number,
     y: number,
-    patch: Partial<Pick<MapTile, "kind" | "density" | "automated" | "staged" | "bracket" | "label">>,
+    patch: Partial<Pick<MapTile, "kind" | "density" | "automated" | "staged" | "bracket" | "shuttered" | "label">>,
   ) => {
     const tile = at(x, y);
     Object.assign(tile, patch);
@@ -629,9 +647,11 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
     middle: middleHomes,
     poor: poorHomes,
   };
+  let megaTowers = 0;
   for (let i = 0; i < HOME_LOTS.length; i += 1) {
     const density = densityFor(i, units, HOME_LOTS.length);
     if (density <= 0) continue;
+    if (density >= 4) megaTowers += 1;
     const bracket: Bracket =
       i < richHomes ? "rich" : i < richHomes + middleHomes ? "middle" : "poor";
     const [x, y] = HOME_LOTS[i]!;
@@ -665,18 +685,58 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
   const officeCount = Math.min(towers.total, Math.max(0, privateLots.length - 6));
   const busyOffices = Math.min(towers.busy, officeCount);
   const shopsWanted = Math.min(shopCount(ledger), privateLots.length - officeCount);
+  const servicesSec = (ledger.sectors ?? []).find((s) => s.id === "services");
+  const officeSec = (ledger.sectors ?? []).find((s) => s.id === "office");
+  const servicesIdle = ledger.cutback?.services?.idle ?? 0;
+  const officeIdle = ledger.cutback?.office?.idle ?? 0;
+  const servicesAutoShare =
+    servicesSec && (servicesSec.employed ?? 0) + (servicesSec.automatons ?? 0) > 0
+      ? (servicesSec.automatons ?? 0) / ((servicesSec.employed ?? 0) + (servicesSec.automatons ?? 0))
+      : 0;
+  const officeAutoShare =
+    officeSec && (officeSec.employed ?? 0) + (officeSec.automatons ?? 0) > 0
+      ? (officeSec.automatons ?? 0) / ((officeSec.employed ?? 0) + (officeSec.automatons ?? 0))
+      : 0;
+  const shutteredWanted =
+    servicesIdle >= 0.02
+      ? Math.min(shopsWanted, Math.max(1, Math.round(shopsWanted * Math.min(0.65, servicesIdle * 1.1))))
+      : 0;
+  const boomingAutoShops =
+    servicesIdle < 0.02 && servicesAutoShare >= 0.35
+      ? Math.round(shopsWanted * Math.min(0.6, servicesAutoShare))
+      : 0;
+  let shuttered = 0;
   for (let i = 0; i < shopsWanted; i += 1) {
     const [x, y] = privateLots[i]!;
-    place(x, y, { kind: "shop", density: 1, label: "Shops" });
+    const isShuttered = i >= shopsWanted - shutteredWanted;
+    const isBoomAuto = !isShuttered && i < boomingAutoShops;
+    if (isShuttered) shuttered += 1;
+    place(x, y, {
+      kind: "shop",
+      density: 1,
+      automated: isBoomAuto,
+      shuttered: isShuttered,
+      label: isShuttered
+        ? "Shops · quiet, cutting output"
+        : isBoomAuto
+          ? "Shops · booming automated retail"
+          : "Shops",
+    });
   }
   // Busy towers sit deepest in the private district; the ones nearest the shops go dark first.
+  const boomingAutoOffices = officeIdle < 0.02 && officeAutoShare >= 0.35;
   for (let i = 0; i < officeCount; i += 1) {
     const [x, y] = privateLots[privateLots.length - 1 - i]!;
     const busy = i < busyOffices;
     place(x, y, {
       kind: "office",
       density: busy ? 1 : 0,
-      label: busy ? "Offices" : "Empty offices · the desk work went to AI",
+      automated: busy && boomingAutoOffices,
+      label: busy
+        ? boomingAutoOffices
+          ? "Offices · AI-assisted"
+          : "Offices"
+        : "Empty offices · the desk work went to AI",
     });
   }
 
@@ -903,7 +963,21 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
   const dataWanted = dataCenterCount(ledger);
   for (let i = 0; i < dataWanted; i += 1) {
     const [x, y] = DATA_SLOTS[i]!;
-    place(x, y, { kind: "data", density: 1, label: "Data center" });
+    place(x, y, { kind: "data", density: 1, automated: true, label: "Data center" });
+  }
+
+  // Reckless late-stage protests gather outside the most automated buildings and data centers.
+  if (wave && wave.yearsLeft > 0 && (wave.line <= 35 || hurt.share >= 0.08)) {
+    const autoTargets = tiles.filter(
+      (tile) => !tile.protest && (tile.kind === "data" || (tile.automated && tile.kind !== "empty")),
+    );
+    const targetCount = Math.min(6, autoTargets.length);
+    for (let i = 0; i < targetCount; i += 1) {
+      const tile = autoTargets[i]!;
+      tile.protest = true;
+      tile.label = `${tile.label} · anti-automation protest`;
+      protests += 1;
+    }
   }
 
   return {
@@ -912,9 +986,11 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
     tiles,
     counts: {
       homes,
-      homeUnits: Math.min(units, HOME_LOTS.length * 3),
+      homeUnits: Math.min(units, HOME_LOTS.length * 4),
       homesByBracket,
+      megaTowers,
       shops: shopsWanted,
+      shuttered,
       civic: civicWanted,
       govShare: Math.round(govRatio * 100),
       offices: busyOffices,

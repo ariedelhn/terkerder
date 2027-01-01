@@ -5,7 +5,10 @@ import { MAP_SIZE, buildCityMap } from "./city-map.ts";
 import {
   BLOCK,
   HALL_TILE,
+  MAX_DRONES,
   buildIsoWorld,
+  droneAt,
+  drones,
   clampView,
   crowdSpots,
   darkness,
@@ -318,8 +321,32 @@ test("proportional map structures carry income brackets, render civic buildings,
   assert.ok(civic.every((s) => s.size === 2));
   const resBrackets = new Set(
     world.structures
-      .filter((s) => s.kind === "house" || s.kind === "midrise" || s.kind === "tower")
+      .filter((s) => s.kind === "house" || s.kind === "midrise" || s.kind === "tower" || s.kind === "megatower")
       .map((s) => s.bracket),
   );
   assert.ok(resBrackets.has("rich") && resBrackets.has("middle") && resBrackets.has("poor"));
+});
+
+test("futuristic 200k+ city builds megatowers with skybridges, autonomous pods, and bounded drones (<= 16)", () => {
+  const open = openingState();
+  const future: Ledger = {
+    ...open,
+    population: 220_000,
+    migration: { ...open.migration, housing: 230_000 },
+    sectors: open.sectors.map((s) => ({ ...s, employed: 1_500, automatons: 5_000 })),
+  };
+  const map = buildCityMap(future);
+  const world = buildIsoWorld(map);
+  const state = isoState(future);
+  assert.ok(world.structures.some((s) => s.kind === "megatower" && s.size === 2));
+  assert.ok(world.skybridges.length >= 1, "adjacent megatowers link with skybridges");
+  assert.ok(world.structures.length <= 600, "structure count stays bounded");
+  assert.ok(state.podShare > 0.5, "high automation yields autonomous street pods");
+  assert.ok(state.drones >= 1 && state.drones <= MAX_DRONES, "drones stay bounded at <= 16");
+  const carList = movers(world.runs, state.cars, future.year, "car", [0.9, 1.9], state.podShare);
+  assert.ok(carList.some((c) => c.pod));
+  const droneList = drones(world, map, state.drones, future.year);
+  assert.equal(droneList.length, state.drones);
+  const pos = droneAt(droneList[0]!, 3.5);
+  assert.ok(Number.isFinite(pos.wx) && Number.isFinite(pos.wy) && pos.alt > 20);
 });

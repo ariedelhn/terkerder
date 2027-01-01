@@ -65,6 +65,7 @@ function houseFill(density: number, bracket?: MapTile["bracket"]): string {
 function fillOf(tile: MapTile): string {
   if (tile.kind === "house") return houseFill(tile.density, tile.bracket);
   if (tile.kind === "office" && tile.density <= 0) return "#26303c";
+  if (tile.kind === "shop" && tile.shuttered) return "#3d4e5e";
   if (tile.kind === "dock") return KIND_FILL.dock!;
   if (tile.kind !== "empty" && tile.kind !== "bridge" && KIND_FILL[tile.kind]) {
     return KIND_FILL[tile.kind]!;
@@ -82,6 +83,15 @@ function fillOf(tile: MapTile): string {
 function Icon({ tile }: { tile: MapTile }) {
   const k = tile.kind;
   if (k === "house") {
+    if (tile.density >= 4) {
+      return (
+        <g fill="#d8fff6" opacity="0.95">
+          <rect x="2.1" y="2.2" width="2.3" height="5.2" rx="0.3" />
+          <rect x="5.6" y="1.6" width="2.3" height="5.8" rx="0.3" />
+          <rect x="4.2" y="3.8" width="1.6" height="0.7" fill="#3ecfb2" />
+        </g>
+      );
+    }
     if (tile.density >= 3) {
       return (
         <g fill="#e8f6ec" opacity="0.9">
@@ -101,6 +111,14 @@ function Icon({ tile }: { tile: MapTile }) {
     return <path d="M3 6.6 V4.6 L5 3.2 L7 4.6 V6.6Z" fill="#e8f6ec" opacity="0.9" />;
   }
   if (k === "shop") {
+    if (tile.shuttered) {
+      return (
+        <g opacity="0.85">
+          <rect x="2.4" y="4.2" width="5.2" height="3" rx="0.3" fill="#9aa5b1" />
+          <path d="M2.8 5.2 H7.2 M2.8 6.2 H7.2" stroke="#3d4e5e" strokeWidth="0.6" />
+        </g>
+      );
+    }
     return (
       <g>
         <rect x="2.4" y="4.2" width="5.2" height="3" rx="0.3" fill="#e7eef8" opacity="0.9" />
@@ -369,7 +387,9 @@ export function MapSummary({ ledger }: { ledger: Ledger }) {
         {formatInt(map.counts.homes)} homes ({formatInt(map.counts.homesByBracket.rich)} high ·{" "}
         {formatInt(map.counts.homesByBracket.middle)} mid ·{" "}
         {formatInt(map.counts.homesByBracket.poor)} low) · {formatInt(map.counts.civic)} civic ·{" "}
-        {formatInt(map.counts.shops)} shops ·{" "}
+        {formatInt(map.counts.shops)} shops
+        {map.counts.shuttered > 0 ? ` (${formatInt(map.counts.shuttered)} quiet)` : ""} ·{" "}
+        {map.counts.megaTowers > 0 ? `${formatInt(map.counts.megaTowers)} mega-towers · ` : ""}
         {formatInt(map.counts.offices + map.counts.emptyOffices)} offices
         {map.counts.emptyOffices > 0 ? `(${formatInt(map.counts.emptyOffices)} empty)` : ""} ·{" "}
         {formatInt(map.counts.power + map.counts.water + map.counts.waste)} plants ·{" "}

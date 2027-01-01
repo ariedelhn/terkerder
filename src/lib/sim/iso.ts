@@ -18,6 +18,8 @@ export const HEADROOM = 110;
 /** At default zoom the view shows about 1/8 of the city by area. */
 export const DEFAULT_VIEW_SHARE = 1 / 8;
 export const HALL_TILE = { x: 8, y: 8 } as const;
+/** Bounded airborne drone cap on normal runs (hook for later superintelligence endgame). */
+export const MAX_DRONES = 16;
 
 export type CellKind = "lot" | "road" | "bridge" | "river" | "sea" | "pier";
 
@@ -33,6 +35,7 @@ export type StructureKind =
   | "house"
   | "midrise"
   | "tower"
+  | "megatower"
   | "shop"
   | "office"
   | "factory"
@@ -66,6 +69,7 @@ export type Structure = {
   automated: boolean;
   staged: boolean;
   bracket?: Bracket;
+  shuttered?: boolean;
   variant: number;
   tile: number;
 };
@@ -78,10 +82,19 @@ export type Run = {
   to: number;
 };
 
+export type Skybridge = {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  h: number;
+};
+
 export type IsoWorld = {
   size: number;
   cells: IsoCell[];
   structures: Structure[];
+  skybridges: Skybridge[];
   runs: Run[];
 };
 
@@ -105,6 +118,12 @@ export type IsoState = {
   protest: ProtestScene;
   cars: number;
   walkers: number;
+  /** City-wide automation share across sectors, 0..1. */
+  autoShare: number;
+  /** Share of street cars drawn as autonomous pods, 0..1. */
+  podShare: number;
+  /** Bounded airborne drone count (0..MAX_DRONES). */
+  drones: number;
 };
 
 export type IsoView = { zoom: number; cx: number; cy: number };
@@ -347,6 +366,7 @@ function make(
     automated: tile.automated,
     staged: tile.staged,
     bracket: tile.bracket,
+    shuttered: tile.shuttered,
     variant,
     tile: index,
   };
@@ -362,6 +382,11 @@ export function planStructures(map: CityMapModel): Structure[] {
     switch (tile.kind) {
       case "house": {
         const b = tile.bracket;
+        if (tile.density >= 4) {
+          const floors = (b === "rich" ? 15 : b === "poor" ? 12 : 14) + Math.floor(r(0, "f") * 4);
+          out.push(make("megatower", whole, tile, index, floors, { size: 2 }));
+          break;
+        }
         const treeChance = b === "rich" ? 0.24 : b === "poor" ? 0.08 : 0.18;
         const twoStoryChance = b === "rich" ? 0.6 : b === "poor" ? 0.18 : 0.35;
         for (const spot of spots) {
@@ -414,7 +439,7 @@ export function planStructures(map: CityMapModel): Structure[] {
         for (const spot of spots) out.push(make("battery", spot, tile, index, 1));
         break;
       case "tidal":
-        out.push(make("tidal", whole, tile, index, 0, { size: 2, height: 22 }));
+        out.push(make("tidal", whole, tile, index, 0, { size: 2, height: 8 }));
         break;
       case "water":
         out.push(make("waterworks", whole, tile, index, 2, { size: 2 }));
@@ -480,10 +505,47 @@ export function planStructures(map: CityMapModel): Structure[] {
   return out.sort((a, b) => STRUCT_DEPTH(a) - STRUCT_DEPTH(b) || a.wy - b.wy || a.wx - b.wx);
 }
 
+export function planSkybridges(structures: readonly Structure[], map: CityMapModel): Skybridge[] {
+  const megaByTile = new Map<string, Structure>();
+  for (const s of structures) {
+    if (s.kind !== "megatower") continue;
+    const tile = map.tiles[s.tile];
+    if (tile) megaByTile.set(`${tile.x},${tile.y}`, s);
+  }
+  const out: Skybridge[] = [];
+  for (const [key, a] of megaByTile) {
+    const [tx, ty] = key.split(",").map(Number) as [number, number];
+    for (const [nx, ny] of [
+      [tx + 1, ty],
+      [tx, ty + 1],
+    ] as const) {
+      const b = megaByTile.get(`${nx},${ny}`);
+      if (!b) continue;
+      if (rand01("sky", tx, ty, nx, ny) > 0.65) continue;
+      const h = Math.round(Math.min(a.height, b.height) * 0.62);
+      out.push({
+        ax: a.wx + 1,
+        ay: a.wy + 1,
+        bx: b.wx + 1,
+        by: b.wy + 1,
+        h,
+      });
+    }
+  }
+  return out;
+}
+
 export function buildIsoWorld(map: CityMapModel): IsoWorld {
   const size = map.width * BLOCK;
   const cells = buildCells(map);
-  return { size, cells, structures: planStructures(map), runs: buildRuns(cells, size) };
+  const structures = planStructures(map);
+  return {
+    size,
+    cells,
+    structures,
+    skybridges: planSkybridges(structures, map),
+    runs: buildRuns(cells, size),
+  };
 }
 
 const CROWD: Record<ProtestTier, number> = { 1: 18, 2: 38, 3: 62, 4: 90 };
@@ -528,6 +590,30 @@ export function isoState(ledger: Ledger): IsoState {
   const streetFactor = protest.tier ? 1 - protest.tier * 0.1 : 1;
   const cars = Math.round(clamp((14 + people * 34) * econ * powerFactor * streetFactor, 4, 70));
   const walkers = Math.round(clamp((10 + people * 24) * econ, 6, 48));
+  const sectors = ledger.sectors ?? [];
+  let totalEmp = 0;
+  let totalAuto = 0;
+  let transEmp = 0;
+  let transAuto = 0;
+  for (const s of sectors) {
+    const e = Math.max(0, s.employed ?? 0);
+    const a = Math.max(0, s.automatons ?? 0);
+    totalEmp += e;
+    totalAuto += a;
+    if (s.id === "transport") {
+      transEmp += e;
+      transAuto += a;
+    }
+  }
+  const autoShare = totalEmp + totalAuto > 0 ? clamp(totalAuto / (totalEmp + totalAuto), 0, 1) : 0;
+  const transShare =
+    transEmp + transAuto > 0 ? clamp(transAuto / (transEmp + transAuto), 0, 1) : autoShare;
+  const podShare = clamp(Math.max(transShare, autoShare * 0.85), 0, 0.92);
+  const rawDrones =
+    autoShare < 0.05 && totalAuto < 200
+      ? 0
+      : Math.round(clamp((autoShare * 18 + Math.min(4, totalAuto / 8000)) * powerFactor, 1, MAX_DRONES));
+  const dronesCount = blackout > 0.7 ? 0 : Math.min(MAX_DRONES, rawDrones);
   return {
     year: ledger.year,
     blackout,
@@ -538,6 +624,9 @@ export function isoState(ledger: Ledger): IsoState {
     protest,
     cars,
     walkers,
+    autoShare,
+    podShare,
+    drones: dronesCount,
   };
 }
 
@@ -580,15 +669,21 @@ export function crowdSpots(world: IsoWorld, map: CityMapModel, scene: ProtestSce
   }
   const spill = scene.tier >= 3 ? roadCellsNear(world, HALL_TILE.x, HALL_TILE.y, 1) : [];
   const marked: IsoCell[] = [];
+  const autoRoads: IsoCell[] = [];
   for (const tile of map.tiles) {
-    if (!tile.protest) continue;
-    for (const cell of roadCellsNear(world, tile.x, tile.y, 0)) marked.push(cell);
+    if (tile.protest) {
+      for (const cell of roadCellsNear(world, tile.x, tile.y, 0)) marked.push(cell);
+    }
+    if (scene.tier >= 3 && (tile.kind === "data" || (tile.automated && tile.kind !== "empty"))) {
+      for (const cell of roadCellsNear(world, tile.x, tile.y, 0)) autoRoads.push(cell);
+    }
   }
   const spots: Spot[] = [];
   for (let i = 0; i < scene.crowd; i += 1) {
     const roll = rand01("crowd-pool", i);
     let list: IsoCell[];
-    if (marked.length > 0 && roll < 0.22) list = marked;
+    if (autoRoads.length > 0 && roll < 0.34) list = autoRoads;
+    else if (marked.length > 0 && roll < 0.5) list = marked;
     else if (spill.length > 0 && roll < 0.36) list = spill;
     else if (ring.length > 0 && roll < 0.52) list = ring;
     else list = front;
@@ -604,14 +699,24 @@ export function crowdSpots(world: IsoWorld, map: CityMapModel, scene: ProtestSce
   return spots;
 }
 
-/** Barricades and fires sit on the streets next to city hall. */
-export function hotSpots(world: IsoWorld, count: number, salt: string): Spot[] {
+/** Barricades and fires sit on the streets next to city hall, and outside automated buildings in reckless waves. */
+export function hotSpots(world: IsoWorld, count: number, salt: string, map?: CityMapModel): Spot[] {
   if (count <= 0) return [];
   const near = roadCellsNear(world, HALL_TILE.x, HALL_TILE.y, 2);
-  if (near.length === 0) return [];
+  const autoRoads: IsoCell[] = [];
+  if (map) {
+    for (const tile of map.tiles) {
+      if (tile.kind === "data" || (tile.automated && tile.protest)) {
+        for (const cell of roadCellsNear(world, tile.x, tile.y, 0)) autoRoads.push(cell);
+      }
+    }
+  }
+  if (near.length === 0 && autoRoads.length === 0) return [];
   const out: Spot[] = [];
   for (let i = 0; i < count; i += 1) {
-    const cell = near[hash(salt, i) % near.length]!;
+    const useAuto = autoRoads.length > 0 && i % 5 < 2;
+    const pool = useAuto ? autoRoads : near.length > 0 ? near : autoRoads;
+    const cell = pool[hash(salt, i) % pool.length]!;
     out.push({ wx: cell.wx + 0.5, wy: cell.wy + 0.5, seed: hash(salt, "s", i) });
   }
   return out;
@@ -647,6 +752,8 @@ export type Mover = {
   dir: 1 | -1;
   lane: number;
   color: number;
+  /** True for autonomous self-driving pods/trucks. */
+  pod?: boolean;
 };
 
 /** Cars or walkers spread over the streets, deterministic per year and count. */
@@ -656,21 +763,89 @@ export function movers(
   year: number,
   salt: string,
   speed: [number, number],
+  podShare = 0,
 ): Mover[] {
   if (runs.length === 0 || count <= 0) return [];
+  const podCount = Math.round(count * clamp(podShare, 0, 1));
   const out: Mover[] = [];
   for (let i = 0; i < count; i += 1) {
     const run = hash(salt, year, i) % runs.length;
     out.push({
       run,
       offset: rand01(salt, "o", year, i),
-      speed: speed[0] + rand01(salt, "v", i) * (speed[1] - speed[0]),
-      dir: rand01(salt, "d", i) < 0.5 ? 1 : -1,
-      lane: rand01(salt, "l", i),
-      color: hash(salt, "c", i) % 8,
+      speed: speed[0] + rand01(salt, "s", year, i) * (speed[1] - speed[0]),
+      dir: hash(salt, "d", year, i) % 2 === 0 ? 1 : -1,
+      lane: hash(salt, "l", year, i) % 2 === 0 ? 0.3 : 0.7,
+      color: hash(salt, "c", year, i) % 8,
+      pod: i < podCount,
     });
   }
   return out;
+}
+
+export type Drone = {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  alt: number;
+  speed: number;
+  phase: number;
+  kind: "delivery" | "utility";
+};
+
+/**
+ * Bounded airborne drones flying between data centers, docks, commercial blocks and towers.
+ * Capped at `cap` (default MAX_DRONES = 16); later superintelligence endgame can raise the cap.
+ */
+export function drones(
+  world: IsoWorld,
+  map: CityMapModel,
+  count: number,
+  year: number,
+  cap = MAX_DRONES,
+): Drone[] {
+  const n = Math.min(cap, Math.max(0, Math.round(count)));
+  if (n <= 0) return [];
+  const hubs: { wx: number; wy: number }[] = [];
+  const targets: { wx: number; wy: number }[] = [];
+  for (const t of map.tiles) {
+    const wx = t.x * BLOCK + 1;
+    const wy = t.y * BLOCK + 1;
+    if (t.kind === "data" || t.kind === "dock" || t.kind === "hall") hubs.push({ wx, wy });
+    if (t.kind === "house" || t.kind === "shop" || t.kind === "office" || t.kind === "civic") {
+      targets.push({ wx, wy });
+    }
+  }
+  if (hubs.length === 0) hubs.push({ wx: HALL_TILE.x * BLOCK + 1, wy: HALL_TILE.y * BLOCK + 1 });
+  if (targets.length === 0) targets.push({ wx: world.size / 2, wy: world.size / 2 });
+  const out: Drone[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const a = hubs[hash("dr-a", year, i) % hubs.length]!;
+    const b = targets[hash("dr-b", year, i) % targets.length]!;
+    out.push({
+      x0: a.wx,
+      y0: a.wy,
+      x1: b.wx,
+      y1: b.wy,
+      alt: 36 + rand01("dr-alt", year, i) * 34,
+      speed: 0.045 + rand01("dr-sp", year, i) * 0.045,
+      phase: rand01("dr-ph", year, i),
+      kind: i % 3 === 0 ? "utility" : "delivery",
+    });
+  }
+  return out;
+}
+
+export function droneAt(d: Drone, t: number): { wx: number; wy: number; alt: number } {
+  const u = (d.phase + t * d.speed) % 2;
+  const f = u <= 1 ? u : 2 - u;
+  const bob = Math.sin(t * 3.2 + d.phase * 12) * 1.6;
+  return {
+    wx: d.x0 + (d.x1 - d.x0) * f,
+    wy: d.y0 + (d.y1 - d.y0) * f,
+    alt: d.alt + bob,
+  };
 }
 
 /** Position of a mover at time t (seconds): fractional world coords along its street. */
