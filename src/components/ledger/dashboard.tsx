@@ -56,6 +56,13 @@ import { Chronicle } from "@/components/ledger/chronicle";
 import { useGame } from "./use-game";
 import { Modals } from "./modals";
 import { DesktopWindowLayer } from "./desktop-windows";
+import { IntroCutscene } from "./intro-cutscene";
+import {
+  isIntroPending,
+  setIntroPending,
+  shouldShowIntroOnLoad,
+  shouldShowIntroOnNewGame,
+} from "@/lib/sim/intro";
 import { useDesktopMode } from "./use-desktop-mode";
 import { Metric, TabButton } from "./panels/shared";
 import type { Tab } from "./panels/tabs";
@@ -98,6 +105,9 @@ export function Dashboard() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [pickedTile, setPickedTile] = useState<{ x: number; y: number } | null>(null);
+  const [introOpen, setIntroOpen] = useState(false);
+  const introBootCheckedRef = useRef(false);
+  const introNewGameSeenRef = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const footerRef = useRef<HTMLElement>(null);
@@ -108,6 +118,41 @@ export function Dashboard() {
     defaultWindowLayout(FALLBACK_BOUNDS),
   );
   const layoutHydratedRef = useRef(false);
+
+  // New-game intro: play on a brand-new city (or resume one interrupted by a reload), never when a save loads.
+  useEffect(() => {
+    if (!game.ready || game.savedOnLoad == null || introBootCheckedRef.current) return;
+    introBootCheckedRef.current = true;
+    introNewGameSeenRef.current = 0;
+    if (shouldShowIntroOnLoad(isIntroPending(), game.savedOnLoad)) {
+      setIntroPending(true);
+      setIntroOpen(true);
+    }
+  }, [game.ready, game.savedOnLoad]);
+
+  // A new game started from the charter picker (one of the three presets): always play the intro.
+  useEffect(() => {
+    if (!introBootCheckedRef.current) return;
+    if (game.newGameCount === introNewGameSeenRef.current) return;
+    introNewGameSeenRef.current = game.newGameCount;
+    if (shouldShowIntroOnNewGame()) {
+      setIntroPending(true);
+      setIntroOpen(true);
+    }
+  }, [game.newGameCount]);
+
+  const closeIntro = useCallback(() => {
+    setIntroPending(false);
+    setIntroOpen(false);
+  }, []);
+
+  const replayIntro = useCallback(() => {
+    playClick();
+    setMenuOpen(false);
+    setSheetOpen(false);
+    setIntroPending(true);
+    setIntroOpen(true);
+  }, []);
 
   // The map controls sit between the status bar and the Advance bar, so tell the map how tall they are.
   useEffect(() => {
@@ -215,7 +260,7 @@ export function Dashboard() {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || introOpen) return;
       if (desktopMode) {
         if (sheetOpen) setSheetOpen(false);
         else {
@@ -230,7 +275,7 @@ export function Dashboard() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [desktopMode, menuOpen, sheetOpen, tab, game, windowLayout, closeDesktopWindow]);
+  }, [desktopMode, menuOpen, sheetOpen, tab, game, windowLayout, closeDesktopWindow, introOpen]);
 
   const costs = programCosts(ledger.population, Math.max(0, ledger.laborForce - ledger.employed));
   const stability = Math.round(ledger.stability);
@@ -601,6 +646,15 @@ export function Dashboard() {
 
           <button
             type="button"
+            className="mt-1 min-h-10 rounded-xl border border-white/15 bg-[#10141c]/55 px-3 text-left text-sm font-semibold text-foreground/85 transition-colors hover:bg-white/10"
+            data-testid="menu-replay-intro"
+            onClick={replayIntro}
+          >
+            Replay intro
+          </button>
+
+          <button
+            type="button"
             className="mt-1 flex min-h-10 items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#10141c]/60 px-3 text-sm font-semibold text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
             data-testid="menu-reset-layout"
             onClick={resetDesktopLayout}
@@ -911,6 +965,14 @@ export function Dashboard() {
                     >
                       Load game
                     </button>
+                    <button
+                      type="button"
+                      className="min-h-12 rounded-xl border border-white/15 bg-[#10141c]/55 px-3 text-left px-4 text-base font-semibold text-foreground/85 transition-colors hover:bg-white/10"
+                      data-testid="menu-replay-intro"
+                      onClick={replayIntro}
+                    >
+                      Replay intro
+                    </button>
                     <div
                       className="grid grid-cols-2 gap-2 pt-1"
                       onClick={(event) => {
@@ -989,7 +1051,7 @@ export function Dashboard() {
               type="button"
               className="flex min-h-16 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-accent-foreground"
               data-testid="advance"
-              disabled={game.simulating || game.fallen}
+              disabled={game.simulating || game.fallen || introOpen}
               onClick={game.advanceYear}
             >
               <span className="text-lg font-semibold">
@@ -1013,6 +1075,8 @@ export function Dashboard() {
           </div>
         </footer>
       </div>
+
+      {introOpen ? <IntroCutscene onClose={closeIntro} /> : null}
 
       <Modals game={game} stability={stability} word={word} />
     </div>

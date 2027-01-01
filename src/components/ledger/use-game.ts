@@ -60,6 +60,10 @@ export function useGame() {
   const [ready, setReady] = useState(false);
   const [dispatch, setDispatch] = useState<{ year: number; story: ProtestDispatch } | null>(null);
   const [ruinsOpen, setRuinsOpen] = useState(false);
+  // Whether a saved city was in storage when the page loaded (read before auto-save writes one).
+  const [savedOnLoad, setSavedOnLoad] = useState<boolean | null>(null);
+  // Counts new games started from the charter picker, so the intro can react.
+  const [newGameCount, setNewGameCount] = useState(0);
   const simTimer = useRef<number | null>(null);
   const ledgerRef = useRef(ledger);
   ledgerRef.current = ledger;
@@ -68,6 +72,7 @@ export function useGame() {
 
   useEffect(() => {
     const saved = loadLedger();
+    setSavedOnLoad(saved != null);
     if (saved) {
       setLedger(saved);
       const story = protestDispatch(saved);
@@ -203,6 +208,7 @@ export function useGame() {
     setRuinsOpen(false);
     setTab("figures");
     setConfirming(false);
+    setNewGameCount((count) => count + 1);
   }
 
   function loadSlot(slot: CitySave) {
@@ -241,6 +247,8 @@ export function useGame() {
     dispatch,
     ruinsOpen,
     setRuinsOpen,
+    savedOnLoad,
+    newGameCount,
     fallen,
     dismissProtest,
     advanceYear,
