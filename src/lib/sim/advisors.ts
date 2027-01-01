@@ -23,6 +23,11 @@ import {
   MAX_AUTO_LOANS,
   TAX_ANGER_FADE,
   asHomebuild,
+  asCulture,
+  CULTURE,
+  ATTRACT_STABILITY_MIN,
+  cultureCost,
+  cultureYearOf,
   asShortYears,
   crewsSummary,
   crowdingPenalty,
@@ -638,6 +643,21 @@ function housedText(row: { demand: number; housed: number }): string {
   return "" + Math.round(pct) + "%";
 }
 
+/** Stage 2 step 4: Culture & Leisure, what it draws and what it costs. */
+function cultureText(ledger: Ledger): string {
+  const year = cultureYearOf(ledger.policies, ledger.migration);
+  const cola = (ledger.priceIndex ?? 100) / 100;
+  if (year.mode === "off") {
+    const parks = formatMarks(cultureCost({ culture: "some" }, ledger.population) * cola);
+    const hub = formatMarks(cultureCost({ culture: "big" }, ledger.population) * cola);
+    return `Culture & Leisure is off. Parks & Arts costs ${parks} a year and draws up to 0.25% more people a year; the Cultural Hub costs ${hub} and draws up to 0.50%. Each needs 1 Build crew only while it is being set up, then money only. Both work best while stability is at least 65.`;
+  }
+  const cost = formatMarks(cultureCost({ culture: year.mode }, ledger.population) * cola);
+  const setup = year.crews > 0 ? "being set up, using 1 Build crew this year" : "open, upkeep is money only";
+  const calm = ledger.stability >= ATTRACT_STABILITY_MIN ? "" : " Stability is below 65, so it is not drawing newcomers right now.";
+  return `${CULTURE[year.mode].name} is ${setup}, at ${Math.round(year.ramp * 100)}% of its full effect, for ${cost} a year.${calm}`;
+}
+
 /** Stage 2 step 3: empty homes and what they do to prices and building. */
 function vacancyText(housing: HousingBrackets): string {
   const pct = housing.stock > 0 ? (housing.vacant / housing.stock) * 100 : 0;
@@ -681,6 +701,8 @@ export function urbanPlannerAdvice(ledger: Ledger): UrbanPlannerAdvice {
     }
     tips.push(buildLever(ledger, housing) + vacancyText(housing));
   }
+  // Stage 2 step 4: Culture & Leisure note rides on the last housing tip, so Elena still shows at most 2 tips.
+  tips[tips.length - 1] = tips[tips.length - 1] + " " + cultureText(ledger);
   return {
     id: "urban",
     name: URBAN_PLANNER_NAME,

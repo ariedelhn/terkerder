@@ -55,6 +55,13 @@ import {
 } from "./housing-brackets.ts";
 import { retrainSetupBill, retrainWasBuilt } from "./welfare.ts";
 import {
+  CULTURE,
+  cultureCost,
+  cultureStability,
+  cultureYearOf,
+  populationChange,
+} from "./attraction.ts";
+import {
   asAi,
   enactedTechMap,
   freshTechs,
@@ -75,7 +82,7 @@ import {
 } from "./industry.ts";
 import { coverOverdraft, debtOf, earlyDebtLabel, loanLabels, serviceLoans } from "./loans.ts";
 import { clamp, ramp } from "./math.ts";
-import { asHomebuild, asPolice, asPublicHiring, asTaxBand, asWorksOffice } from "./normalize.ts";
+import { asCulture, asHomebuild, asPolice, asPublicHiring, asTaxBand, asWorksOffice } from "./normalize.ts";
 import { ensureTrail, snapshot } from "./opening.ts";
 import { cleanPolicies, dealOf, incomeRate, taxBrackets, taxChange } from "./policies.ts";
 import { project } from "./projection.ts";
@@ -128,32 +135,7 @@ import {
 } from "./utilities.ts";
 
 export function nextPopulation(state: Ledger): number {
-  const u = state.unemployment;
-  let growth = 0.0035;
-  growth += (state.stability - OPEN_STABILITY) * 0.00009;
-  growth -= Math.max(0, u - 0.08) * 0.05;
-  if (u < 0.07) growth += 0.002;
-  // Open gates draw people looking for work; word of a jobless city travels and the flow dries up.
-  if (state.policies.gates === "open") growth += 0.008 * clamp(1 - (u - 0.08) / 0.1, 0, 1);
-  if (state.policies.gates === "tight") growth -= 0.005;
-  // A high tax on the wealthy pushes some firms and high earners out; open gates make leaving easy.
-  if (taxBrackets(state.policies).rich === "high") {
-    growth -= 0.003;
-    if (state.policies.gates === "open") growth -= 0.003;
-  }
-  if (state.realWage > 43_000) growth += 0.001;
-  growth += yearForces(state.year + 1).migration;
-  const water = state.covers?.water ?? 1;
-  if (water < 1) growth -= (1 - water) * 0.015;
-  // Crowded homes or bracket shortages keep newcomers away and push some residents out (merged, no double-count).
-  const hbPop = housingBracketsOf(state);
-  const popShortImpact = housingShortageImpact(
-    hbPop,
-    asHousingShortYears(state.migration?.housingShortYears),
-  );
-  growth -= Math.max(Math.max(0, housingPressure(state) - 1) * 0.1, popShortImpact.popOutflow);
-  growth = clamp(growth, -0.02, 0.022);
-  return clamp(Math.round(state.population * (1 + growth)), 12_000, 5_000_000);
+  return populationChange(state).population;
 }
 
 function holdTechs(state: Ledger): Record<TechId, TechState> {
@@ -191,6 +173,16 @@ function statuteLabels(state: Ledger, nextTechs: Record<TechId, TechState>): str
         : mode === "big"
           ? "Big home building began"
           : "Home building began",
+    );
+  }
+  if (asCulture(prev.culture) !== asCulture(next.culture)) {
+    const mode = asCulture(next.culture);
+    labels.push(
+      mode === "off"
+        ? "Culture & Leisure ended"
+        : mode === "big"
+          ? "Cultural Hub begun: 1 Build crew for each of its first 2 years"
+          : "Parks & Arts begun: 1 Build crew for its first year",
     );
   }
   if (asWorksOffice(prev.worksOffice) !== asWorksOffice(next.worksOffice)) {
@@ -261,11 +253,12 @@ function statuteLabels(state: Ledger, nextTechs: Record<TechId, TechState>): str
 
 function settle(
   state: Ledger,
-  policies: Policies,
+  policiesIn: Policies,
   techsIn: Record<TechId, TechState>,
   book: boolean,
   blockCheapSolar = false,
 ): Ledger {
+  let policies = policiesIn;
   const industry0 = asIndustry(state.industry, state.techs, asAi(state.ai).adoption);
   // The real close applies the chosen stances; the shadow city keeps the stances in force before the change.
   const stanceNow = book ? industry0.stance : industry0.enactedStance;
@@ -283,7 +276,8 @@ function settle(
     ? stepped
     : { ...stepped, stance: { ...industry0.stance }, civic: { ...industry0.civic } };
   const techs = mirrorTechs(techsIn, industry);
-  const population = nextPopulation({ ...state, policies });
+  const popChange = populationChange({ ...state, policies });
+  const population = popChange.population;
   const newTechNames = TECHS.filter(
     (tech) => state.techs[tech.id].activeYears === 0 && techs[tech.id].activeYears === 1,
   ).map((tech) => tech.name);
@@ -432,6 +426,8 @@ function settle(
   const migration0 = asMigration(state.migration, state.population, state.policies.gates);
   // Retraining setup (stage 2 step 3): a one-time cost the first time it is switched on.
   const retrainBuiltBefore = retrainWasBuilt(migration0, state.enacted);
+  // Culture & Leisure (stage 2 step 4): setup progress at the start of this year.
+  const cultureNow = cultureYearOf(policies, migration0);
   const retrainBill = retrainSetupBill(
     Boolean(state.enacted?.retrain),
     Boolean(policies.retrain),
@@ -514,6 +510,7 @@ function settle(
     automationSubsidies: money.subsidy + money.modernization,
     utilitiesAuto: pilotBill.setup + pilotBill.fees,
     retrainSetup: retrainBill.cost,
+    cultureCost: cultureCost(policies, population),
     prevHouseholds: {
       sectors: state.sectors,
       spend: state.spend,
@@ -534,6 +531,7 @@ function settle(
       constructionJobs: book ? constructionJobs(projects0, techs) : 0,
       programSlowdown: Math.min(0.45, damage.buildSlowdown + (protest && damage.buildSlowdown === 0 ? 0.15 : 0)),
       crime: state.crime,
+      culture: { mode: cultureNow.mode, ramp: cultureNow.ramp },
     },
   });
   let withCrews = econ;
@@ -548,9 +546,15 @@ function settle(
   let finalEnergy = priced;
   let researchFunded = researchCost > 0;
   let austerity: string[] = [];
+  let cultureLapsed = false;
   if (treasury < 0) {
     const trimmed = trimDiscretionary(withCrews.spend, -treasury);
     austerity = trimmed.cut;
+    if ((withCrews.spend.culture ?? 0) > 0 && (trimmed.spend.culture ?? 0) < (withCrews.spend.culture ?? 0)) {
+      // The city could not fund Culture & Leisure: it lapses, and starting it again later needs its setup crews again.
+      cultureLapsed = true;
+      policies = { ...policies, culture: "off" };
+    }
     const pausedBuild =
       withCrews.spend.construction > 0 && trimmed.spend.construction < withCrews.spend.construction;
     if (pausedBuild) {
@@ -601,10 +605,13 @@ function settle(
     realWage: withCrews.realWage,
   });
   const housingShortYears = nextHousingShortYears(yearHousing, migration.housingShortYears);
+  const cultureAfter = cultureLapsed ? { mode: "off" as const, years: 0 } : cultureNow;
   const finalMigration = {
     ...migration,
     housingShortYears,
     retrainBuilt: retrainBuiltBefore || Boolean(policies.retrain),
+    cultureMode: cultureAfter.mode,
+    cultureYears: cultureAfter.mode === "off" ? 0 : cultureNow.years + 1,
   };
   const shortImpact = housingShortageImpact(yearHousing, housingShortYears);
   const crime = clamp(
@@ -659,6 +666,7 @@ function settle(
       taken: rescue.taken.length,
       debt: debtOf(loans),
       austerity: austerity.length > 0,
+      culture: cultureLapsed ? 0 : cultureStability(cultureNow),
       police: police.stability,
       housingShortage: housingShortagePart,
       crowding: crowdingRentPart,
@@ -717,6 +725,12 @@ function settle(
             ]
           : []),
         ...(austerity.length > 0 ? ["Austerity"] : []),
+        ...(cultureLapsed ? ["Culture & Leisure lapsed: the city could not fund it"] : []),
+        ...(cultureLapsed
+          ? []
+          : cultureNow.mode !== "off" && cultureNow.years + 1 === CULTURE[cultureNow.mode].setupYears
+            ? [CULTURE[cultureNow.mode].name + " opened: upkeep is money only from now on"]
+            : []),
       ]
     : [];
   const built: Ledger = {
@@ -769,6 +783,7 @@ function settle(
     livingBasket: Math.round(yearBasket.total),
     joblessSupport: Math.round(joblessSupport),
     stabilityBreakdown,
+    ...(book ? { populationBreakdown: popChange.breakdown } : {}),
     bulletin: book
       ? writeBulletin(state, nextView, newTechNames, {
           protest,
@@ -1207,6 +1222,8 @@ function nextStability(
     taken: number;
     debt: number;
     austerity?: boolean;
+    /** Culture & Leisure stability gain (stage 2 step 4). */
+    culture?: number;
     social?: number;
     police?: number;
     housingShortage?: number;
@@ -1276,6 +1293,7 @@ function nextStability(
   }
   if (prev.policies.ownership === "citizens" && econ.profit > 0) add("programs", 2.4);
   if (prev.policies.works) add("programs", 1.1);
+  if (fiscal.culture) add("programs", fiscal.culture);
   const anyLive = TECHS.some((tech) => techs[tech.id].activeYears > 0);
   if (prev.policies.retrain && anyLive) add("programs", 1.6);
   if (deal === "offramp" && !prev.policies.retrain) add("programs", 1.2);

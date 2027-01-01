@@ -6,7 +6,7 @@ import {
   TAX_HIKE_ANGER,
 } from "./constants.ts";
 import { asSupportAmount, DIVIDEND_MAX, STIPEND_MAX } from "./cost-of-living.ts";
-import { asHomebuild, asOwnership, asPolice, asPublicHiring, asTaxBand, asWorksOffice } from "./normalize.ts";
+import { asCulture, asHomebuild, asOwnership, asPolice, asPublicHiring, asTaxBand, asWorksOffice } from "./normalize.ts";
 import type { Bracket, FirmDeal, Policies, TaxBand } from "./types.ts";
 
 export function taxBrackets(
@@ -87,6 +87,8 @@ export function cleanPolicies(raw: Policies): Policies {
     police: asPolice(raw.police),
     worksOffice: asWorksOffice(raw.worksOffice),
   };
+  // Culture & Leisure (stage 2 step 4): only kept when set, so older policies stay exactly as they were.
+  if (raw.culture !== undefined) cleaned.culture = asCulture(raw.culture);
   // Amounts are only kept when valid, so older policies stay exactly as they were.
   const stipendAmount = asSupportAmount(raw.stipendAmount, STIPEND_MAX);
   const dividendAmount = asSupportAmount(raw.dividendAmount, DIVIDEND_MAX);

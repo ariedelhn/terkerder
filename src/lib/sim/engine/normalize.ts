@@ -1,4 +1,4 @@
-import type { Homebuild, Ownership, Police, PublicHiring, TaxBand, WorksOffice } from "./types.ts";
+import type { CultureLeisure, Homebuild, Ownership, Police, PublicHiring, TaxBand, WorksOffice } from "./types.ts";
 
 /** Missing or damaged ownership falls back to firms so the books stay numeric. */
 export function asOwnership(value: unknown): Ownership {
@@ -10,6 +10,10 @@ export function asTaxBand(value: unknown, fallback: TaxBand = "mid"): TaxBand {
 }
 
 export function asHomebuild(value: unknown): Homebuild {
+  return value === "some" || value === "big" ? value : "off";
+}
+
+export function asCulture(value: unknown): CultureLeisure {
   return value === "some" || value === "big" ? value : "off";
 }
 

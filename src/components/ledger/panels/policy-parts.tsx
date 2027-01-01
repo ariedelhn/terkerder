@@ -19,6 +19,7 @@ export function Outlay({ ledger }: { ledger: Ledger }) {
     ["Firms paid · retraining", ledger.firmPaid?.retrain ?? 0],
     ["Firms paid · dividend", ledger.firmPaid?.dividend ?? 0],
     ["Home building", ledger.spend.homes ?? 0],
+    ["Culture & Leisure", ledger.spend.culture ?? 0],
     ["Public hiring", ledger.spend.publicJobs ?? 0],
     ["Automation subsidies", ledger.spend.automationSubsidies ?? 0],
     ["Utilities autopilot", ledger.spend.utilitiesAuto ?? 0],

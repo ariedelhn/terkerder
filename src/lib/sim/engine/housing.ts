@@ -22,7 +22,7 @@ import {
   housingByBracket,
   type HousingBrackets,
 } from "./housing-brackets.ts";
-import { asHomebuild, finiteOr } from "./normalize.ts";
+import { asCulture, asHomebuild, finiteOr } from "./normalize.ts";
 import type { Gates, Ledger, MigrationState, Policies, TechId, TechState } from "./types.ts";
 
 export function openingMigration(pop: number): MigrationState {
@@ -58,6 +58,10 @@ export function asMigration(raw: unknown, pop: number, gates: Gates): MigrationS
     socialHousing: clamp(Math.round(finiteOr(value.socialHousing, 0)), 0, housing),
     housingShortYears: asHousingShortYears(value.housingShortYears),
     ...(typeof value.retrainBuilt === "boolean" ? { retrainBuilt: value.retrainBuilt } : {}),
+    ...(value.cultureMode !== undefined ? { cultureMode: asCulture(value.cultureMode) } : {}),
+    ...(typeof value.cultureYears === "number" && Number.isFinite(value.cultureYears)
+      ? { cultureYears: Math.max(0, Math.round(value.cultureYears)) }
+      : {}),
   };
 }
 
@@ -206,5 +210,7 @@ export function nextMigration(
     socialHousing,
     housingShortYears: asHousingShortYears(prev.housingShortYears),
     ...(typeof prev.retrainBuilt === "boolean" ? { retrainBuilt: prev.retrainBuilt } : {}),
+    ...(prev.cultureMode !== undefined ? { cultureMode: asCulture(prev.cultureMode) } : {}),
+    ...(typeof prev.cultureYears === "number" ? { cultureYears: prev.cultureYears } : {}),
   };
 }

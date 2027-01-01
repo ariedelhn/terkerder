@@ -96,6 +96,7 @@ export function CrewsBar({ ledger }: { ledger: Ledger }) {
   if (crews.bySource.plants > 0) uses.push(`Plants ${crews.bySource.plants}`);
   if (crews.bySource.rollouts > 0) uses.push(`Rollouts ${crews.bySource.rollouts}`);
   if (crews.bySource.homebuild > 0) uses.push(`Homes ${crews.bySource.homebuild}`);
+  if ((crews.bySource.culture ?? 0) > 0) uses.push(`Culture setup ${crews.bySource.culture}`);
 
   return (
     <section

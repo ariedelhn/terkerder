@@ -17,6 +17,7 @@ import { HousingBracketView } from "./housing-chart";
 import { bookChartRows, chartRows, jobsGapRows, latestGap, statuteGroups, type SeriesId } from "@/lib/sim/trends";
 import { KpiChart } from "./kpi-chart";
 import { WhyMovedPanel } from "./why-moved";
+import { PopulationMovedPanel } from "./population-moved";
 import {
   CHART_GROUPS,
   KPI_SPECS,
@@ -129,6 +130,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
   const [kpiId, setKpiId] = useState<KpiId | null>(null);
   const [group, setGroup] = useState<ChartGroupId>("jobs");
   const [whyYear, setWhyYear] = useState<number | null>(null);
+  const [popYear, setPopYear] = useState<number | null>(null);
   const quiet = useQuietMotion();
   useEffect(() => setMounted(true), []);
 
@@ -399,14 +401,16 @@ export function Trends({ ledger }: { ledger: Ledger }) {
               data={books ? bookRows : chartRowsView}
               margin={{ top: 8, right: 4, left: 0, bottom: 0 }}
               onClick={
-                series.id === "stability"
+                series.id === "stability" || series.id === "population"
                   ? (state: { activeLabel?: string | number }) => {
                       const year = Number(state?.activeLabel);
-                      if (Number.isFinite(year)) setWhyYear(year);
+                      if (!Number.isFinite(year)) return;
+                      if (series.id === "stability") setWhyYear(year);
+                      else setPopYear(year);
                     }
                   : undefined
               }
-              style={series.id === "stability" ? { cursor: "pointer" } : undefined}
+              style={series.id === "stability" || series.id === "population" ? { cursor: "pointer" } : undefined}
             >
               <CartesianGrid vertical={false} stroke="var(--color-border)" />
               <XAxis
@@ -440,8 +444,8 @@ export function Trends({ ledger }: { ledger: Ledger }) {
                 cursor={{ stroke: "var(--color-border)" }}
                 wrapperStyle={{ background: "transparent", border: "none", padding: 0, boxShadow: "none" }}
               />
-              {series.id === "stability" && whyYear != null ? (
-                <ReferenceLine x={String(whyYear)} stroke="var(--color-accent)" strokeWidth={1.5} />
+              {(series.id === "stability" && whyYear != null) || (series.id === "population" && popYear != null) ? (
+                <ReferenceLine x={String(series.id === "stability" ? whyYear : popYear)} stroke="var(--color-accent)" strokeWidth={1.5} />
               ) : null}
               {marks.map((year) => (
                 <ReferenceLine
@@ -527,6 +531,10 @@ export function Trends({ ledger }: { ledger: Ledger }) {
 
       {series.id === "stability" ? (
         <WhyMovedPanel history={ledger.history} year={whyYear} onYear={setWhyYear} />
+      ) : null}
+
+      {series.id === "population" ? (
+        <PopulationMovedPanel history={ledger.history} year={popYear} onYear={setPopYear} />
       ) : null}
 
       {groups.length > 0 ? (

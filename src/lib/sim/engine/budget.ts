@@ -70,6 +70,7 @@ export function spendTotal(spend: SpendParts): number {
     (spend.police ?? 0) +
     (spend.homes ?? 0) +
     (spend.worksOffice ?? 0) +
+    (spend.culture ?? 0) +
     (spend.automationSubsidies ?? 0) +
     (spend.utilitiesAuto ?? 0) -
     (spend.civicSavings ?? 0)
@@ -86,6 +87,7 @@ export function trimDiscretionary(
   let left = Math.max(0, need);
   const order: readonly { key: keyof SpendParts; label: string }[] = [
     { key: "research", label: "Research paused" },
+    { key: "culture", label: "Culture & Leisure lapsed: the city could not fund it" },
     { key: "homes", label: "Home building paused" },
     { key: "construction", label: "Plant construction paused" },
     { key: "dividend", label: "Dividend suspended" },

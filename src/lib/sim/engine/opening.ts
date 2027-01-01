@@ -237,6 +237,7 @@ export function snapshot(state: Ledger): YearMark {
     incomeReplacement: state.incomeReplacement,
     ...livingMark(state),
     stabilityBreakdown: state.stabilityBreakdown,
+    ...(state.populationBreakdown ? { populationBreakdown: state.populationBreakdown } : {}),
   };
 }
 

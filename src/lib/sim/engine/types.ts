@@ -9,6 +9,8 @@ export type TaxBand = keyof typeof TAX_RATES;
 export type Bracket = "rich" | "middle" | "poor";
 
 export type Homebuild = "off" | "some" | "big";
+/** Culture & Leisure program (stage 2 step 4). */
+export type CultureLeisure = "off" | "some" | "big";
 
 export type WorksOffice = "standard" | "expanded" | "major";
 
@@ -103,6 +105,10 @@ export type MigrationState = {
   housingShortYears?: Record<Bracket, number>;
   /** Retraining centers have been set up (setup cost paid). Missing on older saves. */
   retrainBuilt?: boolean;
+  /** Culture & Leisure program that has been running. Missing on older saves. */
+  cultureMode?: CultureLeisure;
+  /** Funded years completed for that Culture & Leisure program. Missing on older saves. */
+  cultureYears?: number;
 };
 
 export type Policies = {
@@ -143,6 +149,8 @@ export type Policies = {
   police: Police;
   /** Public works department size: adds Build crews each year. Missing on older saves: standard. */
   worksOffice?: WorksOffice;
+  /** Culture & Leisure: parks, arts, tourism. Missing on older saves: off. */
+  culture?: CultureLeisure;
 };
 
 export type TechState = { on: boolean; activeYears: number };
@@ -305,6 +313,8 @@ export type SpendParts = {
   automationSubsidies?: number;
   /** One-time retraining setup (or restart) cost, included in retrain. Missing on older saves. */
   retrainSetup?: number;
+  /** Culture & Leisure yearly cost (stage 2 step 4). Missing on older saves. */
+  culture?: number;
   /** Utilities autopilot setup and yearly fees. Missing on older saves. */
   utilitiesAuto?: number;
   /**
@@ -413,6 +423,8 @@ export type CrewsSummary = {
     plants: number;
     rollouts: number;
     homebuild: number;
+    /** Culture & Leisure setup crews. Missing on older summaries: 0. */
+    culture?: number;
   };
 };
 
@@ -455,6 +467,29 @@ export type StabilityBreakdown = {
   /** Amount clipped by yearly caps, 0..100 bounds, and integer rounding. */
   clamp: number;
 };
+
+/** Yearly population change by driver (stage 2 step 4), in people. */
+export type PopulationBreakdown = {
+  from: number;
+  to: number;
+  parts: { key: PopulationDriverKey; value: number }[];
+};
+
+export type PopulationDriverKey =
+  | "births"
+  | "jobs"
+  | "gates"
+  | "taxes"
+  | "stability"
+  | "qualityOfLife"
+  | "housing"
+  | "culture"
+  | "publicHiring"
+  | "countryside"
+  | "water"
+  | "world"
+  | "diminishing"
+  | "limits";
 
 export type YearMark = {
   year: number;
@@ -525,6 +560,8 @@ export type YearMark = {
   joblessSupport?: number;
   /** Yearly stability driver breakdown (roadmap #10). Missing on opening census and older saved years. */
   stabilityBreakdown?: StabilityBreakdown;
+  /** Yearly population change by driver (stage 2 step 4). Missing on opening census and older saved years. */
+  populationBreakdown?: PopulationBreakdown;
 };
 
 export type AiState = {
@@ -638,6 +675,8 @@ export type Ledger = {
   joblessSupport?: number;
   /** Latest closed year's stability driver breakdown (roadmap #10). Missing on opening census and older saves. */
   stabilityBreakdown?: StabilityBreakdown;
+  /** Yearly population change by driver (stage 2 step 4). Missing on older saves. */
+  populationBreakdown?: PopulationBreakdown;
   bulletin: string;
   hasClosedYear: boolean;
   deltas: {
@@ -750,6 +789,8 @@ export type DemandExtra = {
   programSlowdown?: number;
   /** Prior year's crime index (0..100). High crime (>20) slows private job creation. */
   crime?: number;
+  /** Culture & Leisure program and benefit ramp this year (stage 2 step 4). */
+  culture?: { mode: CultureLeisure; ramp: number };
 };
 
 export type Demand = {

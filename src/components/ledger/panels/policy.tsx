@@ -6,6 +6,11 @@ import {
   asWorksOffice,
   crewsSummary,
   homebuildCrews,
+  asCulture,
+  cultureCost,
+  cultureCrews,
+  cultureYearOf,
+  CULTURE,
   WORKS_OFFICE,
   worksOfficeCost,
   BRACKET_RATES,
@@ -58,6 +63,8 @@ export function PolicyList({
   const taxAnger = ledger.unrest.taxAnger ?? 0;
   const pollution = pollutionIndex(ledger);
   const homebuild = asHomebuild(ledger.policies.homebuild);
+  const culture = asCulture(ledger.policies.culture);
+  const cultureNow = cultureYearOf(ledger.policies, ledger.migration);
   const worksOffice = asWorksOffice(ledger.policies.worksOffice);
   const cola = (ledger.priceIndex ?? 100) / 100;
   const crewsNow = crewsSummary(ledger);
@@ -182,6 +189,36 @@ export function PolicyList({
         {machineBuilders
           ? "Site machines are on: prefab and robot builders make it about half the cost and half again as fast."
           : "Automating Housing (prefab and robot builders) makes it cheaper and faster."}
+      </p>
+
+      <ChoiceGroup label="Culture & Leisure">
+        {(["off", "some", "big"] as const).map((id) => {
+          const setup = id === "off" ? 0 : CULTURE[id].setupYears;
+          return (
+            <Choice
+              key={id}
+              pressed={culture === id}
+              title={id === "off" ? "Off" : CULTURE[id].name}
+              detail={
+                id === "off"
+                  ? "No program"
+                  : `${formatMarks(cultureCost({ culture: id }, ledger.population) * cola)}/yr · ${setup === 1 ? "1 crew to start" : `1 crew × ${setup} yr to start`}`
+              }
+              onClick={() => onPolicy("culture", id)}
+            />
+          );
+        })}
+      </ChoiceGroup>
+      <p className="-mt-2 text-sm text-muted-foreground" data-testid="culture-note">
+        Parks, arts, tourism, and events are paid for by the city and staffed by city workers. A Build
+        crew is only needed to get a program started: Parks &amp; Arts takes 1 crew in its first year,
+        the Cultural Hub 1 crew in each of its first 2 years. After that, upkeep is money only. The
+        benefit grows while the program is being set up. Parks &amp; Arts draws up to 0.25% more
+        people a year and the Cultural Hub up to 0.50%, while stability is at least 65. If the city
+        cannot pay the upkeep, the program lapses.
+        {culture !== "off"
+          ? ` Now: ${CULTURE[culture].name}, ${Math.round(cultureNow.ramp * 100)}% of its full effect${cultureNow.crews > 0 ? ", being set up (1 Build crew this year)" : ", upkeep only"}.`
+          : ""}
       </p>
 
       <ChoiceGroup label="Public works office">

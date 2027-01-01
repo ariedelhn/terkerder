@@ -48,6 +48,7 @@ import type {
 } from "./types.ts";
 import { asPlant, plantJobs } from "./utilities.ts";
 import { policeStaffFactor } from "./welfare.ts";
+import { cultureJobs } from "./attraction.ts";
 
 export function blankAdoption(): Record<SectorId, number> {
   return {
@@ -573,6 +574,12 @@ export function desiredSlots(
     if (sector.id === "education" && policies.works) slots += 300 * people;
     if (sector.id === "government" && trainsNow(policies)) slots += 420 * people * trainRamp;
     if (sector.id === "law") slots *= policeStaff;
+    // Culture & Leisure staff: parks, arts, tourism, and events (stage 2 step 4).
+    if (sector.id === "services" && extra?.culture && extra.culture.mode !== "off")
+      slots += cultureJobs(
+        { mode: extra.culture.mode, years: 0, ramp: extra.culture.ramp, crews: 0 },
+        pop,
+      );
     if (PRIVATE_SECTORS.has(sector.id) && crowdOut > 0) slots *= 1 - crowdOut;
     if (PRIVATE_SECTORS.has(sector.id)) slots *= investorFlight * crimeJobDrag;
     slots += (ownMachines[index] ?? 0) * 0.02;

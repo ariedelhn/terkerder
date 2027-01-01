@@ -178,7 +178,9 @@ test("while live, manual staging builds automated plants", () => {
 });
 
 test("autopilot builds when projected cover falls below 15% spare, and not before", () => {
-  let s = rich(openingState("census"));
+  // Stage 2 step 4: poor quality of life now pushes residents out, so the old 72,000 start shrinks
+  // faster than water gets tight. A bigger start (90,000) still grows into the water limit.
+  let s = rich({ ...openingState("census"), population: 90_000 });
   s = setUtilityAutopilot(s, "water", true);
   s = advance(advance(s));
   let built = false;

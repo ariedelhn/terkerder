@@ -72,6 +72,7 @@ import { asOwnership, asPolice, asTaxBand } from "./normalize.ts";
 import { dealOf, incomeRate, taxBrackets, trainsNow } from "./policies.ts";
 import { nextPriceIndex, nextWageScale, yearInflation } from "./prices.ts";
 import type {
+  CultureLeisure,
   DemandBook,
   DemandExtra,
   FirmPaid,
@@ -164,6 +165,10 @@ export function project(args: {
   utilitiesAuto?: number;
   /** One-time retraining setup or restart cost this year, census coins (scaled by prices here). */
   retrainSetup?: number;
+  /** Culture & Leisure yearly cost at census prices (stage 2 step 4). */
+  cultureCost?: number;
+  /** Culture & Leisure program and benefit ramp this year, for its service jobs. */
+  culture?: { mode: CultureLeisure; ramp: number };
   /**
    * Last year's closed books, for spending power (roadmap #4). Spending power follows last year's
    * household income, so profit, dividend and demand cannot loop inside one year.
@@ -420,6 +425,7 @@ export function project(args: {
       ),
       homes: Math.round(homebuildCost(args.policies, args.pop, args.techs) * cola),
       worksOffice: Math.round(worksOfficeCost(args.policies, args.pop) * cola),
+      culture: Math.round((args.cultureCost ?? 0) * cola),
       automationSubsidies: Math.round(args.automationSubsidies ?? 0),
       utilitiesAuto: Math.round((args.utilitiesAuto ?? 0) * cola),
       civicSavings: Math.max(

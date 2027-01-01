@@ -196,7 +196,7 @@ export function spendGroups(spend: SpendParts): SpendGroups {
     utilities: spend.services + (spend.utilitiesAuto ?? 0) - (spend.civicSavings ?? 0),
     support: spend.stipend + spend.dividend,
     jobs: spend.works + spend.retrain + (spend.publicJobs ?? 0) + (spend.automationSubsidies ?? 0),
-    building: spend.construction + (spend.homes ?? 0) + (spend.research ?? 0),
+    building: spend.construction + (spend.homes ?? 0) + (spend.research ?? 0) + (spend.culture ?? 0),
     debt: spend.interest + spend.principal,
   };
 }

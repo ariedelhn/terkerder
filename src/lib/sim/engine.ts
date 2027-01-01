@@ -76,6 +76,9 @@ export type {
   TaxBand,
   Bracket,
   Homebuild,
+  CultureLeisure,
+  PopulationDriverKey,
+  PopulationBreakdown,
   Gates,
   CharterId,
   SectorId,
@@ -117,6 +120,7 @@ export {
   asOwnership,
   asTaxBand,
   asHomebuild,
+  asCulture,
   asPublicHiring,
   asPolice,
 } from "./engine/normalize.ts";
@@ -397,3 +401,19 @@ export {
   VACANCY_SOFT,
   VACANCY_TIGHT,
 } from "./engine/constants.ts";
+
+export {
+  CULTURE,
+  ATTRACT_STABILITY_MIN,
+  cultureCost,
+  cultureCrews,
+  cultureJobs,
+  cultureRamp,
+  cultureStability,
+  cultureYearOf,
+  cultureProgressBefore,
+  housingAbundancePull,
+  populationChange,
+  qualityOfLifePull,
+} from "./engine/attraction.ts";
+export type { CultureYear, PopulationChange } from "./engine/attraction.ts";
