@@ -10,15 +10,15 @@ const TONE: Record<string, string> = {
 
 /** "Sold %" badge for private industries; city services show a cost-saver label instead. */
 export function DemandBadge({ ledger, id, compact = false }: { ledger: Ledger; id: SectorId; compact?: boolean }) {
-  const badge = demandBadge(demandOf(ledger), id);
+  const badge = demandBadge(demandOf(ledger), id, ledger.cutback);
   return (
     <span
-      className={"inline-flex max-w-full items-center rounded px-1.5 py-0.5 font-semibold tabular-nums " + (compact ? "text-[11px]" : "text-xs") + " " + TONE[badge.tone]}
+      className={"inline-flex max-w-full items-center rounded px-1.5 py-0.5 text-left font-semibold tabular-nums " + (compact ? "text-[11px]" : "text-xs") + " " + TONE[badge.tone]}
       data-testid={"sold-badge-" + id}
       data-tone={badge.tone}
       title={badge.title}
     >
-      <span className="truncate">{badge.text}</span>
+      <span className="whitespace-normal break-words">{badge.text}</span>
     </span>
   );
 }

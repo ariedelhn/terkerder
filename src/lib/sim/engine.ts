@@ -384,6 +384,19 @@ export {
 } from "./engine/demand.ts";
 export type { DemandBook, DemandYear, SectorDemand } from "./engine/types.ts";
 export {
+  asCutback,
+  stepCutback,
+  cutbackJobFactor,
+  cutbackAiPace,
+  cutbackSupply,
+  cuttingSectors,
+  cutbackSummary,
+  cutbackNote,
+  CUTBACK_BUFFER,
+  CUTBACK_MIN_USE,
+} from "./engine/cutback.ts";
+export type { CutbackBook, SectorCutback } from "./engine/types.ts";
+export {
   welfareTrap,
   retrainSetupCost,
   retrainRestartCost,

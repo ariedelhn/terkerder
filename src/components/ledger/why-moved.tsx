@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { YearMark } from "@/lib/sim/engine";
+import { cutbackNote, type CutbackBook, type YearMark } from "@/lib/sim/engine";
 import { formatInt } from "@/lib/sim/format";
 import {
   WHY_TOP_COUNT,
@@ -45,7 +45,10 @@ export function WhyMovedPanel({
   history,
   year,
   onYear,
+  cutback,
 }: {
+  /** Latest firm output adjustment, shown as a note for the latest year. */
+  cutback?: CutbackBook | null;
   history: readonly YearMark[];
   /** Selected year, or null for the latest. */
   year: number | null;
@@ -225,6 +228,15 @@ export function WhyMovedPanel({
               : share < 50
                 ? "That falls well short, so joblessness hurts stability more."
                 : "Support softens the pain of joblessness."}
+          </p>
+        );
+      })()}
+      {(() => {
+        const note = cutbackNote(cutback);
+        if (!note || (year != null && year !== latestYear)) return null;
+        return (
+          <p className="mt-2 text-sm text-muted-foreground" data-testid="why-cutback">
+            {note} Lost jobs show up above under Unemployment.
           </p>
         );
       })()}

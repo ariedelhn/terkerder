@@ -16,10 +16,12 @@ import {
   SECTORS,
 } from "./constants.ts";
 import { aiMaturity } from "./jobs.ts";
+import { cutbackAiPace } from "./cutback.ts";
 import { clampNum, ramp } from "./math.ts";
 import { asOwnership, asTaxBand } from "./normalize.ts";
 import { dealOf } from "./policies.ts";
 import type {
+  CutbackBook,
   IndustryBook,
   IndustryHistory,
   Policies,
@@ -230,6 +232,8 @@ export function stepIndustry(
   stance: Record<PrivateIndustryId, PrivateStance>,
   civic: Record<PublicIndustryId, PublicStance>,
   protestSlowdown = 0,
+  /** Firm output adjustment this year: weak orders slow AI investment. */
+  cutback?: CutbackBook | null,
 ): IndustryBook {
   const next: IndustryBook = {
     ...book,
@@ -250,7 +254,7 @@ export function stepIndustry(
     let deep = book.deep[id] ?? 0;
     if (adoption < model.dropIn) {
       const room = 1 - adoption / model.dropIn;
-      adoption = Math.min(model.dropIn, adoption + model.speed * pace * mult * room);
+      adoption = Math.min(model.dropIn, adoption + model.speed * pace * mult * room * cutbackAiPace(cutback, id));
     }
     const shift = mode === "subsidize" ? -SUBSIDY_DEEP_LEAD : mode === "tax" ? TAX_DEEP_DELAY : 0;
     const ceiling = Math.max(model.deep, before);
@@ -258,14 +262,14 @@ export function stepIndustry(
     const deepOpen = year >= model.deepStart + shift && adoption >= model.dropIn * DEEP_OPEN_SHARE;
     if (deepOpen && adoption < ceiling) {
       const room = 1 - adoption / ceiling;
-      const deepPace = pace * mult;
+      const deepPace = pace * mult * cutbackAiPace(cutback, id);
       const gain = Math.min(ceiling - adoption, model.deepSpeed * DEEP_ROLLOUT_MULT * deepPace * Math.max(0.15, room));
       adoption += gain;
       deep += gain;
     }
     // Late wave: cheaper robots keep nudging hands-on private industries through the utopia years.
     if (year >= 40 && year <= 120 && adoption < model.deep && model.late > 0) {
-      const gain = Math.min(model.deep - adoption, model.late * pace * mult);
+      const gain = Math.min(model.deep - adoption, model.late * pace * mult * cutbackAiPace(cutback, id));
       adoption += gain;
       deep += gain;
     }

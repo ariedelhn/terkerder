@@ -1,3 +1,4 @@
+import { stepCutback } from "./cutback.ts";
 import {
   asEnergy,
   chooseResearch,
@@ -259,6 +260,8 @@ function settle(
   blockCheapSolar = false,
 ): Ledger {
   let policies = policiesIn;
+  // Firm cutbacks: plan this year's output from last year's sales (missing on older saves: full output).
+  const cutbackPlan = stepCutback(state.cutback, state.demand ?? null, Boolean(state.hasClosedYear));
   const industry0 = asIndustry(state.industry, state.techs, asAi(state.ai).adoption);
   // The real close applies the chosen stances; the shadow city keeps the stances in force before the change.
   const stanceNow = book ? industry0.stance : industry0.enactedStance;
@@ -271,6 +274,7 @@ function settle(
     stanceNow,
     civicNow,
     waveDamage(asUnrest(state.unrest, state.stability).wave, asPolice(policies.police)).buildSlowdown,
+    cutbackPlan,
   );
   const industry = book
     ? stepped
@@ -531,6 +535,7 @@ function settle(
       constructionJobs: book ? constructionJobs(projects0, techs) : 0,
       programSlowdown: Math.min(0.45, damage.buildSlowdown + (protest && damage.buildSlowdown === 0 ? 0.15 : 0)),
       crime: state.crime,
+      cutback: cutbackPlan,
       culture: { mode: cultureNow.mode, ramp: cultureNow.ramp },
     },
   });
@@ -755,6 +760,7 @@ function settle(
       : { ...industry, stance: { ...industry0.stance }, civic: { ...industry0.civic } },
     automationTax: money.tax,
     demand: withCrews.demand,
+    cutback: withCrews.cutback ?? cutbackPlan,
     income: withCrews.income,
     works: syncWorksStaged(finalWorks, finalProjects),
     projects: finalProjects,

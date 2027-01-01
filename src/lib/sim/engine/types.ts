@@ -198,6 +198,24 @@ export type SectorDemand = {
   soldShare: number;
 };
 
+/** One private industry's output adjustment (firm cutbacks). */
+export type SectorCutback = {
+  /** Smoothed order book: share of capacity that found buyers, 0..1. */
+  orders: number;
+  /** Planned output as a share of capacity, 0..1. */
+  use: number;
+  /** Planned jobs as a share of normal hiring, 0..1. */
+  jobs: number;
+  /** Years in a row with a glut. */
+  glutYears: number;
+  /** Actual idle capacity this year, share of capacity, 0..1. */
+  idle: number;
+  /** Actual job cut from cutbacks this year, 0..1. */
+  jobCut: number;
+};
+
+export type CutbackBook = Partial<Record<SectorId, SectorCutback>>;
+
 /** City demand this year (roadmap #4). Missing on older saves: read as normal, 100% sold. */
 export type DemandBook = {
   /** Last year's real household income per resident vs the census, clamped 0.4..1.35. */
@@ -637,6 +655,8 @@ export type Ledger = {
   utilitiesAuto?: UtilitiesAuto;
   /** Demand and spending power this year (roadmap #4). Missing on older saves: read as normal. */
   demand?: DemandBook;
+  /** Firm output adjustment per private industry. Missing on older saves: full output. */
+  cutback?: CutbackBook;
   /** Automation tax collected from taxed private industries this year. Missing on older saves. */
   automationTax?: number;
   /** Income breakdown for the latest closed year (roadmap #8). Missing on older saves. */
@@ -741,6 +761,8 @@ export type Project = {
   profit: number;
   /** Demand and spending power computed for this year (roadmap #4). */
   demand: DemandBook;
+  /** Firm output adjustment after this year (idle capacity, job cuts). */
+  cutback?: CutbackBook;
   /** Income breakdown for this year (roadmap #8). */
   income: IncomeParts;
   realWage: number;
@@ -791,6 +813,8 @@ export type DemandExtra = {
   crime?: number;
   /** Culture & Leisure program and benefit ramp this year (stage 2 step 4). */
   culture?: { mode: CultureLeisure; ramp: number };
+  /** Firm output adjustment planned for this year. Missing: no cutbacks. */
+  cutback?: CutbackBook;
 };
 
 export type Demand = {

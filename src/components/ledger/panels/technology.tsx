@@ -93,6 +93,16 @@ function IndustryCard({
   const points = industrySeries(ledger, id);
   const last = points.length > 0 ? points[points.length - 1]! : null;
   const Icon = SECTOR_ICON[id];
+  const cutPlan = isPrivate ? ledger.cutback?.[id] : undefined;
+  const cutLine =
+    cutPlan && ((cutPlan.idle ?? 0) >= 0.02 || (cutPlan.jobCut ?? 0) >= 0.01)
+      ? "Firms here are cutting output because buyers can't take what they could make: " +
+        Math.round((cutPlan.idle ?? 0) * 100) +
+        "% of capacity is idle" +
+        ((cutPlan.jobCut ?? 0) >= 0.01
+          ? ", and hiring is down about " + Math.round((cutPlan.jobCut ?? 0) * 100) + "%."
+          : ". Workers are kept on for now.")
+      : null;
 
   const moneyBits: string[] = [];
   if (money.tax > 0) moneyBits.push(`Automation tax +${formatMarks(money.tax)}/yr`);
@@ -122,6 +132,11 @@ function IndustryCard({
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <DemandBadge ledger={ledger} id={id} />
           </div>
+          {cutLine ? (
+            <p className="mt-1 text-xs text-warn" data-testid={"cutback-line-" + id}>
+              {cutLine}
+            </p>
+          ) : null}
           <p className="mt-0.5 text-sm tabular-nums text-muted-foreground" data-testid={`industry-adoption-${id}`}>
             <span className="font-semibold text-foreground">{Math.round(adoption * 100)}% automated</span>
             {" · "}

@@ -58,6 +58,7 @@ import {
   yearForces,
 } from "./jobs.ts";
 import { clamp, peopleScale, sumOf, wave } from "./math.ts";
+import { asCutback, cutbackSupply } from "./cutback.ts";
 import {
   computeDemand,
   householdIncome,
@@ -293,19 +294,19 @@ export function project(args: {
   });
   const publicJobs = Math.round(sumOf(spongeFilled));
   const automatons = sectors.reduce((sum, sector) => sum + sector.automatons, 0);
-  const supplyBySector = sectors.map((sector, index) => {
-    const keep = 1 - cutOf(sector.id);
-    return {
+  // Firm cutbacks: idle machines stop counting as supply; installed machines are kept.
+  const adjusted = cutbackSupply(
+    asCutback(args.extra?.cutback),
+    sectors.map((sector, index) => ({
       id: sector.id,
-      supply:
-        (sector.employed +
-          sector.automatons *
-            machineOutput(SECTORS[index]!, args.techs, args.adoption, args.industry)) *
-        keep,
-      humans: sector.employed * keep,
-      machines: sector.automatons * keep,
-    };
-  });
+      employed: sector.employed,
+      automatons: sector.automatons,
+      machineEach: machineOutput(SECTORS[index]!, args.techs, args.adoption, args.industry),
+      protestCut: cutOf(sector.id),
+    })),
+  );
+  const supplyBySector = adjusted.supply;
+  const cutbackBook = adjusted.book;
   // Demand curves: only what the city can buy (plus capped exports) earns revenue.
   const prevBooks = args.prevHouseholds ?? null;
   const spendPower = spendingPower(prevBooks);
@@ -618,6 +619,7 @@ export function project(args: {
     goodsRatio,
     profit: priced.profit,
     demand: demandBook,
+    cutback: cutbackBook,
     income,
     realWage: priceIndex > 0 ? priced.avgWage / (priceIndex / PRICE_CENSUS) : priced.avgWage,
     firmPaid: priced.firmPaid,

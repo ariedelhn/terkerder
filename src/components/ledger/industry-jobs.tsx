@@ -3,6 +3,7 @@ import { SECTORS, type Ledger, type SectorId } from "@/lib/sim/engine";
 import { industrySeries } from "@/lib/sim/industry-charts";
 import { formatInt } from "@/lib/sim/format";
 import { IndustryJobsChart, IndustryLegend } from "./industry-chart";
+import { cutbackNote } from "@/lib/sim/engine";
 import { DemandBadge } from "./demand-badge";
 
 export function IndustryJobsView({ ledger }: { ledger: Ledger }) {
@@ -12,6 +13,7 @@ export function IndustryJobsView({ ledger }: { ledger: Ledger }) {
   const points = industrySeries(ledger, sector.id);
   const last = points.length > 0 ? points[points.length - 1]! : null;
   const first = points.length > 0 ? points[0]! : null;
+  const cutNote = cutbackNote(ledger.cutback);
   const missing = last ? Math.max(0, last.expected - last.actual) : 0;
   const outputChange =
     last && first && first.output > 0 ? Math.round(((last.output - first.output) / first.output) * 100) : null;
@@ -117,6 +119,11 @@ export function IndustryJobsView({ ledger }: { ledger: Ledger }) {
         <div className="mt-2 min-w-0">
           <IndustryJobsChart points={points} size="full" showOutput label={sector.name} />
         </div>
+        {cutNote ? (
+          <p className="mt-2 text-sm text-warn" data-testid="cutback-note">
+            {cutNote}
+          </p>
+        ) : null}
         <p className="mt-2 text-sm text-muted-foreground">
           Green is the jobs this industry would have without automation. Red is the people it employs.
           Gold is its output, indexed to the first year shown (right axis).

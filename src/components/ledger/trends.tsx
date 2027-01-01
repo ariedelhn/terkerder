@@ -530,7 +530,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
       </div>
 
       {series.id === "stability" ? (
-        <WhyMovedPanel history={ledger.history} year={whyYear} onYear={setWhyYear} />
+        <WhyMovedPanel history={ledger.history} year={whyYear} onYear={setWhyYear} cutback={ledger.cutback} />
       ) : null}
 
       {series.id === "population" ? (

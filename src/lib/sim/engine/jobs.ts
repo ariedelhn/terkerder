@@ -49,6 +49,7 @@ import type {
 import { asPlant, plantJobs } from "./utilities.ts";
 import { policeStaffFactor } from "./welfare.ts";
 import { cultureJobs } from "./attraction.ts";
+import { cutbackJobFactor } from "./cutback.ts";
 
 export function blankAdoption(): Record<SectorId, number> {
   return {
@@ -582,6 +583,8 @@ export function desiredSlots(
       );
     if (PRIVATE_SECTORS.has(sector.id) && crowdOut > 0) slots *= 1 - crowdOut;
     if (PRIVATE_SECTORS.has(sector.id)) slots *= investorFlight * crimeJobDrag;
+    // Firm cutbacks: weak orders mean fewer new hires, then layoffs if the glut lasts.
+    if (PRIVATE_SECTORS.has(sector.id)) slots *= cutbackJobFactor(extra?.cutback, sector.id);
     slots += (ownMachines[index] ?? 0) * 0.02;
     if (sector.id === "services") slots += machineTotal * 0.05 + downshift * 0.5;
     if (dealOf(policies) === "levy" && PRIVATE_SECTORS.has(sector.id)) slots *= 0.99;

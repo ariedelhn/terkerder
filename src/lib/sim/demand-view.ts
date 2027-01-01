@@ -9,6 +9,8 @@ import {
   type SectorDemand,
   type SectorId,
 } from "./engine.ts";
+import { CUTBACK_SHOW_IDLE, CUTBACK_SHOW_JOBS } from "./engine/cutback.ts";
+import type { CutbackBook } from "./engine.ts";
 
 /** Demand book of a ledger; older saves without one read as normal (100% sold). */
 export function demandOf(ledger: Pick<Ledger, "demand">): DemandBook {
@@ -68,7 +70,28 @@ export type DemandBadge = {
 };
 
 /** Badge for one Auto card or industry chart. */
-export function demandBadge(book: DemandBook, id: SectorId): DemandBadge {
+export function demandBadge(book: DemandBook, id: SectorId, cutback?: CutbackBook | null): DemandBadge {
+  const badge = soldBadge(book, id);
+  const plan = cutback && !isCivicSector(id) ? cutback[id] : undefined;
+  if (!plan) return badge;
+  const idle = plan.idle ?? 0;
+  const jobCut = plan.jobCut ?? 0;
+  if (idle < CUTBACK_SHOW_IDLE && jobCut < CUTBACK_SHOW_JOBS) return badge;
+  const bits = [badge.title];
+  bits.push(
+    "Firms are cutting output: " + Math.round(idle * 100) + "% of this industry's capacity sits idle because buyers can't take what it could make.",
+  );
+  if (jobCut >= CUTBACK_SHOW_JOBS)
+    bits.push("Hiring is down about " + Math.round(jobCut * 100) + "% from cutbacks.");
+  else bits.push("Workers are kept on for now; machines take the cut first.");
+  return {
+    text: badge.text + " · cutting output · idle " + Math.round(idle * 100) + "%",
+    tone: badge.tone === "ok" ? "warn" : badge.tone,
+    title: bits.join(" "),
+  };
+}
+
+function soldBadge(book: DemandBook, id: SectorId): DemandBadge {
   const row = rowOf(book, id);
   if (isCivicSector(id)) {
     const surplus = row && row.supply > 0 ? Math.max(0, row.unsold) / row.supply : 0;

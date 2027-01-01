@@ -57,6 +57,7 @@ import { formatInt, formatMarks, formatPct, formatSignedPct } from "./format.ts"
 import { policeCost } from "./events.ts";
 import { HISTORIAN_NAME, HISTORIAN_ROLE, writeChronicle } from "./chronicle.ts";
 import { demandOf, pct as demandPct, privateSoldShare, weakestPrivate } from "./demand-view.ts";
+import { cutbackNote } from "./engine/cutback.ts";
 
 export type AdvisorId = "stability" | "urban" | "robot" | "energy" | "treasury" | "historian";
 export type AdvisorStatus = "calm" | "watch" | "alert";
@@ -292,6 +293,11 @@ export function robotAdvice(ledger: Ledger): Advisor {
       tips.unshift(
         "Beep. My cousins made more than buyers took: firms earned " + demandPct(sold) + " of private output value." + where + " Unsold goods are not profit. Shoppers need income, or the surplus needs a buyer.",
       );
+      const cut = cutbackNote(ledger.cutback);
+      if (cut) {
+        tips.unshift("Beep. " + cut);
+        status = worst(status, "watch");
+      }
       status = worst(status, sold < 0.75 ? "alert" : "watch");
     }
   }
@@ -471,6 +477,11 @@ export function treasuryAdvice(ledger: Ledger): Advisor {
       tips.unshift(
         "Firms earned " + demandPct(sold) + " of what private industry produced, and household spending power is " + demandPct(book.spendPower) + " of the founding level." + where + " Unsold output shrinks profit and profit tax. A stipend or dividend puts money back in shoppers' hands.",
       );
+      const cut = cutbackNote(ledger.cutback);
+      if (cut) {
+        tips.unshift(cut + " Profit and profit tax shrink with it. A stipend or dividend puts money back in shoppers' hands, and firms start producing again.");
+        status = worst(status, "watch");
+      }
       status = worst(status, sold < 0.75 || book.spendPower < 0.7 ? "alert" : "watch");
     } else if (savings > 0) {
       tips.push(
