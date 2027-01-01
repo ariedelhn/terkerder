@@ -295,20 +295,40 @@ export function drawGround(
         ctx.stroke();
       }
     } else if (cell.kind === "bridge") {
-      diamond(ctx, wx + 0.12, wy, wx + 0.88, wy + 1);
-      ctx.fillStyle = "#8d9096";
+      // Stone bridge piers resting in the river under the deck.
+      const pL = project(wx + 0.14, wy + 0.5);
+      const pR = project(wx + 0.86, wy + 0.5);
+      ctx.fillStyle = "#5f6870";
+      ctx.fillRect(pL.x - 1.4, pL.y, 2.8, 3.4);
+      ctx.fillRect(pR.x - 1.4, pR.y, 2.8, 3.4);
+      // Full-width concrete bridge deck with raised pedestrian walkways (0.06..0.20 & 0.80..0.94).
+      diamond(ctx, wx + 0.06, wy, wx + 0.94, wy + 1);
+      ctx.fillStyle = "#a3a7ad";
       ctx.fill();
+      // Roadway deck between walkways.
       diamond(ctx, wx + 0.2, wy, wx + 0.8, wy + 1);
       ctx.fillStyle = ROAD;
       ctx.fill();
-      ctx.strokeStyle = "#d9d4c7";
-      ctx.lineWidth = 0.6;
-      for (const edge of [0.12, 0.88]) {
+      // Center dashed lane line on bridge.
+      ctx.setLineDash([2.5, 2.5]);
+      ctx.strokeStyle = "#e3d27a";
+      ctx.lineWidth = 0.5;
+      const ca = project(wx + 0.5, wy);
+      const cb = project(wx + 0.5, wy + 1);
+      ctx.beginPath();
+      ctx.moveTo(ca.x, ca.y);
+      ctx.lineTo(cb.x, cb.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Elevated parapet guardrails along both outer edges (0.06 & 0.94).
+      ctx.strokeStyle = "#e6e1d5";
+      ctx.lineWidth = 0.9;
+      for (const edge of [0.06, 0.94]) {
         const a = project(wx + edge, wy);
         const b = project(wx + edge, wy + 1);
         ctx.beginPath();
-        ctx.moveTo(a.x, a.y - 1.5);
-        ctx.lineTo(b.x, b.y - 1.5);
+        ctx.moveTo(a.x, a.y - 2.2);
+        ctx.lineTo(b.x, b.y - 2.2);
         ctx.stroke();
       }
     } else if (cell.kind === "road") {

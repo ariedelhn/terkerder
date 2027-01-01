@@ -17,6 +17,13 @@ import {
   SECTORS,
   jobsGap,
   housingPressure,
+  MEGA_DEFS,
+  asMega,
+  canStageCrews,
+  megaSpec,
+  megaUnlocked,
+  stageMega,
+  type MegaId,
   type Ledger,
   type Policies,
 } from "../../src/lib/sim/engine.ts";
@@ -582,3 +589,116 @@ for (const plan of plans) {
     );
   }
 }
+
+
+/** Sensible late-game mega-building planner: stages unlocked megas only when affordable and crews have headroom. */
+function buildMegas(s: Ledger, order: readonly MegaId[] = ["fusion", "spire", "logistics", "arcology"]): Ledger {
+  let st = s;
+  const mega = asMega(st.mega);
+  // Don't overlap two mega-buildings at once unless treasury is flush
+  if (mega.active.length > 0 && st.treasury < 600_000_000) return st;
+  const crews = crewsSummary(st);
+  const hp = housingPressure(st);
+
+  for (const id of order) {
+    const def = MEGA_DEFS[id];
+    const m = asMega(st.mega);
+    if (m.built[id] >= def.cap) continue;
+    if (m.active.some((p) => p.id === id)) continue;
+    if (!megaUnlocked(id, st).unlocked) continue;
+    const spec = megaSpec(id, st.techs);
+    // Keep Build crews comfortably under overload (don't jam utilities)
+    if (crews.used + spec.crews > crews.cap + 2) continue;
+    if (!canStageCrews(st, spec.crews)) continue;
+    // Fiscal discipline: require reserve >= 65% of total cost (or 150m floor) so we don't debt-spiral
+    const minReserve = Math.max(150_000_000, Math.round(spec.totalCost * 0.65));
+    if (st.treasury < minReserve) continue;
+    // Need gates: don't overbuild Arcology when housing is already loose
+    if (id === "arcology" && hp < 0.94 && m.built.arcology > 0) continue;
+    // Don't build Spire if stability is already maxed and reserve is tight
+    if (id === "spire" && st.stability >= 98 && st.treasury < 300_000_000) continue;
+
+    st = stageMega(st, id);
+    break;
+  }
+  return st;
+}
+
+function runMegaReport(years: number) {
+  const baseByName = new Map(plans.map((p) => [p.name, p]));
+  const megaPlans: Plan[] = [
+    {
+      name: "careful+megas",
+      build: true,
+      each: (st) => {
+        let next = baseByName.get("careful")!.each(st);
+        if (next.year >= 18 && next.policies.culture === "off") next = setPol(next, { culture: "some" });
+        return buildMegas(next);
+      },
+    },
+    {
+      name: "alan+share+megas",
+      build: true,
+      each: (st) => {
+        let next = baseByName.get("alan+share")!.each(st);
+        if (next.year >= 18 && next.policies.culture === "off") next = setPol(next, { culture: "some" });
+        return buildMegas(next);
+      },
+    },
+    {
+      name: "left-wing+megas",
+      build: true,
+      each: (st) => {
+        let next = baseByName.get("left-wing")!.each(st);
+        if (next.year >= 15 && next.policies.culture === "off") next = setPol(next, { culture: "some" });
+        return buildMegas(next);
+      },
+    },
+    {
+      name: "utopia-growth+megas",
+      build: true,
+      each: (st) => {
+        let next = baseByName.get("utopia-growth")!.each(st);
+        if (next.year >= 15 && next.policies.culture === "off") next = setPol(next, { culture: "some" });
+        return buildMegas(next);
+      },
+    },
+  ];
+
+  console.log("\n--- mega-buildings (late-game sensible builds) ---");
+  for (const plan of megaPlans) {
+    let st = openingState();
+    let stabSum = 0;
+    let stabMin = 100;
+    let waves = 0;
+    let maxU = 0;
+    let maxHp = 0;
+    let maxPrice = 0;
+    let minPowerCov = 99;
+    let lastWaveStart = -1;
+    for (let y = 1; y <= years; y += 1) {
+      st = plan.each(st);
+      st = advance(st);
+      stabSum += st.stability;
+      if (st.stability < stabMin) stabMin = st.stability;
+      if (st.unemployment > maxU) maxU = st.unemployment;
+      const hp = housingPressure(st);
+      if (hp > maxHp) maxHp = hp;
+      const price = st.migration.price ?? 100;
+      if (price > maxPrice) maxPrice = price;
+      const pc = st.covers?.power ?? 1;
+      if (pc < minPowerCov) minPowerCov = pc;
+      const w = st.unrest?.wave;
+      if (w && w.started !== lastWaveStart) {
+        waves += 1;
+        lastWaveStart = w.started;
+      }
+    }
+    const m = asMega(st.mega).built;
+    const megaTag = `megas A${m.arcology}/F${m.fusion}/L${m.logistics}/S${m.spire}`;
+    console.log(
+      `${plan.name.padEnd(20)} stab avg ${(stabSum / years).toFixed(1)} min ${stabMin} end ${st.stability} | u end ${(st.unemployment * 100).toFixed(1)}% max ${(maxU * 100).toFixed(1)}% | rsv ${Math.round(st.treasury / 1e6)}m debt ${Math.round(st.debt / 1e6)}m | pop ${st.population} | waves ${waves} | homes max ${Math.round(maxHp * 100)}% price max ${Math.round(maxPrice)} | minPwr ${Math.round(minPowerCov * 100)}% | ${megaTag}`,
+    );
+  }
+}
+runMegaReport(Number(process.argv[2]) || 50);

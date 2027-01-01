@@ -864,20 +864,31 @@ export function droneAt(d: Drone, t: number): { wx: number; wy: number; alt: num
   };
 }
 
-/** Position of a mover at time t (seconds): fractional world coords along its street. */
+/**
+ * Position of a mover at time t (seconds): fractional world coords strictly inside its drivable run.
+ * Uses smooth ping-pong with an inset margin so cars and walkers never overshoot dead-end riverbanks
+ * or sea edges, and keeps walkers inside bridge sidewalks (0.13 / 0.87) rather than over open water.
+ */
 export function moverAt(
   run: Run,
   mover: Mover,
   t: number,
   sidewalk = false,
 ): { wx: number; wy: number; dir: 1 | -1 } {
-  const length = run.to - run.from + 1;
-  const travel = (mover.offset * length + mover.dir * mover.speed * t) % length;
-  const along = run.from + ((travel + length) % length);
-  // Drive on the right: each direction gets its own lane; walkers keep to the curb.
-  const lane = sidewalk ? (mover.lane < 0.5 ? 0.08 : 0.92) : mover.dir > 0 ? 0.68 : 0.32;
-  if (run.axis === "x") return { wx: along, wy: run.line + lane, dir: mover.dir };
-  return { wx: run.line + lane, wy: along, dir: mover.dir };
+  const inset = sidewalk ? 0.22 : 0.28;
+  const minPos = run.from + inset;
+  const maxPos = run.to + 1 - inset;
+  const span = Math.max(0.5, maxPos - minPos);
+  const period = span * 2;
+  const raw = (mover.offset * period + mover.dir * mover.speed * t) % period;
+  const u = (raw + period) % period;
+  const forward = u <= span;
+  const along = forward ? minPos + u : maxPos - (u - span);
+  const effDir: 1 | -1 = forward ? 1 : -1;
+  // Drive on the right: each direction gets its own lane; walkers stay safely inside bridge & street sidewalks.
+  const lane = sidewalk ? (mover.lane < 0.5 ? 0.13 : 0.87) : effDir > 0 ? 0.68 : 0.32;
+  if (run.axis === "x") return { wx: along, wy: run.line + lane, dir: effDir };
+  return { wx: run.line + lane, wy: along, dir: effDir };
 }
 
 /** 0 at noon up to `max` at midnight; `phase` is 0..1 through a day. */

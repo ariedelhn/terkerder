@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Building2, Grid2x2 } from "lucide-react";
 import { IsoCity } from "./iso-city";
+import { PhoneTileReadout } from "./tile-readout";
+import { inspectTile } from "@/lib/sim/tile-inspect";
 import { formatInt, formatPct } from "@/lib/sim/format";
 import { buildCityMap, type BuildingKind, type MapTile, type Zone } from "@/lib/sim/city-map";
 import { asPolice, waveDamage, type Ledger } from "@/lib/sim/engine";
@@ -413,11 +415,28 @@ export function MapSummary({ ledger }: { ledger: Ledger }) {
  * The home view: the isometric city fills the whole screen behind the status bar and the menus.
  * The Grid view is the same map as plain squares, reached from a small button in the map controls.
  */
-export function CityMap({ ledger, covered = false }: { ledger: Ledger; covered?: boolean }) {
+export function CityMap({
+  ledger,
+  covered = false,
+  picked: controlledPicked,
+  onPickTile,
+  hideReadout = false,
+}: {
+  ledger: Ledger;
+  covered?: boolean;
+  picked?: { x: number; y: number } | null;
+  onPickTile?: (tile: { x: number; y: number } | null) => void;
+  hideReadout?: boolean;
+}) {
   const map = useMemo(() => buildCityMap(ledger), [ledger]);
-  const [picked, setPicked] = useState<{ x: number; y: number } | null>(null);
+  const [internalPicked, setInternalPicked] = useState<{ x: number; y: number } | null>(null);
+  const picked = onPickTile ? (controlledPicked ?? null) : internalPicked;
   const [view, setView] = useState<MapView>("city");
   const selected = picked ? map.tiles[picked.y * map.width + picked.x] : null;
+  const inspection = useMemo(
+    () => (selected ? inspectTile(selected, map, ledger) : null),
+    [selected, map, ledger],
+  );
 
   useEffect(() => {
     try {
@@ -436,11 +455,15 @@ export function CityMap({ ledger, covered = false }: { ledger: Ledger; covered?:
     }
   }
 
-  const onPick = useCallback((tile: { x: number; y: number }) => {
-    setPicked((current) =>
-      current && current.x === tile.x && current.y === tile.y ? null : { x: tile.x, y: tile.y },
-    );
-  }, []);
+  const onPick = useCallback(
+    (tile: { x: number; y: number }) => {
+      const same = picked && picked.x === tile.x && picked.y === tile.y;
+      const next = same ? null : { x: tile.x, y: tile.y };
+      if (onPickTile) onPickTile(next);
+      else setInternalPicked(next);
+    },
+    [picked, onPickTile],
+  );
 
   const toGrid = view === "city";
   const viewButton = (
@@ -499,27 +522,30 @@ export function CityMap({ ledger, covered = false }: { ledger: Ledger; covered?:
           </div>
         </div>
       )}
-      <div
-        className="pointer-events-none absolute left-3"
-        style={{ bottom: "calc(var(--hud-bottom, 0px) + 8px)", maxWidth: "calc(100% - 150px)" }}
-      >
-        {selected ? (
-          <p
-            className="rounded-md bg-black/65 px-2 py-1 text-sm font-semibold text-foreground"
-            data-testid="map-inspect"
-          >
-            {selected.label}
-          </p>
-        ) : (
-          <p
-            className={"rounded-md bg-black/45 px-2 py-1 text-xs text-white/80 transition-opacity " + (covered ? "opacity-0" : "")}
-          >
-            {view === "city"
-              ? "Drag to explore · pinch to zoom · tap a block"
-              : "Tap a square to see what it is."}
-          </p>
-        )}
-      </div>
+      {!hideReadout ? (
+        <div
+          className="pointer-events-none absolute left-3 right-3"
+          style={{
+            bottom: "calc(var(--hud-bottom, 0px) + 8px)",
+            maxWidth: inspection ? "22rem" : "calc(100% - 150px)",
+          }}
+        >
+          {inspection ? (
+            <PhoneTileReadout
+              info={inspection}
+              onClose={() => (onPickTile ? onPickTile(null) : setInternalPicked(null))}
+            />
+          ) : (
+            <p
+              className={"inline-block rounded-md bg-black/45 px-2 py-1 text-xs text-white/80 transition-opacity " + (covered ? "opacity-0" : "")}
+            >
+              {view === "city"
+                ? "Drag to explore · pinch to zoom · tap a block"
+                : "Tap a square to see what it is."}
+            </p>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

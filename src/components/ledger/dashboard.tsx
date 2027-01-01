@@ -48,6 +48,9 @@ import {
 import { Trends } from "@/components/ledger/trends";
 import { CityMap } from "@/components/ledger/city-map";
 import { CityOverviewSummary } from "@/components/ledger/city-overview";
+import { TileReadoutBody } from "@/components/ledger/tile-readout";
+import { buildCityMap } from "@/lib/sim/city-map";
+import { inspectTile } from "@/lib/sim/tile-inspect";
 import { Advisors } from "@/components/ledger/story";
 import { Chronicle } from "@/components/ledger/chronicle";
 import { useGame } from "./use-game";
@@ -94,6 +97,7 @@ export function Dashboard() {
   const { ledger, tab } = game;
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [pickedTile, setPickedTile] = useState<{ x: number; y: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const footerRef = useRef<HTMLElement>(null);
@@ -175,7 +179,10 @@ export function Dashboard() {
   );
 
   const closeDesktopWindow = useCallback((id: WindowId) => {
-    setWindowLayout((prev) => closeWindowInLayout(prev, id));
+    {
+              if (id === "inspect") setPickedTile(null);
+              setWindowLayout((prev) => closeWindowInLayout(prev, id));
+            };
   }, []);
 
   const toggleDesktopMinimize = useCallback((id: WindowId) => {
@@ -611,6 +618,20 @@ export function Dashboard() {
       return <CityOverviewSummary ledger={game.ledger} reserveChange={reserveChange} />;
     }
 
+    if (id === "inspect") {
+      if (!pickedTile) {
+        return (
+          <p className="text-sm text-muted-foreground">
+            Click any block on the map to inspect its homes, plant output, shops, or mega-building status.
+          </p>
+        );
+      }
+      const mapModel = buildCityMap(game.ledger);
+      const tile = mapModel.tiles[pickedTile.y * mapModel.width + pickedTile.x];
+      if (!tile) return null;
+      return <TileReadoutBody info={inspectTile(tile, mapModel, game.ledger)} />;
+    }
+
     return (
       <div className="flex flex-col gap-3.5">
         <p
@@ -629,6 +650,19 @@ export function Dashboard() {
     );
   };
 
+  const handlePickTile = useCallback(
+    (tile: { x: number; y: number } | null) => {
+      setPickedTile(tile);
+      if (!desktopMode) return;
+      if (tile) {
+        setWindowLayout((prev) => openWindowInLayout(prev, "inspect", playfieldBounds));
+      } else {
+        setWindowLayout((prev) => closeWindowInLayout(prev, "inspect"));
+      }
+    },
+    [desktopMode, playfieldBounds],
+  );
+
   return (
     <div
       ref={rootRef}
@@ -639,6 +673,9 @@ export function Dashboard() {
       <MemoCityMap
         ledger={game.ledger}
         covered={desktopMode ? false : menuOpen || sheetOpen || game.tab !== null}
+        picked={pickedTile}
+        onPickTile={handlePickTile}
+        hideReadout={desktopMode}
       />
       <div className="pointer-events-none relative z-10 mx-auto flex h-dvh w-full flex-col">
         <header

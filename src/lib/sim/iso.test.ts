@@ -350,3 +350,61 @@ test("futuristic 200k+ city builds megatowers with skybridges, autonomous pods, 
   const pos = droneAt(droneList[0]!, 3.5);
   assert.ok(Number.isFinite(pos.wx) && Number.isFinite(pos.wy) && pos.alt > 20);
 });
+
+
+test("cars and walkers never enter river or sea cells and stay inside bridge sidewalks", () => {
+  const ledger = openingState();
+  const map = buildCityMap(ledger);
+  const world = buildIsoWorld(map);
+  const state = isoState(ledger);
+  const carList = movers(world.runs, state.cars, ledger.year, "car", [0.9, 1.8], state.podShare);
+  const walkerList = movers(world.runs, state.walkers, ledger.year, "walk", [0.25, 0.5]);
+
+  for (let t = 0; t <= 20; t += 0.5) {
+    for (const car of carList) {
+      const run = world.runs[car.run]!;
+      const p = moverAt(run, car, t, false);
+      const L = 0.22;
+      const W = 0.1;
+      const checks =
+        run.axis === "x"
+          ? [
+              [p.wx - L, p.wy - W],
+              [p.wx + L, p.wy + W],
+            ]
+          : [
+              [p.wx - W, p.wy - L],
+              [p.wx + W, p.wy + L],
+            ];
+      for (const [cx, cy] of checks) {
+        const wx = Math.floor(cx);
+        const wy = Math.floor(cy);
+        const cell = world.cells[wy * world.size + wx];
+        assert.ok(cell, `car corner (${cx.toFixed(2)}, ${cy.toFixed(2)}) in bounds`);
+        assert.ok(
+          cell.kind === "road" || cell.kind === "bridge",
+          `car at t=${t} on ${cell.kind} (${wx},${wy}), must stay on road or bridge`,
+        );
+      }
+    }
+    for (const w of walkerList) {
+      const run = world.runs[w.run]!;
+      const p = moverAt(run, w, t, true);
+      const wx = Math.floor(p.wx);
+      const wy = Math.floor(p.wy);
+      const cell = world.cells[wy * world.size + wx];
+      assert.ok(cell, "walker in bounds");
+      assert.ok(
+        cell.kind === "road" || cell.kind === "bridge",
+        `walker at t=${t} on ${cell.kind} (${wx},${wy}), must stay on road or bridge`,
+      );
+      if (cell.kind === "bridge") {
+        const fracX = p.wx - Math.floor(p.wx);
+        assert.ok(
+          fracX >= 0.06 && fracX <= 0.94,
+          `bridge walker x=${fracX.toFixed(2)} stays inside bridge railings (0.06..0.94)`,
+        );
+      }
+    }
+  }
+});
