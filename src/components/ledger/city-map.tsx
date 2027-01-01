@@ -39,20 +39,31 @@ const KIND_FILL: Partial<Record<BuildingKind, string>> = {
   waste: "#a07540",
   data: "#6a6d78",
   hall: "#6d7d8e",
+  civic: "#8a96a3",
   school: "#3d6e55",
   clinic: "#5a7a6e",
   park: "#2a6a44",
   bridge: "#7a7460",
 };
 
-function houseFill(density: number): string {
+function houseFill(density: number, bracket?: MapTile["bracket"]): string {
+  if (bracket === "rich") {
+    if (density >= 3) return "#c9a646";
+    if (density === 2) return "#ae8f3b";
+    return "#927832";
+  }
+  if (bracket === "poor") {
+    if (density >= 3) return "#5b7d54";
+    if (density === 2) return "#4c6a47";
+    return "#3d583a";
+  }
   if (density >= 3) return "#4eaa6a";
   if (density === 2) return "#3d8a58";
   return "#2f7a4e";
 }
 
 function fillOf(tile: MapTile): string {
-  if (tile.kind === "house") return houseFill(tile.density);
+  if (tile.kind === "house") return houseFill(tile.density, tile.bracket);
   if (tile.kind === "office" && tile.density <= 0) return "#26303c";
   if (tile.kind === "dock") return KIND_FILL.dock!;
   if (tile.kind !== "empty" && tile.kind !== "bridge" && KIND_FILL[tile.kind]) {
@@ -203,6 +214,16 @@ function Icon({ tile }: { tile: MapTile }) {
       </g>
     );
   }
+  if (k === "civic") {
+    return (
+      <g fill="#ece8df" opacity="0.9">
+        <rect x="2.4" y="3.2" width="5.2" height="1" rx="0.2" />
+        <rect x="2.8" y="4.5" width="0.8" height="2.8" />
+        <rect x="4.6" y="4.5" width="0.8" height="2.8" />
+        <rect x="6.4" y="4.5" width="0.8" height="2.8" />
+      </g>
+    );
+  }
   if (k === "school") {
     return (
       <g fill="#f4f1ea" opacity="0.9">
@@ -250,7 +271,10 @@ const LEGEND: readonly { color: string; label: string; mark?: "auto" }[] = [
   { color: "#1f6e88", label: "Sea" },
   { color: "#3a9cc4", label: "River" },
   { color: "#8a6a42", label: "Docks" },
-  { color: "#2f7a4e", label: "Homes" },
+  { color: "#ae8f3b", label: "High-income" },
+  { color: "#3d8a58", label: "Middle-income" },
+  { color: "#4c6a47", label: "Low-income" },
+  { color: "#8a96a3", label: "Civic" },
   { color: "#2d5f96", label: "Shops" },
   { color: "#4a6f9a", label: "Offices" },
   { color: "#26303c", label: "Empty offices" },
@@ -342,7 +366,10 @@ export function MapSummary({ ledger }: { ledger: Ledger }) {
   return (
     <div className="text-sm text-muted-foreground">
       <p data-testid="map-summary">
-        {formatInt(map.counts.homes)} homes · {formatInt(map.counts.shops)} shops ·{" "}
+        {formatInt(map.counts.homes)} homes ({formatInt(map.counts.homesByBracket.rich)} high ·{" "}
+        {formatInt(map.counts.homesByBracket.middle)} mid ·{" "}
+        {formatInt(map.counts.homesByBracket.poor)} low) · {formatInt(map.counts.civic)} civic ·{" "}
+        {formatInt(map.counts.shops)} shops ·{" "}
         {formatInt(map.counts.offices + map.counts.emptyOffices)} offices
         {map.counts.emptyOffices > 0 ? `(${formatInt(map.counts.emptyOffices)} empty)` : ""} ·{" "}
         {formatInt(map.counts.power + map.counts.water + map.counts.waste)} plants ·{" "}

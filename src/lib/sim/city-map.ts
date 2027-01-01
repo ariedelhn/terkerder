@@ -7,8 +7,10 @@ import {
 } from "./energy.ts";
 import {
   asPlant,
+  housingBracketsOf,
   openingWorks,
   waveDamage,
+  type Bracket,
   type Ledger,
   type ServiceId,
   type ServicePlant,
@@ -41,6 +43,7 @@ export type BuildingKind =
   | "waste"
   | "data"
   | "hall"
+  | "civic"
   | "school"
   | "clinic"
   | "park"
@@ -55,6 +58,8 @@ export type MapTile = {
   density: number;
   automated: boolean;
   staged: boolean;
+  /** Income bracket for residential house tiles (proportional map). */
+  bracket?: Bracket;
   /** Protesters or blockades on this square during a protest wave. */
   protest: boolean;
   label: string;
@@ -67,7 +72,11 @@ export type CityMapModel = {
   counts: {
     homes: number;
     homeUnits: number;
+    homesByBracket: Record<Bracket, number>;
     shops: number;
+    civic: number;
+    /** Government district share of the civic/commercial area, 0..100. */
+    govShare: number;
     offices: number;
     emptyOffices: number;
     /** Squares with protesters or blockades. */
@@ -84,6 +93,8 @@ export type CityMapModel = {
     solar: number;
     tidal: number;
     batteries: number;
+    /** True when land power units exceeded fixed yard slots and were proportionally scaled. */
+    powerScaled: boolean;
   };
 };
 
@@ -313,6 +324,12 @@ const SHOP_LOTS: readonly Point[] = collectLots("commercial", (x, y) => reserved
   (a, b) => nearer(a[0], a[1], b[0], b[1], 12, 10),
 );
 
+const CIVIC_ORDER: readonly Point[] = [...SHOP_LOTS].sort((a, b) =>
+  nearer(a[0], a[1], b[0], b[1], HALL[0], HALL[1]),
+);
+
+const PUBLIC_SECTORS: ReadonlySet<string> = new Set(["government", "health", "education", "law"]);
+
 function worksOf(ledger: Ledger): Works {
   const fallback = openingWorks();
   return {
@@ -396,11 +413,123 @@ function densityFor(index: number, units: number, lots: number): number {
   return 2;
 }
 
-function houseLabel(density: number): string {
+/**
+ * Largest-remainder proportional slot allocation.
+ * Guarantees the returned integers sum to `slots` (when any weight > 0), and gives every
+ * positive weight at least 1 slot when `minOne` is true and enough slots exist.
+ */
+export function allocateProportional(
+  weights: readonly number[],
+  slots: number,
+  minOne = true,
+): number[] {
+  const out = weights.map(() => 0);
+  if (slots <= 0) return out;
+  const clean = weights.map((w) => (Number.isFinite(w) && w > 0 ? w : 0));
+  const total = clean.reduce((sum, w) => sum + w, 0);
+  if (total <= 0) return out;
+
+  const positiveIndices = clean
+    .map((w, i) => (w > 0 ? i : -1))
+    .filter((i) => i >= 0);
+
+  const quotas = clean.map((w) => (w / total) * slots);
+  let used = 0;
+  for (let i = 0; i < clean.length; i += 1) {
+    if (clean[i]! <= 0) continue;
+    const base = Math.floor(quotas[i]!);
+    out[i] = base;
+    used += base;
+  }
+
+  if (minOne && slots >= positiveIndices.length) {
+    for (const i of positiveIndices) {
+      if (out[i] === 0) {
+        out[i] = 1;
+        used += 1;
+      }
+    }
+    while (used > slots) {
+      // Trim from the category with the smallest fractional excess among those > 1.
+      let pick = -1;
+      let worst = Infinity;
+      for (const i of positiveIndices) {
+        if (out[i]! <= 1) continue;
+        const excess = quotas[i]! - out[i]!;
+        if (excess < worst) {
+          worst = excess;
+          pick = i;
+        }
+      }
+      if (pick < 0) break;
+      out[pick]! -= 1;
+      used -= 1;
+    }
+  }
+
+  let left = slots - used;
+  if (left > 0) {
+    const order = positiveIndices
+      .map((i) => ({ i, rem: quotas[i]! - out[i]! }))
+      .sort((a, b) => (b.rem !== a.rem ? b.rem - a.rem : a.i - b.i));
+    for (let k = 0; k < left; k += 1) {
+      const target = order[k % order.length]!;
+      out[target.i]! += 1;
+    }
+  }
+  return out;
+}
+
+const BRACKET_PREFIX: Record<Bracket, string> = {
+  rich: "High-income",
+  middle: "Middle-income",
+  poor: "Low-income",
+};
+
+function houseLabel(density: number, bracket?: Bracket): string {
   if (density <= 0) return "Residential lot";
-  if (density === 1) return "Houses";
-  if (density === 2) return "Housing block";
-  return "Dense housing";
+  const kind = density === 1 ? "houses" : density === 2 ? "housing block" : "dense housing";
+  if (!bracket) return kind[0]!.toUpperCase() + kind.slice(1);
+  return `${BRACKET_PREFIX[bracket]} ${kind}`;
+}
+
+/**
+ * Visual government-district share (0.06..0.52) from public-sector jobs and active city programs.
+ * Purely derived from the ledger so it never touches simulation mechanics.
+ */
+export function governmentShare(ledger: Ledger): number {
+  const sectors = ledger.sectors ?? [];
+  let pubJobs = 0;
+  let totalJobs = 0;
+  for (const s of sectors) {
+    const emp = Math.max(0, s.employed ?? 0);
+    totalJobs += emp;
+    if (PUBLIC_SECTORS.has(s.id)) pubJobs += emp;
+  }
+  const pubJobShare = totalJobs > 0 ? pubJobs / totalJobs : 0.16;
+  const p = ledger.policies;
+  let programs = 0;
+  if (p) {
+    if (p.police === "strong") programs += 0.05;
+    else if (p.police === "low") programs -= 0.04;
+    if (p.worksOffice === "expanded") programs += 0.04;
+    else if (p.worksOffice === "major") programs += 0.08;
+    if (p.retrain) programs += 0.04;
+    if (p.culture === "some") programs += 0.03;
+    else if (p.culture === "big") programs += 0.07;
+    if (p.homebuild === "some") programs += 0.03;
+    else if (p.homebuild === "big") programs += 0.06;
+    if (p.ownership === "city") programs += 0.06;
+    if (p.stipend || p.dividend) programs += 0.03;
+    if (p.publicHiring && p.publicHiring !== "off") {
+      programs += p.publicHiring === "big" ? 0.07 : 0.04;
+    }
+  }
+  const ua = ledger.utilitiesAuto;
+  if (ua && (ua.power?.phase === "on" || ua.water?.phase === "on" || ua.waste?.phase === "on")) {
+    programs += 0.02;
+  }
+  return Math.max(0.06, Math.min(0.52, pubJobShare * 0.7 + programs));
 }
 
 function plantKind(
@@ -461,7 +590,7 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
   const place = (
     x: number,
     y: number,
-    patch: Partial<Pick<MapTile, "kind" | "density" | "automated" | "staged" | "label">>,
+    patch: Partial<Pick<MapTile, "kind" | "density" | "automated" | "staged" | "bracket" | "label">>,
   ) => {
     const tile = at(x, y);
     Object.assign(tile, patch);
@@ -478,23 +607,72 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
   const units = homeUnits(ledger.population);
   let homes = 0;
   for (let i = 0; i < HOME_LOTS.length; i += 1) {
+    if (densityFor(i, units, HOME_LOTS.length) > 0) homes += 1;
+  }
+  const hb = housingBracketsOf(ledger);
+  const housedWeights = [
+    hb.brackets.rich.housed,
+    hb.brackets.middle.housed,
+    hb.brackets.poor.housed,
+  ];
+  const bracketWeights =
+    housedWeights.reduce((a, b) => a + b, 0) > 0
+      ? housedWeights
+      : [hb.brackets.rich.demand, hb.brackets.middle.demand, hb.brackets.poor.demand];
+  const [richHomes, middleHomes, poorHomes] = allocateProportional(
+    bracketWeights,
+    homes,
+    homes >= 3,
+  ) as [number, number, number];
+  const homesByBracket: Record<Bracket, number> = {
+    rich: richHomes,
+    middle: middleHomes,
+    poor: poorHomes,
+  };
+  for (let i = 0; i < HOME_LOTS.length; i += 1) {
     const density = densityFor(i, units, HOME_LOTS.length);
     if (density <= 0) continue;
+    const bracket: Bracket =
+      i < richHomes ? "rich" : i < richHomes + middleHomes ? "middle" : "poor";
     const [x, y] = HOME_LOTS[i]!;
-    place(x, y, { kind: "house", density, label: houseLabel(density) });
-    homes += 1;
+    place(x, y, { kind: "house", density, bracket, label: houseLabel(density, bracket) });
   }
 
+  // Government vs. private district: civic buildings cluster around City Hall proportional to
+  // public employment and active city programs; private shops and offices fill the rest.
+  const govRatio = governmentShare(ledger);
+  const govSector = (ledger.sectors ?? []).find((s) => s.id === "government");
+  const govModernized = Boolean(
+    govSector && (govSector.automatons ?? 0) > (govSector.employed ?? 0),
+  );
+  const civicWanted = Math.max(
+    1,
+    Math.min(12, Math.round(SHOP_LOTS.length * govRatio * 0.65)),
+  );
+  const civicKeys = new Set<string>();
+  for (let i = 0; i < civicWanted; i += 1) {
+    const [x, y] = CIVIC_ORDER[i]!;
+    civicKeys.add(keyOf(x, y));
+    place(x, y, {
+      kind: "civic",
+      density: 1,
+      automated: govModernized,
+      label: govModernized ? "Civic offices · modernized" : "Civic offices",
+    });
+  }
+  const privateLots = SHOP_LOTS.filter(([x, y]) => !civicKeys.has(keyOf(x, y)));
   const towers = officeTowers(ledger);
-  const shopsWanted = Math.min(shopCount(ledger), SHOP_LOTS.length - towers.total);
+  const officeCount = Math.min(towers.total, Math.max(0, privateLots.length - 6));
+  const busyOffices = Math.min(towers.busy, officeCount);
+  const shopsWanted = Math.min(shopCount(ledger), privateLots.length - officeCount);
   for (let i = 0; i < shopsWanted; i += 1) {
-    const [x, y] = SHOP_LOTS[i]!;
+    const [x, y] = privateLots[i]!;
     place(x, y, { kind: "shop", density: 1, label: "Shops" });
   }
-  // Busy towers sit deepest in the district; the ones nearest the shops go dark first.
-  for (let i = 0; i < towers.total; i += 1) {
-    const [x, y] = SHOP_LOTS[SHOP_LOTS.length - 1 - i]!;
-    const busy = i < towers.busy;
+  // Busy towers sit deepest in the private district; the ones nearest the shops go dark first.
+  for (let i = 0; i < officeCount; i += 1) {
+    const [x, y] = privateLots[privateLots.length - 1 - i]!;
+    const busy = i < busyOffices;
     place(x, y, {
       kind: "office",
       density: busy ? 1 : 0,
@@ -529,56 +707,165 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
   };
   const putTidal = putter(TIDAL_SLOTS, "tidal");
   const closing = energy.retire > 0 ? (energy.fleet.oil.crew > 0 ? "crew" : "auto") : null;
-  for (let i = 0; i < energy.fleet.oil.crew; i += 1) {
-    const last = closing === "crew" && i === energy.fleet.oil.crew - 1;
-    putYard("power", { automated: false, staged: false }, `Oil plant · staffed${last ? " · closing at year end" : ""}`);
-  }
-  for (let i = 0; i < energy.fleet.oil.auto; i += 1) {
-    const last = closing === "auto" && i === energy.fleet.oil.auto - 1;
-    putYard("power", { automated: true, staged: false }, `Oil plant · automated${last ? " · closing at year end" : ""}`);
-  }
-  for (let i = 0; i < energy.fleet.solar.crew; i += 1) putYard("solar", { automated: false, staged: false }, "Solar farm · staffed");
-  for (let i = 0; i < energy.fleet.solar.auto; i += 1) putYard("solar", { automated: true, staged: false }, "Solar farm · automated");
   const batteries = batteryTiles(energy);
-  for (let i = 0; i < batteries; i += 1) putYard("battery", { automated: false, staged: false }, "Battery bank");
-  for (let i = 0; i < energy.fleet.tidal.crew; i += 1) putTidal({ automated: false, staged: false }, "Tidal station · staffed");
-  for (let i = 0; i < energy.fleet.tidal.auto; i += 1) putTidal({ automated: true, staged: false }, "Tidal station · automated");
   const power = works.power;
   const inFlightPower = (ledger.projects ?? []).filter((p) => p.kind === "power" && p.progress > 0);
+
+  const stagedLandItems: { kind: PowerKind; auto: boolean }[] = [];
+  const stagedTidalItems: { auto: boolean }[] = [];
   if (power.staged > 0) {
-    const kind = energy.stagedKind;
-    const label = `${POWER_LABEL[kind]} · under construction${power.stagedAuto ? " · automated" : ""}`;
     for (let i = 0; i < power.staged; i += 1) {
-      if (kind === "tidal") putTidal({ automated: power.stagedAuto, staged: true }, label);
-      else putYard(POWER_TILE[kind], { automated: power.stagedAuto, staged: true }, label);
+      if (energy.stagedKind === "tidal") stagedTidalItems.push({ auto: power.stagedAuto });
+      else stagedLandItems.push({ kind: energy.stagedKind, auto: power.stagedAuto });
     }
   }
   for (const p of inFlightPower) {
     const kind = p.powerKind ?? "oil";
-    const label = `${POWER_LABEL[kind]} · under construction${p.auto ? " · automated" : ""}`;
-    if (kind === "tidal") putTidal({ automated: p.auto, staged: true }, label);
-    else putYard(POWER_TILE[kind], { automated: p.auto, staged: true }, label);
+    if (kind === "tidal") stagedTidalItems.push({ auto: p.auto });
+    else stagedLandItems.push({ kind, auto: p.auto });
+  }
+
+  const oilTotal = energy.fleet.oil.crew + energy.fleet.oil.auto;
+  const solarTotal = energy.fleet.solar.crew + energy.fleet.solar.auto;
+  const totalLandPower = oilTotal + solarTotal + batteries + stagedLandItems.length;
+  const powerScaled = totalLandPower > POWER_SLOTS.length;
+
+  if (!powerScaled) {
+    for (let i = 0; i < energy.fleet.oil.crew; i += 1) {
+      const last = closing === "crew" && i === energy.fleet.oil.crew - 1;
+      putYard("power", { automated: false, staged: false }, `Oil plant · staffed${last ? " · closing at year end" : ""}`);
+    }
+    for (let i = 0; i < energy.fleet.oil.auto; i += 1) {
+      const last = closing === "auto" && i === energy.fleet.oil.auto - 1;
+      putYard("power", { automated: true, staged: false }, `Oil plant · automated${last ? " · closing at year end" : ""}`);
+    }
+    for (let i = 0; i < energy.fleet.solar.crew; i += 1) putYard("solar", { automated: false, staged: false }, "Solar farm · staffed");
+    for (let i = 0; i < energy.fleet.solar.auto; i += 1) putYard("solar", { automated: true, staged: false }, "Solar farm · automated");
+    for (let i = 0; i < batteries; i += 1) putYard("battery", { automated: false, staged: false }, "Battery bank");
+    for (const item of stagedLandItems) {
+      putYard(
+        POWER_TILE[item.kind],
+        { automated: item.auto, staged: true },
+        `${POWER_LABEL[item.kind]} · under construction${item.auto ? " · automated" : ""}`,
+      );
+    }
+  } else {
+    // Proportional allocation across the 25 fixed land yard slots so no active energy source clips off.
+    const [oilSlots, solarSlots, battSlots, stagedSlots] = allocateProportional(
+      [oilTotal, solarTotal, batteries, stagedLandItems.length],
+      POWER_SLOTS.length,
+      true,
+    ) as [number, number, number, number];
+    const [oilCrewSlots, oilAutoSlots] = allocateProportional(
+      [energy.fleet.oil.crew, energy.fleet.oil.auto],
+      oilSlots,
+      oilSlots >= 2,
+    ) as [number, number];
+    const [solarCrewSlots, solarAutoSlots] = allocateProportional(
+      [energy.fleet.solar.crew, energy.fleet.solar.auto],
+      solarSlots,
+      solarSlots >= 2,
+    ) as [number, number];
+    for (let i = 0; i < oilCrewSlots; i += 1) {
+      const last = closing === "crew" && i === oilCrewSlots - 1;
+      putYard(
+        "power",
+        { automated: false, staged: false },
+        `Oil plant · staffed (${oilTotal} city-wide)${last ? " · closing at year end" : ""}`,
+      );
+    }
+    for (let i = 0; i < oilAutoSlots; i += 1) {
+      const last = closing === "auto" && i === oilAutoSlots - 1;
+      putYard(
+        "power",
+        { automated: true, staged: false },
+        `Oil plant · automated (${oilTotal} city-wide)${last ? " · closing at year end" : ""}`,
+      );
+    }
+    for (let i = 0; i < solarCrewSlots; i += 1) {
+      putYard("solar", { automated: false, staged: false }, `Solar farm · staffed (${solarTotal} city-wide)`);
+    }
+    for (let i = 0; i < solarAutoSlots; i += 1) {
+      putYard("solar", { automated: true, staged: false }, `Solar farm · automated (${solarTotal} city-wide)`);
+    }
+    for (let i = 0; i < battSlots; i += 1) {
+      putYard("battery", { automated: false, staged: false }, `Battery bank (${batteries} city-wide)`);
+    }
+    for (let i = 0; i < stagedSlots; i += 1) {
+      const item = stagedLandItems[i % stagedLandItems.length]!;
+      putYard(
+        POWER_TILE[item.kind],
+        { automated: item.auto, staged: true },
+        `${POWER_LABEL[item.kind]} · under construction${item.auto ? " · automated" : ""}`,
+      );
+    }
+  }
+
+  const tidalTotal = energy.fleet.tidal.crew + energy.fleet.tidal.auto + stagedTidalItems.length;
+  if (tidalTotal <= TIDAL_SLOTS.length) {
+    for (let i = 0; i < energy.fleet.tidal.crew; i += 1) putTidal({ automated: false, staged: false }, "Tidal station · staffed");
+    for (let i = 0; i < energy.fleet.tidal.auto; i += 1) putTidal({ automated: true, staged: false }, "Tidal station · automated");
+    for (const item of stagedTidalItems) {
+      putTidal(
+        { automated: item.auto, staged: true },
+        `Tidal station · under construction${item.auto ? " · automated" : ""}`,
+      );
+    }
+  } else {
+    const [tCrew, tAuto, tStaged] = allocateProportional(
+      [energy.fleet.tidal.crew, energy.fleet.tidal.auto, stagedTidalItems.length],
+      TIDAL_SLOTS.length,
+      true,
+    ) as [number, number, number];
+    for (let i = 0; i < tCrew; i += 1) putTidal({ automated: false, staged: false }, "Tidal station · staffed");
+    for (let i = 0; i < tAuto; i += 1) putTidal({ automated: true, staged: false }, "Tidal station · automated");
+    for (let i = 0; i < tStaged; i += 1) {
+      const item = stagedTidalItems[i % stagedTidalItems.length]!;
+      putTidal(
+        { automated: item.auto, staged: true },
+        `Tidal station · under construction${item.auto ? " · automated" : ""}`,
+      );
+    }
   }
 
   for (const id of ["water", "waste"] as const) {
     const slots = PLANT_SLOTS[id];
     const { staffed, automated, staged, stagedAuto } = plantKind(id, works[id]);
+    const inFlight = (ledger.projects ?? []).filter((item) => item.kind === id && item.progress > 0);
+    const stagedList: boolean[] = [
+      ...(staged ? [stagedAuto] : []),
+      ...inFlight.map((p) => p.auto),
+    ];
     const put = putter(slots, id);
-    for (let i = 0; i < staffed; i += 1)
-      put({ automated: false, staged: false }, `${PLANT_LABEL[id]} · staffed`);
-    for (let i = 0; i < automated; i += 1)
-      put({ automated: true, staged: false }, `${PLANT_LABEL[id]} · automated`);
-    if (staged) {
-      put(
-        { automated: stagedAuto, staged: true },
-        `${PLANT_LABEL[id]} · under construction${stagedAuto ? " · automated" : ""}`,
-      );
-    }
-    for (const p of (ledger.projects ?? []).filter((item) => item.kind === id && item.progress > 0)) {
-      put(
-        { automated: p.auto, staged: true },
-        `${PLANT_LABEL[id]} · under construction${p.auto ? " · automated" : ""}`,
-      );
+    const total = staffed + automated + stagedList.length;
+    if (total <= slots.length) {
+      for (let i = 0; i < staffed; i += 1)
+        put({ automated: false, staged: false }, `${PLANT_LABEL[id]} · staffed`);
+      for (let i = 0; i < automated; i += 1)
+        put({ automated: true, staged: false }, `${PLANT_LABEL[id]} · automated`);
+      for (const auto of stagedList) {
+        put(
+          { automated: auto, staged: true },
+          `${PLANT_LABEL[id]} · under construction${auto ? " · automated" : ""}`,
+        );
+      }
+    } else {
+      const [sSlots, aSlots, stSlots] = allocateProportional(
+        [staffed, automated, stagedList.length],
+        slots.length,
+        true,
+      ) as [number, number, number];
+      for (let i = 0; i < sSlots; i += 1)
+        put({ automated: false, staged: false }, `${PLANT_LABEL[id]} · staffed (${staffed + automated} city-wide)`);
+      for (let i = 0; i < aSlots; i += 1)
+        put({ automated: true, staged: false }, `${PLANT_LABEL[id]} · automated (${staffed + automated} city-wide)`);
+      for (let i = 0; i < stSlots; i += 1) {
+        const auto = stagedList[i % stagedList.length]!;
+        put(
+          { automated: auto, staged: true },
+          `${PLANT_LABEL[id]} · under construction${auto ? " · automated" : ""}`,
+        );
+      }
     }
   }
 
@@ -591,7 +878,7 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
     const shopTiles = tiles.filter((tile) => tile.kind === "shop" || tile.kind === "office");
     const shut = Math.max(1, Math.round(shopsWanted * hurt.closed * 3));
     for (let i = 0; i < Math.min(shut, shopsWanted); i += 1) {
-      const [x, y] = SHOP_LOTS[i]!;
+      const [x, y] = privateLots[i]!;
       place(x, y, { density: 0, label: "Shops · looted, closed for now" });
       looted += 1;
     }
@@ -626,9 +913,12 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
     counts: {
       homes,
       homeUnits: Math.min(units, HOME_LOTS.length * 3),
+      homesByBracket,
       shops: shopsWanted,
-      offices: towers.busy,
-      emptyOffices: towers.total - towers.busy,
+      civic: civicWanted,
+      govShare: Math.round(govRatio * 100),
+      offices: busyOffices,
+      emptyOffices: officeCount - busyOffices,
       protests,
       looted,
       docks: DOCKS.length,
@@ -641,6 +931,7 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
       solar: energy.fleet.solar.crew + energy.fleet.solar.auto,
       tidal: energy.fleet.tidal.crew + energy.fleet.tidal.auto,
       batteries,
+      powerScaled,
     },
   };
 }

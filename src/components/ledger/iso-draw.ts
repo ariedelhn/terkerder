@@ -447,6 +447,14 @@ const WALLS = ["#e8dcc0", "#d9cbb0", "#f0e6d2", "#cfd7d9", "#e3c9a8"];
 const MID = ["#c9b79c", "#b8a48a", "#d0c4b0", "#a8b4bc", "#c4a68a"];
 const TOWER = ["#7f98b0", "#6f8aa6", "#8aa0b2", "#5f7f9a", "#9aa8b4"];
 const AWNING = ["#d9534f", "#2e86c1", "#27ae60", "#f39c12", "#8e44ad", "#16a085"];
+const RICH_WALLS = ["#f4efe2", "#ece6d6", "#e8e3d9", "#f0e8d4"];
+const RICH_ROOFS = ["#3b5369", "#8c4637", "#4d6173", "#2f574b"];
+const RICH_MID = ["#e6dfd1", "#dad5ca", "#e2dcd0", "#cdd8df"];
+const RICH_TOWER = ["#d4dfe6", "#c4d4de", "#e0dcd2", "#b8cad6"];
+const POOR_WALLS = ["#cbb79d", "#bfa68a", "#c6ae93", "#b8a995"];
+const POOR_ROOFS = ["#6c6055", "#7a5343", "#5c6266", "#6f5d47"];
+const POOR_MID = ["#a3988a", "#998d7e", "#aa9b87", "#918c84"];
+const POOR_TOWER = ["#8d8982", "#978f82", "#828588", "#9e9280"];
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -529,15 +537,17 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       break;
     }
     case "house": {
-      const m = 0.18;
-      const wall = pick(WALLS, v);
+      const b = s.bracket;
+      const m = b === "poor" ? 0.12 : b === "rich" ? 0.16 : 0.18;
+      const wall = pick(b === "rich" ? RICH_WALLS : b === "poor" ? POOR_WALLS : WALLS, v);
+      const roof = pick(b === "rich" ? RICH_ROOFS : b === "poor" ? POOR_ROOFS : ROOFS, v >> 2);
       const h = s.height;
       box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(wall));
       // Door and a window.
       ctx.fillStyle = "#5a4a3a";
       const d = leftFace(x0 + m, y1 - m, x1 - m, 0.3, 0);
       ctx.fillRect(d.x - 0.8, d.y - 3.2, 1.6, 3.2);
-      ctx.fillStyle = "#6f8ea6";
+      ctx.fillStyle = b === "rich" ? "#8ec0dc" : "#6f8ea6";
       const wnd = rightFace(x1 - m, y0 + m, y1 - m, 0.5, h * 0.55);
       ctx.fillRect(wnd.x - 1, wnd.y - 1, 2, 2);
       pyramidRoof(
@@ -547,8 +557,8 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
         x1 - m + 0.04,
         y1 - m + 0.04,
         h,
-        5,
-        pick(ROOFS, v >> 2),
+        b === "poor" ? 3.5 : 5,
+        roof,
       );
       if (lights) {
         if (rand01(v, "h") < 0.6) lights.push({ x: wnd.x, y: wnd.y, kind: "window", seed: v });
@@ -556,25 +566,44 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       break;
     }
     case "midrise": {
-      const m = 0.1;
+      const b = s.bracket;
+      const m = b === "poor" ? 0.07 : 0.1;
       const h = s.height;
-      box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(pick(MID, v)));
-      windows(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, 3, "#4d6478");
-      box(ctx, x0 + 0.35, y0 + 0.35, x0 + 0.6, y0 + 0.6, 2.5, boxColors("#9a9a9a"), h);
-      if (lights) windowLights(lights, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, 3, v, 0.45);
+      const base = pick(b === "rich" ? RICH_MID : b === "poor" ? POOR_MID : MID, v);
+      const cols = b === "poor" ? 4 : 3;
+      const glass = b === "rich" ? "#7ea8c4" : b === "poor" ? "#454c54" : "#4d6478";
+      box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(base));
+      windows(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, cols, glass);
+      if (b === "rich") {
+        // Rooftop terrace greenery.
+        box(ctx, x0 + 0.22, y0 + 0.22, x1 - 0.22, y1 - 0.22, 1.8, boxColors("#58a15c"), h);
+      } else {
+        box(ctx, x0 + 0.35, y0 + 0.35, x0 + 0.6, y0 + 0.6, 2.5, boxColors("#9a9a9a"), h);
+      }
+      if (lights) windowLights(lights, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, cols, v, 0.45);
       break;
     }
     case "tower": {
-      const m = 0.14;
+      const b = s.bracket;
+      const m = b === "poor" ? 0.09 : 0.14;
       const h = s.height;
-      box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(pick(TOWER, v)));
-      windows(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, 3, "#2f4256");
-      if (v % 3 === 0) {
+      const base = pick(b === "rich" ? RICH_TOWER : b === "poor" ? POOR_TOWER : TOWER, v);
+      const cols = b === "poor" ? 4 : 3;
+      const glass = b === "rich" ? "#76a8c8" : b === "poor" ? "#3b424a" : "#2f4256";
+      box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(base, b === "rich" ? "#eef4f7" : undefined));
+      windows(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, cols, glass);
+      if (b === "rich") {
+        // Penthouse cap with subtle roof garden.
+        box(ctx, x0 + 0.26, y0 + 0.26, x1 - 0.26, y1 - 0.26, 3.5, boxColors("#eef2f5", "#6bb36f"), h);
+      } else if (b === "poor") {
+        // Compact rooftop water tank.
+        box(ctx, x0 + 0.32, y0 + 0.32, x0 + 0.62, y0 + 0.62, 3, boxColors("#7d7870"), h);
+      } else if (v % 3 === 0) {
         ctx.fillStyle = "#555";
         ctx.fillRect(center.x - 0.3, center.y - h - 9, 0.6, 9);
         lights?.push({ x: center.x, y: center.y - h - 9, kind: "beacon", seed: v });
       }
-      if (lights) windowLights(lights, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, 3, v, 0.5);
+      if (lights) windowLights(lights, x0 + m, y0 + m, x1 - m, y1 - m, h, s.floors, cols, v, 0.5);
       break;
     }
     case "shop": {
@@ -801,6 +830,38 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       ctx.fillRect(center.x + 0.3, center.y - top - 28, 6, 3.5);
       if (lights) {
         windowLights(lights, x0 + m, y0 + m, x1 - m, y1 - m, 21, 2, 6, v, 0.4, 6);
+      }
+      break;
+    }
+    case "civic": {
+      // Government district public building: limestone plinth, colonnaded block, slate cap.
+      const h = s.height;
+      box(ctx, x0 + 0.14, y0 + 0.14, x1 - 0.14, y1 - 0.14, 2.5, boxColors("#d6d0c2"));
+      const m = 0.24;
+      const wall = pick(["#eae4d6", "#e4ded0", "#dfd9cc"], v);
+      const roof = s.automated ? "#4f9b96" : "#6c8094";
+      box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(wall, roof), 2.5);
+      ctx.save();
+      ctx.translate(0, -2.5);
+      windows(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, Math.max(2, s.floors - 1), 5, "#5c758a");
+      ctx.restore();
+      // Subtle pilasters echoing City Hall.
+      ctx.fillStyle = "#c4bcb0";
+      for (let i = 0; i < 4; i += 1) {
+        const u = (i + 0.5) / 4;
+        const a = leftFace(x0 + m, y1 - m, x1 - m, u, 2.5);
+        ctx.fillRect(a.x - 0.45, a.y - h + 2, 0.9, h - 2);
+      }
+      if (s.automated) {
+        // Modernized civic teal trim band near roofline.
+        ctx.fillStyle = "#3ecfb2";
+        const a = leftFace(x0 + m, y1 - m, x1 - m, 0.5, h + 1);
+        ctx.fillRect(a.x - 4, a.y - 1, 8, 1.4);
+      }
+      if (lights) {
+        const local: Light[] = [];
+        windowLights(local, x0 + m, y0 + m, x1 - m, y1 - m, h, Math.max(2, s.floors - 1), 5, v, 0.45);
+        for (const l of local) lights.push({ ...l, y: l.y - 2.5 });
       }
       break;
     }

@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openingState, type Ledger } from "./engine.ts";
 import {
+  MAP_LAYOUT,
   MAP_SIZE,
+  allocateProportional,
   buildCityMap,
+  governmentShare,
   dataCenterCount,
   homeUnits,
   isRiver,
@@ -153,4 +156,108 @@ test("a ledger without works still draws the opening plants", () => {
   assert.equal(map.counts.power, 4);
   assert.equal(map.counts.water, 3);
   assert.equal(map.counts.waste, 3);
+});
+
+test("allocateProportional splits fixed slots cleanly and keeps active categories visible", () => {
+  assert.deepEqual(allocateProportional([10, 55, 35], 60), [6, 33, 21]);
+  assert.deepEqual(allocateProportional([1, 98, 1], 25, true), [1, 23, 1]);
+  assert.deepEqual(allocateProportional([0, 0, 0], 10), [0, 0, 0]);
+  assert.deepEqual(allocateProportional([15, 20, 5], 25), [9, 13, 3]);
+});
+
+test("residential tiles split proportionally by income bracket and react to higher unemployment", () => {
+  const open = openingState();
+  const baseMap = buildCityMap(open);
+  const { rich, middle, poor } = baseMap.counts.homesByBracket;
+  assert.equal(rich + middle + poor, baseMap.counts.homes);
+  assert.ok(rich >= 1 && middle > rich && poor > rich);
+  const houseTiles = baseMap.tiles.filter((t) => t.kind === "house");
+  assert.ok(houseTiles.every((t) => t.bracket === "rich" || t.bracket === "middle" || t.bracket === "poor"));
+  assert.ok(houseTiles.some((t) => t.label.startsWith("High-income")));
+  assert.ok(houseTiles.some((t) => t.label.startsWith("Middle-income")));
+  assert.ok(houseTiles.some((t) => t.label.startsWith("Low-income")));
+
+  // High unsupported unemployment swells the low-income bracket share on the map.
+  const stressed: Ledger = { ...open, unemployment: 0.35 };
+  const stressedMap = buildCityMap(stressed);
+  assert.ok(stressedMap.counts.homesByBracket.poor > baseMap.counts.homesByBracket.poor);
+});
+
+test("energy yard scales proportionally once land power units exceed the 25 fixed slots", () => {
+  const open = openingState();
+  const hugeFleet: Ledger = {
+    ...open,
+    energy: {
+      ...open.energy,
+      research: { ...open.energy.research, solar: 3, batteries: 3, tidal: 4 },
+      fleet: {
+        oil: { crew: 12, auto: 4 },
+        solar: { crew: 8, auto: 16 },
+        tidal: { crew: 3, auto: 5 },
+      },
+    },
+    works: {
+      ...open.works,
+      power: { plants: 23, auto: 25, staged: 0, stagedAuto: false },
+    },
+  };
+  const map = buildCityMap(hugeFleet);
+  assert.equal(map.counts.powerScaled, true);
+  assert.equal(map.counts.oil, 16);
+  assert.equal(map.counts.solar, 24);
+  assert.equal(map.counts.tidal, 8);
+  const oilTiles = map.tiles.filter((t) => t.kind === "power");
+  const solarTiles = map.tiles.filter((t) => t.kind === "solar");
+  const battTiles = map.tiles.filter((t) => t.kind === "battery");
+  const tidalTiles = map.tiles.filter((t) => t.kind === "tidal");
+  assert.equal(oilTiles.length + solarTiles.length + battTiles.length, MAP_LAYOUT.powerSlots);
+  assert.ok(oilTiles.length >= 1 && solarTiles.length > oilTiles.length && battTiles.length >= 1);
+  assert.equal(tidalTiles.length, MAP_LAYOUT.tidalSlots);
+  assert.ok(solarTiles.some((t) => t.label.includes("24 city-wide")));
+});
+
+test("government vs private district around City Hall grows with public programs", () => {
+  const open = openingState();
+  const lean: Ledger = {
+    ...open,
+    policies: {
+      ...open.policies,
+      police: "low",
+      worksOffice: "standard",
+      culture: "off",
+      retrain: false,
+      homebuild: "off",
+      stipend: false,
+      dividend: false,
+      ownership: "firms",
+      publicHiring: "off",
+    },
+  };
+  const bigGov: Ledger = {
+    ...open,
+    policies: {
+      ...open.policies,
+      police: "strong",
+      worksOffice: "major",
+      culture: "big",
+      retrain: true,
+      homebuild: "big",
+      stipend: true,
+      dividend: true,
+      ownership: "city",
+      publicHiring: "big",
+    },
+    sectors: open.sectors.map((s) =>
+      s.id === "government" ? { ...s, employed: 1000, automatons: 2500 } : s,
+    ),
+  };
+  assert.ok(governmentShare(bigGov) > governmentShare(lean));
+  const leanMap = buildCityMap(lean);
+  const bigMap = buildCityMap(bigGov);
+  assert.ok(bigMap.counts.civic > leanMap.counts.civic);
+  assert.ok(bigMap.counts.govShare > leanMap.counts.govShare);
+  const civicTiles = bigMap.tiles.filter((t) => t.kind === "civic");
+  assert.equal(civicTiles.length, bigMap.counts.civic);
+  assert.ok(civicTiles.every((t) => t.zone === "commercial" && t.automated));
+  assert.ok(bigMap.counts.shops >= 6, "private shops still have room alongside the civic district");
 });

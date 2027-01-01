@@ -68,6 +68,7 @@ const MINI_FILL: Partial<Record<MapTile["kind"], string>> = {
   waste: "#a07540",
   data: "#8a8f96",
   hall: "#f4f1ea",
+  civic: "#d8d4c8",
   school: "#c0654c",
   clinic: "#ffffff",
   park: "#74b257",
@@ -79,6 +80,11 @@ function miniFill(tile: MapTile): string {
   if (tile.protest) return "#e5484d";
   if (tile.terrain === "sea") return tile.kind === "dock" ? "#8a6a42" : "#2a6f97";
   if (tile.terrain === "river") return tile.kind === "bridge" ? "#9aa0a6" : "#3d93c4";
+  if (tile.kind === "house") {
+    if (tile.bracket === "rich") return "#d6b85a";
+    if (tile.bracket === "poor") return "#58764f";
+    return "#6aa35a";
+  }
   return (
     MINI_FILL[tile.kind] ??
     (tile.zone === "industrial" ? "#7d7558" : tile.zone === "commercial" ? "#7b8086" : "#4d7a3f")

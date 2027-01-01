@@ -291,3 +291,35 @@ test("night darkness peaks at midnight and is zero at noon", () => {
   assert.equal(darkness(0), 0.5);
   assert.ok(darkness(0.25) <= 1e-9);
 });
+
+test("proportional map structures carry income brackets, render civic buildings, and stay bounded", () => {
+  const open = openingState();
+  const huge: Ledger = {
+    ...open,
+    population: 320_000,
+    migration: { ...open.migration, housing: 330_000 },
+    unemployment: 0.28,
+    energy: {
+      ...open.energy,
+      research: { ...open.energy.research, solar: 3, batteries: 3, tidal: 4 },
+      fleet: {
+        oil: { crew: 10, auto: 10 },
+        solar: { crew: 10, auto: 30 },
+        tidal: { crew: 4, auto: 4 },
+      },
+    },
+  };
+  const map = buildCityMap(huge);
+  const world = buildIsoWorld(map);
+  assert.equal(world.size, MAP_SIZE * BLOCK);
+  assert.ok(world.structures.length <= 600, "structure count stays bounded on the fixed grid");
+  const civic = world.structures.filter((s) => s.kind === "civic");
+  assert.equal(civic.length, map.counts.civic);
+  assert.ok(civic.every((s) => s.size === 2));
+  const resBrackets = new Set(
+    world.structures
+      .filter((s) => s.kind === "house" || s.kind === "midrise" || s.kind === "tower")
+      .map((s) => s.bracket),
+  );
+  assert.ok(resBrackets.has("rich") && resBrackets.has("middle") && resBrackets.has("poor"));
+});

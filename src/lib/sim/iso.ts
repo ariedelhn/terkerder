@@ -6,7 +6,7 @@
  * road strip on its east and south edges, so blocks are separated by a street grid.
  */
 import { MAP_SIZE, type CityMapModel, type MapTile } from "./city-map.ts";
-import { pollutionIndex, type Ledger } from "./engine.ts";
+import { pollutionIndex, type Bracket, type Ledger } from "./engine.ts";
 import { protestTier, type ProtestTier } from "./events.ts";
 
 export const BLOCK = 3;
@@ -43,6 +43,7 @@ export type StructureKind =
   | "wasteplant"
   | "data"
   | "hall"
+  | "civic"
   | "school"
   | "clinic"
   | "tree"
@@ -64,6 +65,7 @@ export type Structure = {
   lit: boolean;
   automated: boolean;
   staged: boolean;
+  bracket?: Bracket;
   variant: number;
   tile: number;
 };
@@ -344,6 +346,7 @@ function make(
     lit: opts.lit ?? true,
     automated: tile.automated,
     staged: tile.staged,
+    bracket: tile.bracket,
     variant,
     tile: index,
   };
@@ -358,18 +361,28 @@ export function planStructures(map: CityMapModel): Structure[] {
     const r = (sub: number, salt = "") => rand01(tile.x, tile.y, sub, salt);
     switch (tile.kind) {
       case "house": {
+        const b = tile.bracket;
+        const treeChance = b === "rich" ? 0.24 : b === "poor" ? 0.08 : 0.18;
+        const twoStoryChance = b === "rich" ? 0.6 : b === "poor" ? 0.18 : 0.35;
         for (const spot of spots) {
           if (tile.density === 1) {
-            if (r(spot.sub) < 0.18) out.push(make("tree", spot, tile, index, 0, { height: 10 }));
-            else out.push(make("house", spot, tile, index, r(spot.sub, "f") < 0.35 ? 2 : 1));
+            if (r(spot.sub) < treeChance)
+              out.push(make("tree", spot, tile, index, 0, { height: b === "rich" ? 12 : 10 }));
+            else
+              out.push(
+                make("house", spot, tile, index, r(spot.sub, "f") < twoStoryChance ? 2 : 1),
+              );
           } else if (tile.density === 2) {
-            out.push(make("midrise", spot, tile, index, 3 + Math.floor(r(spot.sub, "f") * 3)));
+            const baseF = b === "rich" ? 3 : b === "poor" ? 3 : 3;
+            out.push(make("midrise", spot, tile, index, baseF + Math.floor(r(spot.sub, "f") * 3)));
           } else {
             const tall = r(spot.sub, "f");
+            const minFloors = b === "rich" ? 9 : b === "poor" ? 6 : 8;
+            const span = b === "rich" ? 7 : b === "poor" ? 5 : 7;
             out.push(
               tall < 0.2
                 ? make("midrise", spot, tile, index, 5)
-                : make("tower", spot, tile, index, 8 + Math.floor(tall * 7)),
+                : make("tower", spot, tile, index, minFloors + Math.floor(tall * span)),
             );
           }
         }
@@ -414,6 +427,9 @@ export function planStructures(map: CityMapModel): Structure[] {
         break;
       case "hall":
         out.push(make("hall", whole, tile, index, 4, { size: 2 }));
+        break;
+      case "civic":
+        out.push(make("civic", whole, tile, index, 3 + Math.floor(r(0, "f") * 2), { size: 2 }));
         break;
       case "school":
         out.push(make("school", whole, tile, index, 2, { size: 2 }));
