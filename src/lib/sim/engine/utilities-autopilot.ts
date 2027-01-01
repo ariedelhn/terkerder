@@ -36,8 +36,10 @@ import {
 } from "./constants.ts";
 import { scaleOf } from "./math.ts";
 import { makeProjectId, projectSpec } from "./projects.ts";
+import { megaInFlightPowerMw } from "./mega-buildings.ts";
 import type {
   BuildProject,
+  MegaState,
   Ledger,
   ServiceId,
   UtilitiesAuto,
@@ -244,6 +246,7 @@ export type AutopilotPlanInput = {
   austerityLastYear?: boolean;
   /** Set when replaying a close in which cheap solar would coincide with borrowing or overdraft. */
   blockCheapSolar?: boolean;
+  mega?: MegaState;
   /** Reserve on hand before this close. Missing: treated as the projected treasury. */
   cashOnHand?: number;
 };
@@ -318,10 +321,13 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
       Math.round(input.employed * (input.nextPopulation / Math.max(1, input.population))),
       input.year + 1,
       input.machines,
+      input.mega,
     );
     if (nextDemand <= 0) continue;
-    const capacity = capacityOf(id, input.works, input.energy);
+    const capacity = capacityOf(id, input.works, input.energy, input.mega);
+    const megaPipeline = id === "power" ? megaInFlightPowerMw(input.mega) : 0;
     const pipeline = () =>
+      megaPipeline +
       projects
         .filter((p) => p.kind === id)
         .reduce(
@@ -421,6 +427,7 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
           input.employed,
           input.year,
           input.machines,
+          input.mega,
         );
         const peakDemand = Math.max(currDemand, nextDemand);
         // Clean plants must be able to stand in for the oil plant they replace: one small solar

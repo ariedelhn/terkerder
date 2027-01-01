@@ -335,6 +335,7 @@ export type SpendParts = {
   culture?: number;
   /** Utilities autopilot setup and yearly fees. Missing on older saves. */
   utilitiesAuto?: number;
+  megaUpkeep?: number;
   /**
    * Cost saved by automated city services (roadmap #4), stored as a positive number and subtracted
    * from spending. Missing on older saves: 0.
@@ -343,6 +344,22 @@ export type SpendParts = {
 };
 
 export type ServiceId = "power" | "water" | "waste";
+
+export type MegaId = "arcology" | "fusion" | "logistics" | "spire";
+
+export type MegaProject = {
+  id: MegaId;
+  years: number;
+  progress: number;
+  totalCost: number;
+  crews: number;
+  startedYear: number;
+};
+
+export type MegaState = {
+  built: Record<MegaId, number>;
+  active: MegaProject[];
+};
 
 /** Utilities autopilot switch chosen by the player for one utility. */
 export type UtilityAutoChoice = "manual" | "auto";
@@ -443,6 +460,7 @@ export type CrewsSummary = {
     homebuild: number;
     /** Culture & Leisure setup crews. Missing on older summaries: 0. */
     culture?: number;
+    mega?: number;
   };
 };
 
@@ -657,6 +675,7 @@ export type Ledger = {
   demand?: DemandBook;
   /** Firm output adjustment per private industry. Missing on older saves: full output. */
   cutback?: CutbackBook;
+  mega?: MegaState;
   /** Automation tax collected from taxed private industries this year. Missing on older saves. */
   automationTax?: number;
   /** Income breakdown for the latest closed year (roadmap #8). Missing on older saves. */

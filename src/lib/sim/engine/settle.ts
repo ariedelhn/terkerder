@@ -1,3 +1,4 @@
+import { MEGA_DEFS, asMega, megaCrews, megaProtestCut, megaStabilityDelta, megaUpkeepBill, tickMegaProjects } from "./mega-buildings.ts";
 import { stepCutback } from "./cutback.ts";
 import {
   asEnergy,
@@ -275,6 +276,7 @@ function settle(
     civicNow,
     waveDamage(asUnrest(state.unrest, state.stability).wave, asPolice(policies.police)).buildSlowdown,
     cutbackPlan,
+    state.mega,
   );
   const industry = book
     ? stepped
@@ -362,6 +364,7 @@ function settle(
         ),
         cashOnHand: state.treasury,
         blockCheapSolar,
+        mega: asMega(state.mega),
       })
     : {
         projects: projectsStart,
@@ -407,8 +410,21 @@ function settle(
         constructionCost: 0,
         opened: [] as string[],
       };
+  const megaStart = asMega(state.mega);
+  const megaCommitted = book
+    ? tickMegaProjects(megaStart, crews.speed, crews.costMultiplier)
+    : {
+        mega: megaStart,
+        constructionCost: 0,
+        opened: [] as import("./types.ts").MegaId[],
+        arcologyHomesAdded: 0,
+        arcologySocialAdded: 0,
+      };
   const builtWorks = committed.works;
-  const opened = committed.opened;
+  const opened = [
+    ...committed.opened,
+    ...megaCommitted.opened.map((id) => `Mega-building opened · ${MEGA_DEFS[id].name}`),
+  ];
   const oilPrice = nextOilPrice(energy0.oilPrice, state.year + 1, energy0.oilSeed);
   const oilShock = oilInflation(committed.energy, oilPrice);
   const researchCost = book ? researchBill(energy0) : 0;
@@ -417,7 +433,7 @@ function settle(
   const jobsForDemand = state.employed;
   const billed = serviceLoans(state.loans ?? []);
   const machines = machineCount(state) + stagedMachines({ techs });
-  const covers = coverOf(population, jobsForDemand, builtWorks, state.year + 1, machines, priced);
+  const covers = coverOf(population, jobsForDemand, builtWorks, state.year + 1, machines, priced, megaCommitted.mega);
   const needsMet =
     policies.stipend ||
     policies.dividend ||
@@ -426,7 +442,20 @@ function settle(
     policies.retrain;
   const protest = willProtest(covers, state.unemployment, state.stability, needsMet);
   const unrest0 = asUnrest(state.unrest, state.stability);
-  const damage = waveDamage(unrest0.wave, asPolice(policies.police));
+  const rawDamage = waveDamage(unrest0.wave, asPolice(policies.police));
+  const spireCut = 1 - megaProtestCut(megaCommitted.mega, policies, false);
+  const damage =
+    spireCut < 1
+      ? {
+          ...rawDamage,
+          share: rawDamage.share * spireCut,
+          closed: rawDamage.closed * spireCut,
+          buildSlowdown: rawDamage.buildSlowdown * spireCut,
+          cut: Object.fromEntries(
+            Object.entries(rawDamage.cut).map(([k, v]) => [k, (v ?? 0) * spireCut]),
+          ),
+        }
+      : rawDamage;
   const migration0 = asMigration(state.migration, state.population, state.policies.gates);
   // Retraining setup (stage 2 step 3): a one-time cost the first time it is switched on.
   const retrainBuiltBefore = retrainWasBuilt(migration0, state.enacted);
@@ -438,13 +467,21 @@ function settle(
     retrainBuiltBefore,
     state.population,
   );
-  const migration = nextMigration(
+  const baseMigration = nextMigration(
     migration0,
     state.population,
     population,
     policies,
     techs,
   );
+  const migration =
+    megaCommitted.arcologyHomesAdded > 0
+      ? {
+          ...baseMigration,
+          housing: baseMigration.housing + megaCommitted.arcologyHomesAdded,
+          socialHousing: (baseMigration.socialHousing ?? 0) + megaCommitted.arcologySocialAdded,
+        }
+      : baseMigration;
   // In the first two open years newcomers create no jobs at all yet: they only add to the people looking.
   const earlyGates = policies.gates === "open" && (migration.openYears ?? 3) <= 2;
   const demandPop = population - (earlyGates ? 1 : NEWCOMER_DEMAND_GAP) * migration.newcomers;
@@ -494,7 +531,7 @@ function settle(
       services: serviceOpex(builtWorks, priced),
       interest: billed.interest,
       principal: billed.principal,
-      construction: book ? committed.constructionCost : 0,
+      construction: book ? committed.constructionCost + megaCommitted.constructionCost : 0,
       research: researchCost,
     },
     works: builtWorks,
@@ -515,6 +552,8 @@ function settle(
     utilitiesAuto: pilotBill.setup + pilotBill.fees,
     retrainSetup: retrainBill.cost,
     cultureCost: cultureCost(policies, population),
+    megaUpkeep: megaUpkeepBill(megaCommitted.mega, policies, false),
+    mega: megaCommitted.mega,
     prevHouseholds: {
       sectors: state.sectors,
       spend: state.spend,
@@ -532,7 +571,7 @@ function settle(
       jobRamp: policies.gates === "open" ? clamp((migration.openYears ?? 3) - 2, 0, 1) : 1,
       richYears: richTenure(state, policies, state.year + 1),
       unhired: earlyGates ? migration.newcomers * 0.6 : 0,
-      constructionJobs: book ? constructionJobs(projects0, techs) : 0,
+      constructionJobs: book ? constructionJobs(projects0, techs) + megaCrews(megaStart) * 90 : 0,
       programSlowdown: Math.min(0.45, damage.buildSlowdown + (protest && damage.buildSlowdown === 0 ? 0.15 : 0)),
       crime: state.crime,
       cutback: cutbackPlan,
@@ -547,6 +586,7 @@ function settle(
   loans = rescue.loans;
   let openedPlants = opened;
   let finalProjects = committed.projects;
+  let finalMega = megaCommitted.mega;
   let finalWorks = builtWorks;
   let finalEnergy = priced;
   let researchFunded = researchCost > 0;
@@ -565,6 +605,7 @@ function settle(
     if (pausedBuild) {
       // Pause builds in place: keep prior progress intact and spend nothing on construction this year.
       finalProjects = projects0;
+      finalMega = megaStart;
       // Keep autopilot builds queued this year, paused at their start, like player builds.
       finalWorks = syncWorksStaged(worksStart, projects0);
       finalEnergy = { ...energy0, oilPrice, retire: 0 };
@@ -671,7 +712,10 @@ function settle(
       taken: rescue.taken.length,
       debt: debtOf(loans),
       austerity: austerity.length > 0,
-      culture: cultureLapsed ? 0 : cultureStability(cultureNow),
+      culture:
+        (cultureLapsed ? 0 : cultureStability(cultureNow)) +
+        megaStabilityDelta(finalMega, policies, covers, austerity.length > 0).spire +
+        megaStabilityDelta(finalMega, policies, covers, austerity.length > 0).arcologyBlackout,
       police: police.stability,
       housingShortage: housingShortagePart,
       crowding: crowdingRentPart,
@@ -761,6 +805,7 @@ function settle(
     automationTax: money.tax,
     demand: withCrews.demand,
     cutback: withCrews.cutback ?? cutbackPlan,
+    mega: megaCommitted.mega,
     income: withCrews.income,
     works: syncWorksStaged(finalWorks, finalProjects),
     projects: finalProjects,

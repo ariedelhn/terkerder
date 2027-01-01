@@ -1,3 +1,4 @@
+import { asMega } from "./engine/mega-buildings.ts";
 import {
   asEnergy,
   researchDone,
@@ -31,6 +32,10 @@ export type Terrain = "sea" | "river" | "land";
 export type Zone = "residential" | "commercial" | "industrial" | "none";
 export type BuildingKind =
   | "empty"
+  | "arcology"
+  | "fusion"
+  | "logistics"
+  | "spire"
   | "house"
   | "shop"
   | "office"
@@ -105,6 +110,27 @@ export type CityMapModel = {
 };
 
 type Point = readonly [number, number];
+
+
+/** Fixed map footprints for the four late-game mega-buildings (never expand the 16x16 map). */
+const ARCOLOGY_SLOTS: readonly (readonly Point[])[] = [
+  [[2, 9], [3, 9], [2, 10], [3, 10]],
+  [[4, 11], [5, 11], [4, 12], [5, 12]],
+];
+const FUSION_SLOTS: readonly Point[] = [
+  [0, 0],
+  [1, 0],
+  [0, 1],
+  [1, 1],
+];
+const LOGISTICS_SLOTS: readonly Point[] = [
+  [11, 4],
+  [12, 4],
+];
+const SPIRE_SLOTS: readonly Point[] = [
+  [9, 8],
+  [9, 9],
+];
 
 const WATER_SLOTS: readonly Point[] = [
   [0, 6],
@@ -756,9 +782,13 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
   };
 
   // Power: oil, then solar and its battery banks share the north-west yard; tidal sits in the sea.
+  // If Fusion Core is built or under construction, it claims the first 4 power yard slots (2x2).
+  const megaState = asMega(ledger.mega);
+  const fusionActive = megaState.built.fusion > 0 || megaState.active.some((p) => p.id === "fusion");
+  const powerYardSlots = fusionActive ? POWER_SLOTS.slice(FUSION_SLOTS.length) : POWER_SLOTS;
   const yard = { slot: 0 };
   const putYard = (kind: BuildingKind, flags: { automated: boolean; staged: boolean }, label: string) => {
-    const point = POWER_SLOTS[yard.slot];
+    const point = powerYardSlots[yard.slot];
     if (!point) return;
     const [x, y] = point;
     place(x, y, { kind, density: 1, automated: flags.automated, staged: flags.staged, label });
@@ -788,7 +818,7 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
   const oilTotal = energy.fleet.oil.crew + energy.fleet.oil.auto;
   const solarTotal = energy.fleet.solar.crew + energy.fleet.solar.auto;
   const totalLandPower = oilTotal + solarTotal + batteries + stagedLandItems.length;
-  const powerScaled = totalLandPower > POWER_SLOTS.length;
+  const powerScaled = totalLandPower > powerYardSlots.length;
 
   if (!powerScaled) {
     for (let i = 0; i < energy.fleet.oil.crew; i += 1) {
@@ -813,7 +843,7 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
     // Proportional allocation across the 25 fixed land yard slots so no active energy source clips off.
     const [oilSlots, solarSlots, battSlots, stagedSlots] = allocateProportional(
       [oilTotal, solarTotal, batteries, stagedLandItems.length],
-      POWER_SLOTS.length,
+      powerYardSlots.length,
       true,
     ) as [number, number, number, number];
     const [oilCrewSlots, oilAutoSlots] = allocateProportional(
@@ -965,6 +995,65 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
     const [x, y] = DATA_SLOTS[i]!;
     place(x, y, { kind: "data", density: 1, automated: true, label: "Data center" });
   }
+
+  // Late-game Mega-Buildings on their fixed map slots (built or under construction).
+  const fusionBuilt = megaState.built.fusion > 0;
+  const fusionStaged = !fusionBuilt && megaState.active.some((p) => p.id === "fusion");
+  if (fusionBuilt || fusionStaged) {
+    for (const [x, y] of FUSION_SLOTS) {
+      place(x, y, {
+        kind: "fusion",
+        density: 1,
+        automated: true,
+        staged: fusionStaged,
+        label: fusionBuilt ? "Fusion Core · 380 MW clean power" : "Fusion Core · under construction",
+      });
+    }
+  }
+
+  const arcBuilt = megaState.built.arcology;
+  const arcStaged = megaState.active.some((p) => p.id === "arcology") ? 1 : 0;
+  for (let idx = 0; idx < Math.min(ARCOLOGY_SLOTS.length, arcBuilt + arcStaged); idx += 1) {
+    const staged = idx >= arcBuilt;
+    for (const [x, y] of ARCOLOGY_SLOTS[idx]!) {
+      place(x, y, {
+        kind: "arcology",
+        density: 3,
+        automated: false,
+        staged,
+        label: staged ? "Residential Arcology · under construction" : "Residential Arcology · 24k homes",
+      });
+    }
+  }
+
+  const logBuilt = megaState.built.logistics > 0;
+  const logStaged = !logBuilt && megaState.active.some((p) => p.id === "logistics");
+  if (logBuilt || logStaged) {
+    for (const [x, y] of LOGISTICS_SLOTS) {
+      place(x, y, {
+        kind: "logistics",
+        density: 2,
+        automated: true,
+        staged: logStaged,
+        label: logBuilt ? "Automated Logistics Hub · +8% supply" : "Automated Logistics Hub · under construction",
+      });
+    }
+  }
+
+  const spireBuilt = megaState.built.spire > 0;
+  const spireStaged = !spireBuilt && megaState.active.some((p) => p.id === "spire");
+  if (spireBuilt || spireStaged) {
+    for (const [x, y] of SPIRE_SLOTS) {
+      place(x, y, {
+        kind: "spire",
+        density: 3,
+        automated: false,
+        staged: spireStaged,
+        label: spireBuilt ? "Civic Commons Spire · +1.2/yr stability" : "Civic Commons Spire · under construction",
+      });
+    }
+  }
+
 
   // Reckless late-stage protests gather outside the most automated buildings and data centers.
   if (wave && wave.yearsLeft > 0 && (wave.line <= 35 || hurt.share >= 0.08)) {

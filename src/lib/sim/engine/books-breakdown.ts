@@ -193,7 +193,7 @@ export function incomeParts(input: IncomeInputs): IncomeParts {
 export function spendGroups(spend: SpendParts): SpendGroups {
   return {
     staff: spend.standing + (spend.police ?? 0) + (spend.worksOffice ?? 0),
-    utilities: spend.services + (spend.utilitiesAuto ?? 0) - (spend.civicSavings ?? 0),
+    utilities: spend.services + (spend.utilitiesAuto ?? 0) + (spend.megaUpkeep ?? 0) - (spend.civicSavings ?? 0),
     support: spend.stipend + spend.dividend,
     jobs: spend.works + spend.retrain + (spend.publicJobs ?? 0) + (spend.automationSubsidies ?? 0),
     building: spend.construction + (spend.homes ?? 0) + (spend.research ?? 0) + (spend.culture ?? 0),

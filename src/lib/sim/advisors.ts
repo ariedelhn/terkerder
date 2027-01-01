@@ -1,3 +1,4 @@
+import { asMega, megaSpireActive, megaUnlocked } from "./engine/mega-buildings.ts";
 /**
  * Advisors who read the ledger and give one or two tips each. The historian looks back.
  * Every number in a tip comes from the ledger or the engine's own rules; nothing is invented.
@@ -207,6 +208,14 @@ export function stabilityAdvice(ledger: Ledger): Advisor {
     );
   }
   if (s < 50) status = worst(status, s < 35 ? "alert" : "watch");
+  const megaS = asMega(ledger.mega);
+  if (megaS.built.spire > 0) {
+    if (megaSpireActive(megaS, ledger.policies, ledger.events.some((e) => e.label.toLowerCase().includes("austerity")))) {
+      if (tips.length < 2) tips.push("The Civic Commons Spire is live: +1.2 stability/yr, 20% softer protests, and 600 public jobs.");
+    } else {
+      tips.unshift("Civic Commons Spire is dark (Culture & Leisure off or austerity): no stability boost, still paying half upkeep.");
+    }
+  }
   if (tips.length === 0) {
     tips.push(`Stability ${s}. No protest line is close and homes have room. Keep it that way.`);
   }
@@ -302,6 +311,15 @@ export function robotAdvice(ledger: Ledger): Advisor {
     }
   }
 
+  const megaB = asMega(ledger.mega);
+  if (megaB.built.logistics > 0) {
+    const anyCut = Object.values(ledger.cutback ?? {}).some((c) => (c?.idle ?? 0) > 0.05);
+    if (anyCut) {
+      tips.unshift("Logistics Hub adds +8% supply efficiency, but weak demand is idling capacity — extra output won't sell without buyers.");
+    } else if (tips.length < 2) {
+      tips.push("Automated Logistics Hub active: +8% supply efficiency, −0.3%/yr freight inflation, and +8 pts automation floor.");
+    }
+  }
   return { id: "robot", name: "B0-LT “Bolt”", role: "Automation droid", status, tips: tips.slice(0, 2) };
 }
 
@@ -392,6 +410,12 @@ export function energyAdvice(ledger: Ledger): Advisor {
     tips.unshift(
       `Build crews are stretched (${crews.used} of ${crews.available}): builds cost ${Math.round((crews.costMultiplier - 1) * 100)}% more and move at ${Math.round(crews.speed * 100)}% speed. Expand the Public works office in Policy or cancel a build.`,
     );
+  }
+  const megaE = asMega(ledger.mega);
+  if (megaE.built.fusion > 0) {
+    if (tips.length < 2) tips.push("Fusion Core is online: 380 MW of clean firm power with zero imported fuel.");
+  } else if (megaUnlocked("fusion", ledger).unlocked && !megaE.active.some((p) => p.id === "fusion")) {
+    if (tips.length < 2) tips.push("Fusion Core unlocked in Services: 380 MW clean firm power, 420m (half with Site machines), 6 yrs.");
   }
   if (tips.length === 0) tips.push(`The grid is steady: ${pct0(power.nextCover)} cover next year.`);
   return { id: "energy", name: "Tomás Brandt", role: "Energy chief", status, tips: tips.slice(0, 2) };
@@ -711,6 +735,14 @@ export function urbanPlannerAdvice(ledger: Ledger): UrbanPlannerAdvice {
       );
     }
     tips.push(buildLever(ledger, housing) + vacancyText(housing));
+  }
+  const megaU = asMega(ledger.mega);
+  const arcHomes = ledger.migration?.housing ?? 0;
+  const arcVacancy = arcHomes > 0 ? Math.max(0, 1 - ledger.population / arcHomes) : 0;
+  if (megaU.built.arcology > 0 && arcVacancy > 0.07) {
+    tips[0] = `Arcology capacity pushed vacancy to ${Math.round(arcVacancy * 100)}%, pulling home prices down.`;
+  } else if (megaU.built.arcology === 0 && megaUnlocked("arcology", ledger).unlocked && arcVacancy < 0.03) {
+    if (tips.length < 2) tips.push("Residential Arcology is unlocked in Services: +24,000 homes (40% affordable) on 4 fixed lots, 35 MW draw.");
   }
   // Stage 2 step 4: Culture & Leisure note rides on the last housing tip, so Elena still shows at most 2 tips.
   tips[tips.length - 1] = tips[tips.length - 1] + " " + cultureText(ledger);

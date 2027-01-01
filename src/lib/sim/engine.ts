@@ -256,6 +256,8 @@ export {
 } from "./engine/housing-brackets.ts";
 export {
   stageService,
+  stageMega,
+  cancelMega,
   stagePower,
   retireOil,
   setResearch,
@@ -430,3 +432,23 @@ export {
   qualityOfLifePull,
 } from "./engine/attraction.ts";
 export type { CultureYear, PopulationChange } from "./engine/attraction.ts";
+
+export {
+  MEGA_IDS,
+  MEGA_DEFS,
+  ARCOLOGY_HOMES,
+  FUSION_MW,
+  SPIRE_PUBLIC_JOBS,
+  asMega,
+  emptyMega,
+  megaSpec,
+  megaUnlocked,
+  megaCountTotal,
+  megaCrews,
+  megaPowerCapacityMw,
+  megaPowerDrawMw,
+  megaUpkeepBill,
+  megaSpireActive,
+  type MegaDef,
+} from "./engine/mega-buildings.ts";
+export type { MegaId, MegaProject, MegaState } from "./engine/types.ts";

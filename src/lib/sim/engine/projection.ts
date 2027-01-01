@@ -1,3 +1,5 @@
+import { megaInflationDelta, megaPublicJobs, megaSupplyMult } from "./mega-buildings.ts";
+import type { MegaState } from "./types.ts";
 import type { EnergyState } from "../energy.ts";
 import { programCosts, spendTotal } from "./budget.ts";
 import {
@@ -168,6 +170,10 @@ export function project(args: {
   retrainSetup?: number;
   /** Culture & Leisure yearly cost at census prices (stage 2 step 4). */
   cultureCost?: number;
+  /** Completed mega-buildings yearly upkeep at census prices (stage 3 step 3). */
+  megaUpkeep?: number;
+  /** Active mega-buildings state (stage 3 step 3). */
+  mega?: MegaState;
   /** Culture & Leisure program and benefit ramp this year, for its service jobs. */
   culture?: { mode: CultureLeisure; ramp: number };
   /**
@@ -292,7 +298,8 @@ export function project(args: {
     if (sponge <= 0 || want <= 0) return 0;
     return sponge * Math.min(1, (employedCounts[index] ?? 0) / want);
   });
-  const publicJobs = Math.round(sumOf(spongeFilled));
+  const spireJobs = megaPublicJobs(args.mega);
+  const publicJobs = Math.round(sumOf(spongeFilled)) + spireJobs;
   const automatons = sectors.reduce((sum, sector) => sum + sector.automatons, 0);
   // Firm cutbacks: idle machines stop counting as supply; installed machines are kept.
   const adjusted = cutbackSupply(
@@ -429,6 +436,7 @@ export function project(args: {
       culture: Math.round((args.cultureCost ?? 0) * cola),
       automationSubsidies: Math.round(args.automationSubsidies ?? 0),
       utilitiesAuto: Math.round((args.utilitiesAuto ?? 0) * cola),
+      megaUpkeep: Math.round((args.megaUpkeep ?? 0) * cola),
       civicSavings: Math.max(
         0,
         Math.round(
@@ -498,7 +506,7 @@ export function project(args: {
     // does not inflate its way into an endless debt spiral.
     {
       const glut = Math.max(0, 1 - demandBook.unitsSold);
-      inflation = Math.max(-0.08, inflation - Math.min(GLUT_COOLING * glut, 0.08));
+      inflation = Math.max(-0.08, inflation - Math.min(GLUT_COOLING * glut, 0.08) + megaInflationDelta(args.mega));
       // A lasting glut in a city that can still pay its bills settles at a low price level
       // instead of sliding to the floor. A city running a deficit keeps its own price path.
       if (priceLevel0 < 70 && inflation < 0 && priced.spending <= priced.taxRevenue * 1.18) {

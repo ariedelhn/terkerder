@@ -16,7 +16,13 @@ import {
   serviceBill,
   serviceOutlook,
   SERVICES,
+  MEGA_DEFS,
+  MEGA_IDS,
+  asMega,
+  megaSpec,
+  megaUnlocked,
   type Ledger,
+  type MegaId,
   type ServiceId,
 } from "@/lib/sim/engine";
 import {
@@ -61,6 +67,8 @@ export function CityList({
   ledger,
   onStage,
   onStagePower,
+  onStageMega,
+  onCancelMega,
   onCancelProject,
   onRetire,
   onOpenResearch,
@@ -71,6 +79,8 @@ export function CityList({
   ledger: Ledger;
   onStage: (id: ServiceId, kind: "crew" | "auto") => void;
   onStagePower: (kind: PowerKind, mode: "crew" | "auto") => void;
+  onStageMega?: (id: MegaId) => void;
+  onCancelMega?: (id: MegaId) => void;
   onCancelProject?: (projectId: string) => void;
   onRetire: () => void;
   onOpenResearch: () => void;
@@ -210,6 +220,109 @@ export function CityList({
           </article>
         );
       })}
+
+
+      <article
+        className="rounded-xl border border-border bg-card px-4 py-4"
+        data-testid="mega-buildings-section"
+      >
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="font-sans text-lg font-semibold">Mega-buildings</h3>
+          <span className="text-xs text-muted-foreground">
+            {megaSpec("arcology", ledger.techs).years < MEGA_DEFS.arcology.years ? "Site machines: ½ cost & time" : "Fixed map slots"}
+          </span>
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Late-game landmarks built on existing city slots. Heavy on Build crews and yearly upkeep,
+          with real trade-offs.
+        </p>
+        <div className="mt-4 flex flex-col gap-3">
+          {MEGA_IDS.map((id) => {
+            const def = MEGA_DEFS[id];
+            const mega = asMega(ledger.mega);
+            const built = mega.built[id];
+            const inFlight = mega.active.find((p) => p.id === id);
+            const unlock = megaUnlocked(id, ledger);
+            const spec = megaSpec(id, ledger.techs);
+            const atCap = built >= def.cap;
+            const canFit = canStageCrews(ledger, spec.crews);
+            const paused = false;
+            const canStart = !atCap && !inFlight && unlock.unlocked && canFit && !paused && Boolean(onStageMega);
+
+            return (
+              <div
+                key={id}
+                className="rounded-xl border border-border bg-elevated/40 px-3 py-3"
+                data-testid={"mega-card-" + id}
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="text-base font-semibold">{def.name}</p>
+                  <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                    {built}/{def.cap} built · {def.footprint}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm text-foreground">{def.benefit}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{def.tradeOff}</p>
+                <p className="mt-2 text-xs text-muted-foreground tabular-nums">
+                  {formatMarks(spec.totalCost)} · {spec.years} yr{spec.years === 1 ? "" : "s"} ·{" "}
+                  {spec.crews} crews/yr · Upkeep {formatMarks(def.upkeep)}/yr
+                  {def.powerDrawMw > 0 ? ` · ${def.powerDrawMw} MW draw` : ""}
+                </p>
+                {inFlight ? (
+                  <div className="mt-3">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+                      <span>
+                        Under construction · {inFlight.progress.toFixed(1)} / {inFlight.years} yrs
+                      </span>
+                      {onCancelMega ? (
+                        <button
+                          type="button"
+                          className="min-h-8 rounded-lg border border-border px-2.5 text-xs font-semibold text-foreground"
+                          data-testid={"mega-cancel-" + id}
+                          onClick={() => onCancelMega(id)}
+                        >
+                          Cancel
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-border">
+                      <div
+                        className="h-full rounded-full bg-accent"
+                        style={{
+                          width: `${Math.min(100, Math.round((inFlight.progress / Math.max(0.5, inFlight.years)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!canStart}
+                    data-testid={"mega-stage-" + id}
+                    onClick={() => onStageMega?.(id)}
+                    className={
+                      "mt-3 min-h-11 w-full rounded-xl px-3 text-sm font-semibold " +
+                      (canStart
+                        ? "bg-accent text-accent-foreground"
+                        : "bg-border/60 text-muted-foreground")
+                    }
+                  >
+                    {atCap
+                      ? "Built (max reached)"
+                      : !unlock.unlocked
+                        ? `Locked · ${unlock.reason}`
+                        : paused
+                          ? "Paused during austerity"
+                          : !canFit
+                            ? "Crews at 2× limit"
+                            : `Build ${def.name} · ${formatMarks(spec.totalCost)}`}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </article>
 
       <article className="rounded-xl border border-border bg-card px-4 py-4">
         <h3 className="font-sans text-lg font-semibold">Loans</h3>

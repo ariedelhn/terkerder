@@ -29,6 +29,8 @@ import { asIndustry, asPrivateStance, asPublicStance, isPrivateIndustry, isPubli
 import { asAi } from "./jobs.ts";
 import { asPlant } from "./utilities.ts";
 import { asUtilitiesAuto } from "./utilities-autopilot.ts";
+import { MEGA_DEFS, asMega, megaCountTotal, megaSpec, megaUnlocked } from "./mega-buildings.ts";
+import type { MegaId } from "./types.ts";
 
 /** While a utility's autopilot is live, every new plant of that utility is automated. */
 function autopilotForcesAuto(state: Ledger, id: ServiceId): boolean {
@@ -303,4 +305,48 @@ export function setPublicModernization(
   const mode = asPublicStance(stance);
   if (industry.civic[id] === mode) return state;
   return { ...state, industry: { ...industry, civic: { ...industry.civic, [id]: mode } } };
+}
+
+/** Queue a buildable late-game mega-building (or cancel a newly queued one if clicked again). */
+export function stageMega(state: Ledger, id: MegaId): Ledger {
+  const mega = asMega(state.mega);
+  const queued = mega.active.find((p) => p.id === id && p.progress === 0);
+  if (queued) {
+    return {
+      ...state,
+      mega: { ...mega, active: mega.active.filter((p) => p !== queued) },
+    };
+  }
+  const def = MEGA_DEFS[id];
+  if (megaCountTotal(mega, id) >= def.cap) return state;
+  const energy = asEnergy(state.energy, asPlant(state.works.power));
+  if (!megaUnlocked(id, state, energy).unlocked) return state;
+  const spec = megaSpec(id, state.techs);
+  if (!canStageCrews(state, spec.crews, 0)) return state;
+  return {
+    ...state,
+    mega: {
+      ...mega,
+      active: [
+        ...mega.active,
+        {
+          id,
+          years: spec.years,
+          progress: 0,
+          totalCost: spec.totalCost,
+          crews: spec.crews,
+          startedYear: state.year,
+        },
+      ],
+    },
+  };
+}
+
+/** Cancel a queued (not yet started) mega-building. */
+export function cancelMega(state: Ledger, id: MegaId): Ledger {
+  const mega = asMega(state.mega);
+  const idx = mega.active.findIndex((p) => p.id === id && p.progress === 0);
+  if (idx < 0) return state;
+  const nextActive = mega.active.filter((_, i) => i !== idx);
+  return { ...state, mega: { ...mega, active: nextActive } };
 }

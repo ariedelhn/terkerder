@@ -490,6 +490,8 @@ export function Dashboard() {
           ledger={game.ledger}
           onStage={game.stage}
           onStagePower={game.stagePowerPlant}
+          onStageMega={game.stageMegaProject}
+          onCancelMega={game.cancelMegaProject}
           onCancelProject={game.cancel}
           onRetire={game.retire}
           onOpenResearch={() => pickScreen("research")}

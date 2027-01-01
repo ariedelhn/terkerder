@@ -32,6 +32,10 @@ export type IsoCell = {
 };
 
 export type StructureKind =
+  | "arcology"
+  | "fusion"
+  | "logistics"
+  | "spire"
   | "house"
   | "midrise"
   | "tower"
@@ -452,6 +456,18 @@ export function planStructures(map: CityMapModel): Structure[] {
         break;
       case "hall":
         out.push(make("hall", whole, tile, index, 4, { size: 2 }));
+        break;
+      case "arcology":
+        out.push(make("arcology", whole, tile, index, 6, { size: 2, height: 34 }));
+        break;
+      case "fusion":
+        out.push(make("fusion", whole, tile, index, 5, { size: 2, height: 22 }));
+        break;
+      case "logistics":
+        out.push(make("logistics", whole, tile, index, 3, { size: 2, height: 15 }));
+        break;
+      case "spire":
+        out.push(make("spire", whole, tile, index, 7, { size: 2, height: 38 }));
         break;
       case "civic":
         out.push(make("civic", whole, tile, index, 3 + Math.floor(r(0, "f") * 2), { size: 2 }));

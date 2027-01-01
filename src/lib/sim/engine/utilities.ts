@@ -15,7 +15,8 @@ import {
 import type { EnergyState } from "../energy.ts";
 import { AUTO_COST_SHARE, AUTO_JOB_SHARE, PLANT_CREW, SECTORS, SERVICES } from "./constants.ts";
 import { clamp } from "./math.ts";
-import type { Ledger, ServiceCover, ServiceId, ServicePlant, ShortYears, Works } from "./types.ts";
+import { megaPowerCapacityMw, megaPowerDrawMw, megaPowerJobs } from "./mega-buildings.ts";
+import type { Ledger, MegaState, ServiceCover, ServiceId, ServicePlant, ShortYears, Works } from "./types.ts";
 
 export function openingWorks(): Works {
   return {
@@ -48,8 +49,11 @@ export function plantJobs(id: ServiceId, plant: ServicePlant, energy?: EnergySta
   return Math.round(plant.plants * crew + plant.auto * crew * AUTO_JOB_SHARE);
 }
 
-export function utilityJobs(works: Works, energy?: EnergyState | null): number {
-  return SERVICES.reduce((sum, def) => sum + plantJobs(def.id, asPlant(works[def.id]), energy), 0);
+export function utilityJobs(works: Works, energy?: EnergyState | null, mega?: MegaState | null, powerAutoLive = false): number {
+  return (
+    SERVICES.reduce((sum, def) => sum + plantJobs(def.id, asPlant(works[def.id]), energy), 0) +
+    megaPowerJobs(mega ?? undefined, powerAutoLive)
+  );
 }
 
 export function serviceDemand(
@@ -58,12 +62,14 @@ export function serviceDemand(
   jobs: number,
   year = 1,
   machines = 0,
+  mega?: MegaState | null,
 ): number {
   const def = SERVICES.find((item) => item.id === id)!;
   const appetite = 1 + Math.max(0, year - 1) * 0.012;
   const machine =
     id === "power" ? machines * 0.014 : id === "water" ? machines * 0.00028 : machines * 0.0015;
-  return (def.perResident * pop + def.perJob * jobs + machine) * appetite;
+  const megaDraw = id === "power" ? megaPowerDrawMw(mega ?? undefined) : 0;
+  return (def.perResident * pop + def.perJob * jobs + machine) * appetite + megaDraw;
 }
 
 export function serviceCapacity(id: ServiceId, plants: number): number {
@@ -72,10 +78,11 @@ export function serviceCapacity(id: ServiceId, plants: number): number {
 }
 
 /** Built capacity. Power depends on the plant mix and research; water and waste on research. */
-export function capacityOf(id: ServiceId, works: Works, energy?: EnergyState | null): number {
-  if (id === "power" && energy) return powerCapacity(energy);
+export function capacityOf(id: ServiceId, works: Works, energy?: EnergyState | null, mega?: MegaState | null): number {
+  const megaMw = id === "power" ? megaPowerCapacityMw(mega ?? undefined) : 0;
+  if (id === "power" && energy) return powerCapacity(energy) + megaMw;
   return (
-    serviceCapacity(id, plantUnits(asPlant(works[id]))) * (id === "power" ? 1 : worksFactor(energy))
+    serviceCapacity(id, plantUnits(asPlant(works[id]))) * (id === "power" ? 1 : worksFactor(energy)) + megaMw
   );
 }
 
@@ -126,6 +133,7 @@ export function coverOf(
   year = 1,
   machines = 0,
   energy?: EnergyState | null,
+  mega?: MegaState | null,
 ): ServiceCover {
   return {
     power: coverFrom("power", capacityOf("power", works, energy), pop, jobs, year, machines),

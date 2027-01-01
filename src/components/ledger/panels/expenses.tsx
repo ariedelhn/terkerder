@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { serviceBill, type Ledger } from "@/lib/sim/engine";
+import { megaUpkeepBill, serviceBill, type Ledger } from "@/lib/sim/engine";
 import { fuelBill } from "@/lib/sim/energy";
 import { formatMarks } from "@/lib/sim/format";
 import {
@@ -323,6 +323,7 @@ function BreakdownList({
 function UtilityBills({ ledger }: { ledger: Ledger }) {
   const bill = serviceBill(ledger.works, ledger.energy);
   const fuel = fuelBill(ledger.energy);
+  const megaUpkeep = ledger.spend.megaUpkeep ?? megaUpkeepBill(ledger.mega, ledger.policies, false);
   const rows = [...ledger.history].reverse().filter((mark) => typeof mark.powerCost === "number");
   return (
     <section
@@ -354,9 +355,15 @@ function UtilityBills({ ledger }: { ledger: Ledger }) {
           <dt className="text-waste">Waste</dt>
           <dd className="tabular-nums">{formatMarks(bill.waste)}</dd>
         </div>
+        {megaUpkeep > 0 ? (
+          <div className="flex items-baseline justify-between gap-3" data-testid="books-mega-upkeep">
+            <dt className="text-violet">Mega-buildings upkeep</dt>
+            <dd className="tabular-nums">{formatMarks(megaUpkeep)}</dd>
+          </div>
+        ) : null}
         <div className="flex items-baseline justify-between gap-3 border-t border-border pt-3 font-semibold">
           <dt>This year</dt>
-          <dd className="tabular-nums">{formatMarks(bill.power + bill.water + bill.waste)}</dd>
+          <dd className="tabular-nums">{formatMarks(bill.power + bill.water + bill.waste + megaUpkeep)}</dd>
         </div>
       </dl>
       {rows.length > 1 ? (

@@ -13,6 +13,7 @@ import { taxBrackets } from "./policies.ts";
 import { OPEN_STABILITY } from "./constants.ts";
 import type { CultureLeisure, Ledger, MigrationState, Policies } from "./types.ts";
 import { worstCover } from "./utilities.ts";
+import { megaAttractionRate } from "./mega-buildings.ts";
 
 /**
  * Stage 2 step 4: attracting citizens.
@@ -188,6 +189,7 @@ export function qualityOfLifePull(state: Ledger): number {
   const ratio = livingRatio(state);
   if (ratio > 2.8) pull += 0.0025 * clamp((ratio - 2.8) / 1.2, 0, 1);
   if (state.covers && worstCover(state.covers) >= 1) pull += 0.001;
+  pull += megaAttractionRate(state.mega, state.policies);
   // Centered on the opening city (low crime, full utilities: +0.25%/yr), so an ordinary city is not
   // pulled either way and only better or worse living than the start moves people.
   return pull >= QOL_BASELINE ? pull - QOL_BASELINE : (pull - QOL_BASELINE) * QOL_NEGATIVE_SCALE;

@@ -1,3 +1,4 @@
+import type { MegaState } from "./types.ts";
 import {
   AUTOMATON_OUTPUT,
   FIRM_AI_OUTPUT,
@@ -20,6 +21,7 @@ import { cutbackAiPace } from "./cutback.ts";
 import { clampNum, ramp } from "./math.ts";
 import { asOwnership, asTaxBand } from "./normalize.ts";
 import { dealOf } from "./policies.ts";
+import { megaAutoFloorBoost } from "./mega-buildings.ts";
 import type {
   CutbackBook,
   IndustryBook,
@@ -234,6 +236,7 @@ export function stepIndustry(
   protestSlowdown = 0,
   /** Firm output adjustment this year: weak orders slow AI investment. */
   cutback?: CutbackBook | null,
+  mega?: MegaState | null,
 ): IndustryBook {
   const next: IndustryBook = {
     ...book,

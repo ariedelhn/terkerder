@@ -8,8 +8,11 @@ import {
   randomOilSeed,
   retireOil,
   setResearch,
+  cancelMega,
+  stageMega,
   stagePower,
   stageService,
+  type MegaId,
   setUtilityAutopilot,
   setIndustryAutomationStance,
   setPublicModernization,
@@ -159,6 +162,14 @@ export function useGame() {
   function stagePowerPlant(kind: PowerKind, mode: "crew" | "auto") {
     setLedger((current) => stagePower(current, kind, mode));
   }
+  function stageMegaProject(id: MegaId) {
+    if (simulating) return;
+    setLedger((current) => stageMega(current, id));
+  }
+  function cancelMegaProject(id: MegaId) {
+    if (simulating) return;
+    setLedger((current) => cancelMega(current, id));
+  }
   function cancel(projectId: string) {
     if (simulating) return;
     setLedger((current) => cancelProject(current, projectId));
@@ -240,6 +251,8 @@ export function useGame() {
     setPolicy,
     stage,
     stagePowerPlant,
+    stageMegaProject,
+    cancelMegaProject,
     cancel,
     retire,
     takeLoan,

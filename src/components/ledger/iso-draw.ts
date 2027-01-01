@@ -864,6 +864,80 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       }
       break;
     }
+
+    case "arcology": {
+      box(ctx, x0 + 0.08, y0 + 0.08, x1 - 0.08, y1 - 0.08, 10, boxColors("#d6ddd8"));
+      box(ctx, x0 + 0.16, y0 + 0.16, x1 - 0.16, y1 - 0.16, 1.8, boxColors("#4d9b67"), 10);
+      box(ctx, x0 + 0.24, y0 + 0.24, x1 - 0.24, y1 - 0.24, 10, boxColors("#9ec5d8"), 11.8);
+      box(ctx, x0 + 0.34, y0 + 0.34, x1 - 0.34, y1 - 0.34, 1.6, boxColors("#58a86f"), 21.8);
+      box(ctx, x0 + 0.44, y0 + 0.44, x1 - 0.44, y1 - 0.44, 7, boxColors("#c9e4f2"), 23.4);
+      const topBase = project((x0 + x1) / 2, (y0 + y1) / 2);
+      const top = { x: topBase.x, y: topBase.y - 31.5 };
+      ctx.fillStyle = powerOut ? "#5a717f" : "#67e8f9";
+      ctx.beginPath();
+      ctx.ellipse(top.x, top.y, 7, 4.2, 0, Math.PI, 0);
+      ctx.fill();
+      if (decor && !powerOut) {
+        decor.lights.push({ x: top.x, y: top.y - 2, kind: "neon", seed: s.tile });
+      }
+      break;
+    }
+    case "fusion": {
+      box(ctx, x0 + 0.1, y0 + 0.1, x1 - 0.1, y1 - 0.1, 4, boxColors("#cfd6de"));
+      box(ctx, x0 + 0.22, y0 + 0.22, x1 - 0.22, y1 - 0.22, 8, boxColors("#e3e9f0"), 4);
+      box(ctx, x0 + 0.12, y0 + 0.12, x0 + 0.36, y0 + 0.36, 13, boxColors("#9aa7b6"), 4);
+      box(ctx, x1 - 0.36, y1 - 0.36, x1 - 0.12, y1 - 0.12, 13, boxColors("#9aa7b6"), 4);
+      const centerBase = project((x0 + x1) / 2, (y0 + y1) / 2);
+      const center = { x: centerBase.x, y: centerBase.y - 14 };
+      ctx.fillStyle = "#b8c7d9";
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y + 1, 12, 7.5, 0, Math.PI, 0);
+      ctx.fill();
+      ctx.strokeStyle = powerOut ? "#4b6274" : "#22d3ee";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(center.x, center.y - 1.5, 8.5, 4.2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      if (decor && !powerOut) {
+        decor.lights.push({ x: center.x, y: center.y - 2, kind: "neon", seed: s.tile });
+      }
+      break;
+    }
+    case "logistics": {
+      box(ctx, x0 + 0.1, y0 + 0.1, x1 - 0.1, y1 - 0.1, 8, boxColors("#586778"));
+      box(ctx, x0 + 0.18, y0 + 0.18, x1 - 0.18, y1 - 0.18, 2.2, boxColors("#d98b2b"), 8);
+      box(ctx, x0 + 0.16, y0 + 0.2, x0 + 0.32, y1 - 0.2, 6, boxColors("#cbd5e1"), 10.2);
+      box(ctx, x1 - 0.32, y0 + 0.2, x1 - 0.16, y1 - 0.2, 6, boxColors("#cbd5e1"), 10.2);
+      const padBase = project((x0 + x1) / 2, (y0 + y1) / 2);
+      const pad = { x: padBase.x, y: padBase.y - 11.2 };
+      ctx.strokeStyle = powerOut ? "#64748b" : "#fbbf24";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(pad.x, pad.y, 6, 3.2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      if (decor && !powerOut) {
+        decor.lights.push({ x: pad.x, y: pad.y, kind: "beacon", seed: s.tile });
+      }
+      break;
+    }
+    case "spire": {
+      box(ctx, x0 + 0.1, y0 + 0.1, x1 - 0.1, y1 - 0.1, 4, boxColors("#dfd7c6"));
+      box(ctx, x0 + 0.26, y0 + 0.26, x1 - 0.26, y1 - 0.26, 14, boxColors("#a7c9d9"), 4);
+      box(ctx, x0 + 0.42, y0 + 0.42, x1 - 0.42, y1 - 0.42, 13, boxColors("#d8edf7"), 18);
+      const spireBase = project((x0 + x1) / 2, (y0 + y1) / 2);
+      const base = { x: spireBase.x, y: spireBase.y - 31 };
+      const tip = { x: spireBase.x, y: spireBase.y - 41 };
+      ctx.strokeStyle = powerOut ? "#7c8b99" : "#f5c451";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(tip.x, tip.y);
+      ctx.stroke();
+      if (decor && !powerOut) {
+        decor.lights.push({ x: tip.x, y: tip.y, kind: "beacon", seed: s.tile });
+      }
+      break;
+    }
     case "hall": {
       // Steps, columns, pediment and a dome.
       box(ctx, x0 + 0.15, y0 + 0.15, x1 - 0.15, y1 - 0.15, 3, boxColors("#d8d2c4"));

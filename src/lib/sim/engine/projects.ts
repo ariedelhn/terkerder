@@ -27,6 +27,7 @@ import { retrainRamp, trainingTenure } from "./jobs.ts";
 import { scaleOf } from "./math.ts";
 import { asHomebuild, asPolice, asWorksOffice } from "./normalize.ts";
 import { cultureCrews } from "./attraction.ts";
+import { megaCrews } from "./mega-buildings.ts";
 import { trainsNow } from "./policies.ts";
 import type {
   BuildProject,
@@ -236,7 +237,7 @@ export function syncWorksStaged(works: Works, projects: readonly BuildProject[])
 export function crewsSummary(
   state: Pick<Ledger, "population" | "policies" | "techs" | "year"> &
     Partial<
-    Pick<Ledger, "projects" | "works" | "energy" | "events" | "enacted" | "unrest" | "protest" | "industry" | "utilitiesAuto" | "migration">
+    Pick<Ledger, "projects" | "works" | "energy" | "events" | "enacted" | "unrest" | "protest" | "industry" | "utilitiesAuto" | "migration" | "mega">
   >,
 ): CrewsSummary {
   const pop = Math.max(0, state.population);
@@ -275,7 +276,8 @@ export function crewsSummary(
   const homebuild = homebuildCrews(state.policies);
   // Culture & Leisure uses 1 Build crew only while it is being set up.
   const culture = cultureCrews(state.policies, state.migration);
-  const used = plants + rollouts + homebuild + pilotRollouts + culture;
+  const mega = megaCrews(state.mega);
+  const used = plants + rollouts + homebuild + pilotRollouts + culture + mega;
   const over = Math.max(0, used - available);
   const baseSpeed = over > 0 ? Math.max(0.25, available / used) : 1;
   const waveSlow = waveDamage(state.unrest?.wave ?? null, asPolice(state.policies.police)).buildSlowdown;
@@ -292,14 +294,14 @@ export function crewsSummary(
     protestSlowdown,
     costMultiplier,
     breakdown: { base, population, works, retrain, office, techs },
-    bySource: { plants, rollouts, homebuild, culture },
+    bySource: { plants, rollouts, homebuild, culture, mega },
   };
 }
 
 /** True if adding `additionalCrews` stays within the 2x soft overload cap. */
 export function canStageCrews(
   state: Pick<Ledger, "population" | "policies" | "techs" | "year"> &
-    Partial<Pick<Ledger, "projects" | "works" | "energy" | "events" | "enacted">>,
+    Partial<Pick<Ledger, "projects" | "works" | "energy" | "events" | "enacted" | "mega" | "industry" | "utilitiesAuto" | "migration">>,
   additionalCrews: number,
   replacingCrews = 0,
 ): boolean {
