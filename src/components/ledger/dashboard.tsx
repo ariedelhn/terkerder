@@ -712,8 +712,7 @@ export function Dashboard() {
               className="min-h-10 rounded-xl border border-accent/40 bg-accent/55 px-3 text-left text-sm font-semibold text-foreground/90"
               onClick={() => {
                 playClick();
-                game.setSaveLabel("");
-                game.setNamingSave(true);
+                game.openSaveDialog();
               }}
             >
               {t("menu.save")}
@@ -1232,8 +1231,7 @@ export function Dashboard() {
                       className="min-h-12 rounded-xl border border-accent/40 bg-accent/55 px-4 text-left text-base font-semibold text-foreground/85"
                       onClick={() => {
                         setMenuOpen(false);
-                        game.setSaveLabel("");
-                        game.setNamingSave(true);
+                        game.openSaveDialog();
                       }}
                     >
                       {t("menu.save")}

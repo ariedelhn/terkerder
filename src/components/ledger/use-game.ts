@@ -32,10 +32,19 @@ import {
   forgetSave,
   loadLedger,
   loadSaves,
+  overwriteCity,
   rememberCity,
   saveLedger,
   type CitySave,
 } from "@/lib/sim/storage";
+import {
+  cleanSaveName,
+  liveCurrentSave,
+  loadCurrentSave,
+  overwriteTarget,
+  storeCurrentSave,
+  type CurrentSave,
+} from "@/lib/sim/save-current";
 import { isGameOver, protestDispatch, type ProtestDispatch } from "@/lib/sim/events";
 import { classifyYearOutcome } from "@/lib/sim/sound-mix";
 import {
@@ -55,6 +64,10 @@ export function useGame() {
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [namingSave, setNamingSave] = useState(false);
   const [saveLabel, setSaveLabel] = useState("");
+  // The named save this running game belongs to (loaded or last saved under a name).
+  const [currentSave, setCurrentSaveState] = useState<CurrentSave | null>(null);
+  // Slot id waiting for the overwrite confirm in the Save dialog.
+  const [overwriteAsk, setOverwriteAsk] = useState<string | null>(null);
   const [pendingLoad, setPendingLoad] = useState<string | null>(null);
   const [simulating, setSimulating] = useState(false);
   const [ready, setReady] = useState(false);
@@ -79,6 +92,7 @@ export function useGame() {
       if (story) setDispatch({ year: saved.year, story });
     }
     setSaves(loadSaves());
+    setCurrentSaveState(loadCurrentSave());
     setReady(true);
   }, []);
 
@@ -130,20 +144,67 @@ export function useGame() {
     });
   }
 
+  function setCurrentSave(next: CurrentSave | null) {
+    setCurrentSaveState(next);
+    storeCurrentSave(next);
+  }
+
+  /** Open the Save dialog with the current save name filled in, if its slot still exists. */
+  function openSaveDialog() {
+    const stored = loadSaves();
+    setSaves(stored);
+    const live = liveCurrentSave(stored, currentSave);
+    setSaveLabel(live ? live.name : "");
+    setOverwriteAsk(null);
+    setNamingSave(true);
+  }
+
+  function closeSaveDialog() {
+    setOverwriteAsk(null);
+    setNamingSave(false);
+  }
+
+  function changeSaveLabel(next: string) {
+    setSaveLabel(next);
+    setOverwriteAsk(null);
+  }
+
+  function finishSave(label: string, slotId: string | null) {
+    setSaveNote(label ? `Saved “${label}”.` : `Saved year ${ledger.year}.`);
+    if (label && slotId) setCurrentSave({ id: slotId, name: label });
+    else if (!label) setCurrentSave(null);
+    setSaveLabel("");
+    setOverwriteAsk(null);
+    setNamingSave(false);
+  }
+
   function saveCheckpoint() {
     if (simulating) return;
+    const label = cleanSaveName(saveLabel);
+    const target = overwriteTarget(loadSaves(), label, currentSave);
+    if (target) {
+      // First press asks; pressing the confirm overwrites that slot.
+      if (overwriteAsk !== target.id) {
+        setOverwriteAsk(target.id);
+        return;
+      }
+      const result = overwriteCity(target.id, ledger, label);
+      setSaves(result.saves);
+      if (result.ok) finishSave(label, target.id);
+      return;
+    }
+    const before = new Set(loadSaves().map((slot) => slot.id));
     const result = rememberCity(ledger, saveLabel);
     setSaves(result.saves);
     if (result.full) {
       setNamingSave(false);
+      setOverwriteAsk(null);
       setSaveNote("Eight saves already. Delete one to keep this year.");
       setSavesOpen(true);
       return;
     }
-    const label = saveLabel.trim().slice(0, 20);
-    setSaveNote(label ? `Saved “${label}”.` : `Saved year ${ledger.year}.`);
-    setSaveLabel("");
-    setNamingSave(false);
+    const created = result.saves.find((slot) => !before.has(slot.id));
+    finishSave(label, created ? created.id : null);
   }
 
   function openSaves() {
@@ -208,6 +269,7 @@ export function useGame() {
     setRuinsOpen(false);
     setTab("figures");
     setConfirming(false);
+    setCurrentSave(null);
     setNewGameCount((count) => count + 1);
   }
 
@@ -220,6 +282,8 @@ export function useGame() {
     setPendingLoad(null);
     setSavesOpen(false);
     setSaveNote(`Loaded year ${slot.year}.`);
+    const name = cleanSaveName(slot.note);
+    setCurrentSave(name ? { id: slot.id, name } : null);
   }
 
   function deleteSlot(id: string) {
@@ -239,7 +303,12 @@ export function useGame() {
     namingSave,
     setNamingSave,
     saveLabel,
-    setSaveLabel,
+    setSaveLabel: changeSaveLabel,
+    currentSave,
+    overwriteAsk,
+    setOverwriteAsk,
+    openSaveDialog,
+    closeSaveDialog,
     pendingLoad,
     setPendingLoad,
     simulating,

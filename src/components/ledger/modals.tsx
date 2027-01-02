@@ -3,6 +3,9 @@ import { CHARTERS } from "@/lib/sim/engine";
 import { formatMarks, formatSignedMarks, stabilityWord } from "@/lib/sim/format";
 import { GameOverScreen, ProtestCutscene } from "@/components/ledger/story";
 import type { Game } from "./use-game";
+import { useT } from "@/lib/i18n";
+import { liveCurrentSave, overwriteTarget } from "@/lib/sim/save-current";
+import { useEffect, useRef } from "react";
 
 /** Restart, save, load, the "Simulating" overlay, the protest story and the game-over screen. */
 export function Modals({ game, stability, word }: { game: Game; stability: number; word: string }) {
@@ -90,68 +93,7 @@ export function Modals({ game, stability, word }: { game: Game; stability: numbe
       ) : null}
 
       {game.namingSave ? (
-        <div
-          className="safe-top safe-bottom fixed inset-0 z-30 flex flex-col bg-[#10141c] px-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="save-title"
-        >
-          <div className="modal-col mx-auto flex w-full max-w-md flex-1 flex-col">
-            <h2 id="save-title" className="pt-6 text-3xl font-medium tracking-tight">
-              Save game
-            </h2>
-            <p className="mt-2 text-base text-muted-foreground">
-              A short name, up to 20 characters. It shows on the load list.
-            </p>
-            <label
-              className="mt-6 block text-sm font-medium text-muted-foreground"
-              htmlFor="save-label"
-            >
-              Note
-            </label>
-            <input
-              id="save-label"
-              value={game.saveLabel}
-              maxLength={20}
-              autoComplete="off"
-              enterKeyHint="done"
-              placeholder="Before water plant"
-              className="mt-2 min-h-14 w-full rounded-xl border border-border bg-card px-4 text-lg text-foreground"
-              onChange={(event) => game.setSaveLabel(event.target.value.slice(0, 20))}
-            />
-            <p className="mt-2 text-right text-sm tabular-nums text-muted-foreground">
-              {game.saveLabel.length}/20
-            </p>
-            <div className="mt-4 rounded-xl border border-border bg-card px-4 py-4 text-base tabular-nums">
-              <p>Year {game.ledger.year}</p>
-              <p>Reserve {formatMarks(game.ledger.treasury)}</p>
-              <p>
-                This year{" "}
-                {game.ledger.hasClosedYear
-                  ? formatSignedMarks(game.ledger.taxRevenue - game.ledger.spending)
-                  : "not closed"}
-              </p>
-              <p>
-                Stability {stability}
-                <span className="text-muted-foreground"> · {word}</span>
-              </p>
-            </div>
-            <button
-              type="button"
-              className="mt-auto min-h-14 rounded-xl bg-accent text-base font-semibold text-accent-foreground"
-              onClick={game.saveCheckpoint}
-            >
-              Save game
-            </button>
-            <button
-              type="button"
-              className="mt-2 mb-3 min-h-14 rounded-xl border border-border text-base font-semibold"
-              onClick={() => game.setNamingSave(false)}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
+        <SaveDialog game={game} stability={stability} word={word} />
       ) : null}
 
       {game.savesOpen ? (
@@ -278,5 +220,164 @@ export function Modals({ game, stability, word }: { game: Game; stability: numbe
         </div>
       ) : null}
     </>
+  );
+}
+
+/** Save dialog: suggests the save this game is on, confirms before overwriting, and allows saving as new. */
+function SaveDialog({ game, stability, word }: { game: Game; stability: number; word: string }) {
+  const { t } = useT();
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const live = liveCurrentSave(game.saves, game.currentSave);
+  const target = overwriteTarget(game.saves, game.saveLabel, game.currentSave);
+  const asking = target != null && game.overwriteAsk === target.id;
+  const suggested = live != null && game.saveLabel.trim() === live.name;
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    if (input.value) input.select();
+  }, []);
+
+  return (
+    <div
+      className="safe-top safe-bottom fixed inset-0 z-30 flex flex-col bg-[#10141c] px-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="save-title"
+    >
+      <div className="modal-col mx-auto flex w-full max-w-md flex-1 flex-col">
+        <h2 id="save-title" className="pt-6 text-3xl font-medium tracking-tight">
+          {t("save.title")}
+        </h2>
+        <p className="mt-2 text-base text-muted-foreground">{t("save.nameHint")}</p>
+        {live ? (
+          <div
+            className="mt-4 rounded-xl border border-accent/50 bg-accent/10 px-4 py-3"
+            data-testid="save-current"
+          >
+            <p className="text-base font-semibold">{t("save.playing", { label: live.name })}</p>
+            {!suggested ? (
+              <button
+                type="button"
+                className="mt-2 min-h-11 rounded-lg border border-accent/60 px-3 text-sm font-semibold"
+                data-testid="save-use-current"
+                onClick={() => {
+                  game.setSaveLabel(live.name);
+                  inputRef.current?.focus();
+                }}
+              >
+                {t("save.useCurrent", { label: live.name })}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        <label className="mt-4 block text-sm font-medium text-muted-foreground" htmlFor="save-label">
+          {t("save.nameLabel")}
+          {suggested ? (
+            <span className="ml-2 rounded-full bg-accent/25 px-2 py-0.5 text-xs font-semibold text-foreground" data-testid="save-suggested">
+              {t("save.suggested")}
+            </span>
+          ) : null}
+        </label>
+        <input
+          ref={inputRef}
+          id="save-label"
+          value={game.saveLabel}
+          maxLength={20}
+          autoComplete="off"
+          enterKeyHint="done"
+          placeholder={t("save.placeholder")}
+          className={
+            "mt-2 min-h-14 w-full rounded-xl border bg-card px-4 text-lg text-foreground " +
+            (suggested ? "border-accent" : "border-border")
+          }
+          onChange={(event) => game.setSaveLabel(event.target.value.slice(0, 20))}
+        />
+        <p className="mt-2 text-right text-sm tabular-nums text-muted-foreground">{game.saveLabel.length}/20</p>
+        {target ? (
+          <p className="mt-1 rounded-xl border border-warn/50 bg-warn/10 px-4 py-3 text-base" data-testid="save-overwrite-note">
+            {t("save.willOverwrite", { label: target.note, n: target.year })}
+          </p>
+        ) : game.saveLabel.trim() ? (
+          <p className="mt-1 text-sm text-muted-foreground" data-testid="save-new-note">
+            {t("save.willBeNew")}
+          </p>
+        ) : null}
+        {live && !target ? (
+          <p className="mt-1 text-sm text-muted-foreground">{t("save.asNewHint", { label: live.name })}</p>
+        ) : null}
+        <div className="mt-4 rounded-xl border border-border bg-card px-4 py-4 text-base tabular-nums">
+          <p>{t("save.year", { n: game.ledger.year })}</p>
+          <p>{t("save.reserve", { m: formatMarks(game.ledger.treasury) })}</p>
+          <p>
+            {t("save.thisYear")}{" "}
+            {game.ledger.hasClosedYear
+              ? formatSignedMarks(game.ledger.taxRevenue - game.ledger.spending)
+              : t("save.notClosed")}
+          </p>
+          <p>
+            {t("save.stability", { n: stability })}
+            <span className="text-muted-foreground"> · {word}</span>
+          </p>
+        </div>
+        {asking && target ? (
+          <div className="mt-auto rounded-xl border border-warn/60 bg-card px-4 py-4" role="alertdialog" data-testid="save-overwrite-confirm">
+            <p className="text-lg font-semibold">{t("save.confirmTitle", { label: target.note })}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t("save.confirmBody", { n: target.year, now: game.ledger.year })}
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className="min-h-14 rounded-xl bg-accent text-base font-semibold text-accent-foreground"
+                data-testid="save-overwrite-yes"
+                onClick={game.saveCheckpoint}
+              >
+                {t("save.confirmYes")}
+              </button>
+              <button
+                type="button"
+                className="min-h-14 rounded-xl border border-border text-base font-semibold"
+                onClick={() => game.setOverwriteAsk(null)}
+              >
+                {t("save.cancel")}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="mt-auto min-h-14 rounded-xl bg-accent text-base font-semibold text-accent-foreground"
+              data-testid="save-submit"
+              onClick={game.saveCheckpoint}
+            >
+              {target ? t("save.overwriteButton", { label: target.note }) : t("save.title")}
+            </button>
+            {live && suggested ? (
+              <button
+                type="button"
+                className="mt-2 min-h-14 rounded-xl border border-border text-base font-semibold"
+                data-testid="save-as-new"
+                onClick={() => {
+                  game.setSaveLabel("");
+                  inputRef.current?.focus();
+                }}
+              >
+                {t("save.asNew")}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="mt-2 mb-3 min-h-14 rounded-xl border border-border text-base font-semibold"
+              onClick={game.closeSaveDialog}
+            >
+              {t("save.cancel")}
+            </button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

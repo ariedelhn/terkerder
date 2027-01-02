@@ -168,6 +168,28 @@ export const en = {
   "key.errEmpty": "Paste your API key in the box first.",
   "key.errUrl": "Enter a valid HTTPS base URL (or http://localhost for a local model).",
   "key.errModel": "Enter the model name for your endpoint.",
+  // Save dialog
+  "save.title": "Save game",
+  "save.nameHint": "A short name, up to 20 characters. It shows on the load list.",
+  "save.nameLabel": "Name",
+  "save.placeholder": "Before water plant",
+  "save.playing": "You are playing “{label}”.",
+  "save.suggested": "Suggested",
+  "save.useCurrent": "Use “{label}”",
+  "save.willOverwrite": "This will overwrite “{label}” (year {n}).",
+  "save.willBeNew": "This name is new, so it will be saved as a new game.",
+  "save.asNewHint": "To keep “{label}” as it is, type a different name or leave it blank.",
+  "save.overwriteButton": "Overwrite “{label}”",
+  "save.asNew": "Save as new",
+  "save.confirmTitle": "Overwrite “{label}”?",
+  "save.confirmBody": "The save from year {n} will be replaced with your city now (year {now}).",
+  "save.confirmYes": "Yes, overwrite",
+  "save.cancel": "Cancel",
+  "save.year": "Year {n}",
+  "save.reserve": "Reserve {m}",
+  "save.thisYear": "This year",
+  "save.notClosed": "not closed",
+  "save.stability": "Stability {n}",
 } as const;
 
 export type MessageKey = keyof typeof en;

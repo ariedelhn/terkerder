@@ -396,3 +396,28 @@ export function forgetSave(id: string): CitySave[] {
   }
   return saves;
 }
+
+/** Replace an existing save slot in place with the current city. Keeps its id and list position. */
+export function overwriteCity(id: string, ledger: Ledger, note = ""): { saves: CitySave[]; ok: boolean } {
+  const existing = loadSaves();
+  const index = existing.findIndex((slot) => slot.id === id);
+  const ledgerCopy = reviveLedger(JSON.parse(JSON.stringify(ledger)));
+  if (index < 0 || !ledgerCopy) return { saves: existing, ok: false };
+  const slot: CitySave = {
+    id,
+    savedAt: Date.now(),
+    note: clipNote(note),
+    year: ledgerCopy.year,
+    reserve: ledgerCopy.treasury,
+    net: ledgerCopy.hasClosedYear ? ledgerCopy.taxRevenue - ledgerCopy.spending : null,
+    stability: Math.round(ledgerCopy.stability),
+    ledger: ledgerCopy,
+  };
+  const saves = existing.map((s, i) => (i === index ? slot : s));
+  try {
+    writeSaves(saves);
+  } catch {
+    return { saves: existing, ok: false };
+  }
+  return { saves, ok: true };
+}
