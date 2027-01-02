@@ -151,7 +151,7 @@ export const LIGHTING_PROFILES: Record<MapStyle, LightingProfile> = {
     // Golden-pink sunrise from the right (east): right face catches warm rose-peach key light,
     // left face gets cool lavender-blue dawn shadow fill.
     top: { mul: [1.14, 1.06, 1.01], add: [15, 9, 11] },
-    left: { mul: [0.56, 0.60, 0.78], add: [6, 6, 18] },
+    left: { mul: [0.50, 0.54, 0.74], add: [4, 5, 16] },
     right: { mul: [1.22, 1.03, 0.90], add: [26, 11, 8] },
     ground: { mul: [0.97, 0.93, 0.92], add: [10, 6, 9] },
     treeSun: { mul: [1.10, 1.08, 0.88], add: [16, 11, 4] },
@@ -175,7 +175,7 @@ export const LIGHTING_PROFILES: Record<MapStyle, LightingProfile> = {
     windowSun: "#e0b09c",
     windowShadow: "#384462",
     emissiveStrength: 0.32,
-    washColor: "rgba(255,198,208,0.045)",
+    washColor: "rgba(255,186,170,0.03)",
   },
 
   day: {
@@ -221,7 +221,7 @@ export const LIGHTING_PROFILES: Record<MapStyle, LightingProfile> = {
     // rich warm amber key on left, cool slate-violet fill on right, long raking shadows.
     top: { mul: [1.15, 1.03, 0.86], add: [17, 7, -4] },
     left: { mul: [1.26, 1.02, 0.74], add: [30, 10, -6] },
-    right: { mul: [0.50, 0.52, 0.66], add: [4, 2, 12] },
+    right: { mul: [0.58, 0.52, 0.62], add: [12, 6, 8] },
     ground: { mul: [1.00, 0.91, 0.78], add: [12, 4, -5] },
     treeSun: { mul: [1.18, 1.06, 0.70], add: [18, 10, -4] },
     treeMid: { mul: [0.88, 0.88, 0.68], add: [6, 4, -2] },
@@ -244,7 +244,7 @@ export const LIGHTING_PROFILES: Record<MapStyle, LightingProfile> = {
     windowSun: "#e3b37a",
     windowShadow: "#2f3852",
     emissiveStrength: 0.42,
-    washColor: "rgba(255,168,92,0.045)",
+    washColor: "rgba(255,156,78,0.08)",
   },
 
   night: {

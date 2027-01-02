@@ -61,6 +61,7 @@ import {
   type MapStyle,
   type TimeOfDayChoice,
 } from "./iso-lighting";
+import { applyTiltShift, drawPlinth, paintBackdrop } from "./iso-diorama";
 
 /** Scale of the whole-city cache; used whenever the view is zoomed out at or below it. */
 const WORLD_CACHE_SCALE = 1.25;
@@ -197,6 +198,19 @@ export function IsoCity({
     return "auto";
   });
   const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
+  const [tiltOn, setTiltOn] = useState(() => {
+    if (typeof window === "undefined") return true;
+    const q = new URLSearchParams(window.location.search).get("isoTilt");
+    if (q === "0" || q === "off") return false;
+    if (q === "1" || q === "on") return true;
+    try {
+      return window.localStorage.getItem("terkerder-tilt-v1") !== "off";
+    } catch {
+      return true;
+    }
+  });
+  const tiltRef = useRef(tiltOn);
+  tiltRef.current = tiltOn;
 
   const resolvedStyle: MapStyle = resolveMapStyle(choice, ledger.year);
   const styleRef = useRef<MapStyle>(resolvedStyle);
@@ -388,10 +402,16 @@ export function IsoCity({
       const k = view.zoom * dpr;
 
       ctx!.setTransform(1, 0, 0, 1, 0, 0);
-      ctx!.fillStyle = profile.isOverhaul ? profile.backdrop : BACKDROP;
-      ctx!.fillRect(0, 0, canvas!.width, canvas!.height);
+      if (!paintBackdrop(ctx!, profile, canvas!.width, canvas!.height)) {
+        ctx!.fillStyle = profile.isOverhaul ? profile.backdrop : BACKDROP;
+        ctx!.fillRect(0, 0, canvas!.width, canvas!.height);
+      }
 
       const useWorld = k <= WORLD_CACHE_SCALE * 1.1;
+      if (profile.isOverhaul) {
+        applyView(ctx!, view);
+        drawPlinth(ctx!, profile, s.world.size);
+      }
       if (useWorld) {
         applyView(ctx!, view);
         ctx!.drawImage(wc.ground, cMinX, cMinY, cbw, cbh);
@@ -489,6 +509,10 @@ export function IsoCity({
         streetlights(s.world),
         profile,
       );
+
+      if (profile.isOverhaul && tiltRef.current) {
+        applyTiltShift(ctx!, canvas!, style + "|" + view.zoom.toFixed(3) + "|" + view.cx.toFixed(1) + "|" + view.cy.toFixed(1));
+      }
 
       if (cacheHit) {
         frameMsSum += performance.now() - tFrame0;
@@ -896,7 +920,34 @@ export function IsoCity({
             </button>
           );
         })}
-      </div>
+              <button
+          type="button"
+          aria-pressed={tiltOn}
+          data-testid="iso-tilt-toggle"
+          onClick={() => {
+            playClick();
+            setTiltOn((v) => {
+              const next = !v;
+              try {
+                window.localStorage.setItem("terkerder-tilt-v1", next ? "on" : "off");
+              } catch {
+                // ignore
+              }
+              return next;
+            });
+            dirtyRef.current();
+          }}
+          className={
+            "rounded-md px-2 py-1 text-[11px] font-medium transition-colors " +
+            (tiltOn
+              ? "bg-amber-300/20 text-amber-100 ring-1 ring-amber-200/35"
+              : "text-white/65 hover:bg-white/10 hover:text-white")
+          }
+          title="Tilt-shift blur at the top and bottom edges"
+        >
+          Tilt
+        </button>
+</div>
       <div
         className={
           "absolute left-2.5 z-10 transition-opacity sm:hidden " +

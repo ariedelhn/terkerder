@@ -37,12 +37,12 @@ type WaterLook = {
 
 const LOOKS: Record<Exclude<MapStyle, "classic">, WaterLook> = {
   morning: {
-    stops: ["#f6d2a8", "#e9b4b4", "#b7b3cc", "#93a8c6"],
+    stops: ["#f2c27e", "#e79aaa", "#b48eae", "#6f8fb4"],
     sheen: "#fff0e2",
     sheenAlpha: 0.2,
     foam: "#fff1e6",
     foamAlpha: 0.55,
-    mist: "rgba(255,236,232,0.20)",
+    mist: "rgba(255,228,220,0.34)",
     reflAlpha: 0.2,
     reflWarm: null,
     glint: "#fff4e6",
@@ -61,7 +61,7 @@ const LOOKS: Record<Exclude<MapStyle, "classic">, WaterLook> = {
     glintAlpha: 0.75,
   },
   evening: {
-    stops: ["#e89a58", "#d98a6a", "#5f8f96", "#1f5568"],
+    stops: ["#f0a04e", "#e07868", "#1f6a74", "#0d3d52"],
     sheen: "#ffd9a0",
     sheenAlpha: 0.26,
     foam: "#ffe2b8",

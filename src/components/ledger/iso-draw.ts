@@ -2022,10 +2022,13 @@ export function drawWalkers(
         const sx = activeProfile.shadowDx * 2.2;
         ctx.fillStyle = "rgba(8,10,18,0.32)";
         ctx.beginPath();
-        ctx.ellipse(c.x + sx, c.y + 0.5, 1.7, 0.7, 0, 0, Math.PI * 2);
+        ctx.ellipse(c.x + sx, c.y + 0.6, 2.5, 1.0, 0, 0, Math.PI * 2);
         ctx.fill();
       }
-      figure(ctx, c.x, c.y, w.color * 7 + Math.round(w.offset * 50), step, false, false);
+      if (over && activeProfile.mode === "night") {
+        stampGlow(ctx, "rgba(255,214,150,0.45)", c.x, c.y - 4, 4.2, 5.2, 0.7);
+      }
+      figure(ctx, c.x, c.y, w.color * 7 + Math.round(w.offset * 50), step, false, false, over ? 1.5 : 1);
     }
   });
 }
