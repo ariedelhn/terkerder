@@ -22,6 +22,7 @@ import {
 import { LIGHTING_PROFILES, tintHex, type LightingProfile } from "./iso-lighting";
 import { drawWaterGlints, drawWaterSurface } from "./iso-water";
 import { drawStreetLamps, headDir, stampCone, stampGlow } from "./iso-street";
+import { gfxCheap } from "./iso-quality";
 
 export type Rect = { x0: number; y0: number; x1: number; y1: number };
 
@@ -815,7 +816,7 @@ export function drawWater(
   profile: LightingProfile = LIGHTING_PROFILES.classic,
 ) {
   if (profile.isOverhaul) {
-    drawWaterGlints(ctx, world, t, view, waterShort, profile);
+    if (!gfxCheap()) drawWaterGlints(ctx, world, t, view, waterShort, profile);
     return;
   }
   ctx.lineWidth = 0.8;
@@ -1880,7 +1881,7 @@ export function drawCars(
       ctx.ellipse(c.x + sx, c.y + 0.7, kind === "bus" ? 6.2 : 4.6, 2.0, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    const lit = over && (activeProfile.mode === "evening" || activeProfile.mode === "night");
+    const lit = over && !gfxCheap() && (activeProfile.mode === "evening" || activeProfile.mode === "night");
     if (lit) {
       const strength = activeProfile.mode === "night" ? 1 : 0.62;
       const dir = headDir(run.axis, car.dir);
@@ -2010,7 +2011,9 @@ export function drawWalkers(
 ) {
   withProfile(profile, () => {
     const over = activeProfile.isOverhaul;
+    const cheap = gfxCheap();
     for (const w of walkers) {
+      if (cheap && rand01(w.color, w.offset, "cheapwalk") < 0.5) continue;
       if (over && activeProfile.mode === "night" && rand01(w.color, w.offset, "nightwalk") < 0.55) continue;
       if (over && activeProfile.mode === "evening" && rand01(w.color, w.offset, "evewalk") < 0.18) continue;
       const run = world.runs[w.run]!;
@@ -2025,7 +2028,7 @@ export function drawWalkers(
         ctx.ellipse(c.x + sx, c.y + 0.6, 2.5, 1.0, 0, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (over && activeProfile.mode === "night") {
+      if (over && !gfxCheap() && activeProfile.mode === "night") {
         stampGlow(ctx, "rgba(255,214,150,0.45)", c.x, c.y - 4, 4.2, 5.2, 0.7);
       }
       figure(ctx, c.x, c.y, w.color * 7 + Math.round(w.offset * 50), step, false, false, over ? 1.5 : 1);
@@ -2405,7 +2408,7 @@ export function drawDrones(
     ctx.fill();
     const on = Math.sin(t * 5 + d.phase * 10) > -0.2;
     if (on) {
-      if (over && night > 0.2) {
+      if (over && !gfxCheap() && night > 0.2) {
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
         stampGlow(ctx, d.kind === "utility" ? "rgba(255,190,80,0.85)" : "rgba(90,240,210,0.85)", x, y - 0.4, 3.4, 2.2, Math.min(1, night + 0.3));

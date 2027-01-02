@@ -7,6 +7,7 @@
  * routed here.
  */
 import { project, rand01, type IsoWorld, type Structure } from "@/lib/sim/iso";
+import { gfxCheap } from "./iso-quality";
 import type { LightingProfile, MapStyle } from "./iso-lighting";
 
 type Ctx = CanvasRenderingContext2D;
@@ -354,7 +355,7 @@ export function drawWaterSurface(
   }
   ctx.restore();
   drawShoreFoam(ctx, world, waterShort, view, L);
-  if (night) drawNightStreaks(ctx, world, waterShort, view);
+  if (night && !gfxCheap()) drawNightStreaks(ctx, world, waterShort, view);
 
   // 6. Pier planks and bridge decks back on top of the water.
   for (const c of info.cells) {
@@ -649,7 +650,7 @@ function drawShoreFoam(ctx: Ctx, world: IsoWorld, waterShort: boolean, view: Rec
       [base + 3.0, 0.55, 1.3],
       [base + 5.4, 0.26, 1.0],
     ];
-    bands.forEach(([off, af, lw], bi) => {
+    (gfxCheap() ? bands.slice(0, 1) : bands).forEach(([off, af, lw], bi) => {
       const pieces = 5;
       for (let p = 0; p < pieces; p += 1) {
         const rr = rand01(e.wx * 7 + p, e.wy * 5 + bi, "foam", e.dx * 3 + e.dy + seed);
@@ -931,7 +932,7 @@ export function drawMirrorReflections(
   profile: LightingProfile,
 ) {
   const L = look(profile);
-  if (!L) return;
+  if (!L || gfxCheap()) return;
   const info = waterInfo(world, waterShort);
   if (!info.cells.length) return;
   const night = profile.mode === "night";

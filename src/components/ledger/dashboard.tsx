@@ -47,6 +47,7 @@ import {
 } from "@/lib/sim/window-layout";
 import { Trends } from "@/components/ledger/trends";
 import { LanguagePicker } from "@/components/ledger/language-picker";
+import { GraphicsPicker } from "@/components/ledger/graphics-picker";
 import {
   stabilityWordLabel,
   translateSaveNote,
@@ -704,6 +705,7 @@ export function Dashboard() {
     if (id === "menu") {
       return (
         <div className="flex flex-col gap-2" data-testid="desktop-menu-content">
+          <GraphicsPicker />
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -1224,6 +1226,7 @@ export function Dashboard() {
                       if (event.target === event.currentTarget) setMenuOpen(false);
                     }}
                   >
+                    <GraphicsPicker />
                     <button
                       type="button"
                       className="min-h-12 rounded-xl border border-accent/40 bg-accent/55 px-4 text-left text-base font-semibold text-foreground/85"

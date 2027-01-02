@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LocateFixed, Minus, Plus, Sun } from "lucide-react";
+import { Gauge, LocateFixed, Minus, Plus } from "lucide-react";
 import { useT, type MessageKey } from "@/lib/i18n";
 import type { CityMapModel, MapTile } from "@/lib/sim/city-map";
 import type { Ledger } from "@/lib/sim/engine";
@@ -55,13 +55,19 @@ import {
 import { drawMirrorReflections } from "./iso-water";
 import {
   LIGHTING_PROFILES,
-  MAP_STYLE_STORAGE_KEY,
-  TIME_OF_DAY_CHOICES,
   parseTimeOfDayChoice,
-  resolveMapStyle,
   type MapStyle,
-  type TimeOfDayChoice,
 } from "./iso-lighting";
+import {
+  GFX_QUALITIES,
+  MEDIUM_MAX_DPR,
+  PAGE_LOAD_OFFSET,
+  autoStyleForLoad,
+  setGfxQuality,
+  styleForQuality,
+  useGfxQuality,
+  type GfxQuality,
+} from "./iso-quality";
 import { applyTiltShift, drawPlinth, paintBackdrop } from "./iso-diorama";
 
 /** Scale of the whole-city cache; used whenever the view is zoomed out at or below it. */
@@ -186,53 +192,38 @@ export function IsoCity({
   const controlsRef = useRef<Controls | null>(null);
   const dirtyRef = useRef<() => void>(() => {});
 
-  const [choice, setChoice] = useState<TimeOfDayChoice>(() => {
-    if (typeof window === "undefined") return "auto";
-    const fromUrl = parseTimeOfDayChoice(new URLSearchParams(window.location.search).get("isoStyle"));
-    if (fromUrl) return fromUrl;
-    try {
-      const saved = parseTimeOfDayChoice(window.localStorage.getItem(MAP_STYLE_STORAGE_KEY));
-      if (saved) return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return "auto";
-  });
   const { t } = useT();
-  const timeLabel = (opt: TimeOfDayChoice) => t(("time." + opt) as MessageKey);
-  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
-  const [tiltOn, setTiltOn] = useState(() => {
-    if (typeof window === "undefined") return true;
-    const q = new URLSearchParams(window.location.search).get("isoTilt");
-    if (q === "0" || q === "off") return false;
-    if (q === "1" || q === "on") return true;
-    try {
-      return window.localStorage.getItem("terkerder-tilt-v1") !== "off";
-    } catch {
-      return true;
-    }
-  });
-  const tiltRef = useRef(tiltOn);
-  tiltRef.current = tiltOn;
+  const quality = useGfxQuality();
+  const [gfxPillOpen, setGfxPillOpen] = useState(false);
+  // Dev-only URL override (?isoStyle=night etc.) for screenshots and testing.
+  const devStyle: MapStyle | null = (() => {
+    if (typeof window === "undefined") return null;
+    const v = parseTimeOfDayChoice(new URLSearchParams(window.location.search).get("isoStyle"));
+    return v && v !== "auto" ? v : null;
+  })();
+  const tiltOff = typeof window !== "undefined" && ["0", "off"].includes(new URLSearchParams(window.location.search).get("isoTilt") ?? "");
 
-  const resolvedStyle: MapStyle = resolveMapStyle(choice, ledger.year);
+  const resolvedStyle: MapStyle = styleForQuality(
+    quality,
+    autoStyleForLoad(ledger.year, PAGE_LOAD_OFFSET),
+    devStyle,
+  );
   const styleRef = useRef<MapStyle>(resolvedStyle);
+  const qualityRef = useRef(quality);
+  qualityRef.current = quality;
+  const resizeRef = useRef<() => void>(() => {});
 
-  function selectChoice(next: TimeOfDayChoice) {
+  function selectQuality(next: GfxQuality) {
     playClick();
-    setChoice(next);
-    setPhoneMenuOpen(false);
-    try {
-      window.localStorage.setItem(MAP_STYLE_STORAGE_KEY, next);
-    } catch {
-      // ignore storage errors
-    }
+    setGfxQuality(next);
+    setGfxPillOpen(false);
   }
 
   useEffect(() => {
     styleRef.current = resolvedStyle;
     dirtyRef.current();
-  }, [resolvedStyle]);
+    resizeRef.current();
+  }, [resolvedStyle, quality]);
 
   useEffect(() => {
     sceneRef.current = scene;
@@ -271,6 +262,7 @@ export function IsoCity({
     let worldCache: {
       scene: Scene;
       style: MapStyle;
+      cheap: boolean;
       ground: HTMLCanvasElement;
       build: HTMLCanvasElement;
       decor: Decor;
@@ -294,7 +286,9 @@ export function IsoCity({
     let lastPerfAt = 0;
 
     function ensureWorldCache(s: Scene, style: MapStyle) {
-      if (worldCache && worldCache.scene === s && worldCache.style === style) return worldCache;
+      const cheap = qualityRef.current === "medium";
+      if (worldCache && worldCache.scene === s && worldCache.style === style && worldCache.cheap === cheap)
+        return worldCache;
       const tCache0 = performance.now();
       const profile = LIGHTING_PROFILES[style];
       const make = () => {
@@ -327,7 +321,7 @@ export function IsoCity({
       drawStructures(b, s.world, s.map, null, decor, s.state.blackout > 0, profile);
       drawMirrorReflections(g, build, s.world, s.state.waterShort, null, profile);
       const cacheMs = performance.now() - tCache0;
-      worldCache = { scene: s, style, ground, build, decor, cacheMs };
+      worldCache = { scene: s, style, cheap, ground, build, decor, cacheMs };
       viewKey = "";
       return worldCache;
     }
@@ -399,7 +393,12 @@ export function IsoCity({
       const profile = LIGHTING_PROFILES[style];
       const t = (now - t0) / 1000;
       const phase = fixedPhase ?? (0.36 + t / DAY_SECONDS) % 1;
-      const cacheHit = !!(worldCache && worldCache.scene === s && worldCache.style === style);
+      const cacheHit = !!(
+        worldCache &&
+        worldCache.scene === s &&
+        worldCache.style === style &&
+        worldCache.cheap === (qualityRef.current === "medium")
+      );
       const wc = ensureWorldCache(s, style);
       const tFrame0 = performance.now();
       const rect = viewRect(view);
@@ -420,7 +419,7 @@ export function IsoCity({
         applyView(ctx!, view);
         ctx!.drawImage(wc.ground, cMinX, cMinY, cbw, cbh);
       } else {
-        const key = `${style}|${view.zoom.toFixed(4)}|${view.cx.toFixed(2)}|${view.cy.toFixed(2)}|${vw}|${vh}|${dpr}`;
+        const key = `${style}|${qualityRef.current}|${view.zoom.toFixed(4)}|${view.cx.toFixed(2)}|${view.cy.toFixed(2)}|${vw}|${vh}|${dpr}`;
         if (key !== viewKey) {
           const vtx: DOMMatrix2DInit = {
             a: k,
@@ -518,7 +517,7 @@ export function IsoCity({
         profile,
       );
 
-      if (profile.isOverhaul && tiltRef.current) {
+      if (profile.isOverhaul && !tiltOff && qualityRef.current === "high") {
         applyTiltShift(ctx!, canvas!, style + "|" + view.zoom.toFixed(3) + "|" + view.cx.toFixed(1) + "|" + view.cy.toFixed(1));
       }
 
@@ -632,7 +631,10 @@ export function IsoCity({
       const rect = wrap!.getBoundingClientRect();
       const nw = Math.max(1, Math.round(rect.width));
       const nh = Math.max(1, Math.round(rect.height));
-      dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      dpr = Math.min(
+        window.devicePixelRatio || 1,
+        qualityRef.current === "medium" ? MEDIUM_MAX_DPR : MAX_DPR,
+      );
       if (nw === vw && nh === vh && canvas!.width === Math.round(nw * dpr)) return;
       const ow = vw;
       const oh = vh;
@@ -652,6 +654,7 @@ export function IsoCity({
       viewKey = "";
       kick();
     }
+    resizeRef.current = resize;
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
     resize();
@@ -824,7 +827,8 @@ export function IsoCity({
         data-water-short={state.waterShort ? "true" : "false"}
         data-trash={scene.trash.length}
         data-map-style={resolvedStyle}
-        data-map-choice={choice}
+        data-map-choice={quality}
+        data-gfx-quality={quality}
       />
       {chips.length > 0 ? (
         <ul
@@ -888,126 +892,48 @@ export function IsoCity({
         </button>
         {extraControls}
       </div>
-      {/* Time-of-day selector: desktop segmented pill bar at bottom-left, phone compact menu above readout */}
+      {/* Graphics quality pill (bottom-left, phone and desktop). Replaces the old time-of-day selector. */}
       <div
         className={
-          "absolute left-2.5 z-10 hidden items-center gap-0.5 rounded-lg border border-white/15 bg-[#10141c]/82 p-0.5 shadow backdrop-blur transition-opacity sm:flex " +
+          "absolute left-2.5 z-10 flex flex-col items-start gap-1.5 transition-opacity " +
           (covered ? "pointer-events-none opacity-0" : "")
         }
-        style={{ bottom: "calc(var(--hud-bottom, 0px) + 10px)" }}
-        role="group"
-        aria-label={t("time.group")}
-        data-testid="iso-time-selector"
+        style={{ bottom: "calc(var(--hud-bottom, 0px) + 40px)" }}
+        data-testid="gfx-pill-wrap"
       >
-        {TIME_OF_DAY_CHOICES.map((opt) => {
-          const active = choice === opt;
-          const label =
-            opt === "auto" && active
-              ? t("time.auto") + " · " + timeLabel(resolvedStyle)
-              : timeLabel(opt);
-          return (
-            <button
-              key={opt}
-              type="button"
-              aria-pressed={active}
-              data-testid={`iso-style-${opt}`}
-              onClick={() => selectChoice(opt)}
-              className={
-                "rounded-md px-2 py-1 text-[11px] font-medium transition-colors " +
-                (active
-                  ? "bg-amber-300/20 text-amber-100 ring-1 ring-amber-200/35"
-                  : "text-white/65 hover:bg-white/10 hover:text-white")
-              }
-              title={
-                opt === "auto"
-                  ? t("time.autoTitle")
-                  : t("time.setTitle", { name: timeLabel(opt) })
-              }
-            >
-              {label}
-            </button>
-          );
-        })}
-              <button
-          type="button"
-          aria-pressed={tiltOn}
-          data-testid="iso-tilt-toggle"
-          onClick={() => {
-            playClick();
-            setTiltOn((v) => {
-              const next = !v;
-              try {
-                window.localStorage.setItem("terkerder-tilt-v1", next ? "on" : "off");
-              } catch {
-                // ignore
-              }
-              return next;
-            });
-            dirtyRef.current();
-          }}
-          className={
-            "rounded-md px-2 py-1 text-[11px] font-medium transition-colors " +
-            (tiltOn
-              ? "bg-amber-300/20 text-amber-100 ring-1 ring-amber-200/35"
-              : "text-white/65 hover:bg-white/10 hover:text-white")
-          }
-          title={t("time.tiltTitle")}
-        >
-          {t("time.tilt")}
-        </button>
-</div>
-      <div
-        className={
-          "absolute left-2.5 z-10 transition-opacity sm:hidden " +
-          (covered ? "pointer-events-none opacity-0" : "")
-        }
-        style={{ bottom: "calc(var(--hud-bottom, 0px) + 44px)" }}
-        data-testid="iso-time-selector-phone"
-      >
-        {phoneMenuOpen ? (
+        {gfxPillOpen ? (
           <div
-            className="mb-1.5 flex flex-wrap gap-1 rounded-lg border border-white/15 bg-[#10141c]/92 p-1.5 shadow-lg backdrop-blur"
+            className="flex gap-1 rounded-lg border border-white/15 bg-[#10141c]/92 p-1.5 shadow-lg backdrop-blur"
             role="group"
-            aria-label={t("time.choose")}
+            aria-label={t("gfx.title")}
+            data-testid="gfx-pill-options"
           >
-            {TIME_OF_DAY_CHOICES.map((opt) => {
-              const active = choice === opt;
-              return (
-                <button
-                  key={opt}
-                  type="button"
-                  aria-pressed={active}
-                  data-testid={`iso-style-phone-${opt}`}
-                  onClick={() => selectChoice(opt)}
-                  className={
-                    "rounded-md px-2 py-1 text-xs font-medium transition-colors " +
-                    (active
-                      ? "bg-amber-300/20 text-amber-100 ring-1 ring-amber-200/35"
-                      : "text-white/75 active:bg-white/15")
-                  }
-                >
-                  {timeLabel(opt)}
-                </button>
-              );
-            })}
+            {GFX_QUALITIES.filter((q) => q !== quality).map((q) => (
+              <button
+                key={q}
+                type="button"
+                data-testid={`gfx-pill-${q}`}
+                onClick={() => selectQuality(q)}
+                className="min-h-9 rounded-md px-3 py-1 text-sm font-semibold text-white/85 transition-colors hover:bg-white/10 active:bg-white/15"
+              >
+                {t(("gfx." + q) as MessageKey)}
+              </button>
+            ))}
           </div>
         ) : null}
         <button
           type="button"
           onClick={() => {
             playClick();
-            setPhoneMenuOpen((v) => !v);
+            setGfxPillOpen((v) => !v);
           }}
-          aria-expanded={phoneMenuOpen}
-          data-testid="iso-style-phone-toggle"
-          className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#10141c]/82 px-2.5 py-1 text-xs font-medium text-amber-100 shadow backdrop-blur active:bg-white/15"
+          aria-expanded={gfxPillOpen}
+          aria-label={t("gfx.title")}
+          data-testid="gfx-pill"
+          className="flex items-center gap-1.5 rounded-lg border border-amber-200/30 bg-[#10141c]/85 px-3 py-1.5 text-xs font-semibold text-amber-100 shadow backdrop-blur active:bg-white/15"
         >
-          <Sun className="size-3.5 text-amber-200/90" aria-hidden="true" />
-          <span>
-            {choice === "auto"
-              ? t("time.auto") + " · " + timeLabel(resolvedStyle)
-              : timeLabel(choice)}
-          </span>
+          <Gauge className="size-3.5 text-amber-200/90" aria-hidden="true" />
+          <span>{t("gfx.pill", { level: t(("gfx." + quality) as MessageKey) })}</span>
         </button>
       </div>
       <canvas
