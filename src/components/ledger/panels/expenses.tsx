@@ -460,7 +460,7 @@ export function Expenses({ ledger }: { ledger: Ledger }) {
           {income
             ? view === "bracket"
               ? "Wage income tax from each wealth bracket, year by year. The dashed line is business and automation taxes."
-              : "Tax income by source, year by year, in nominal coins."
+              : "Tax income by industry, year by year, in nominal coins. Heavy industry and Commerce & shops include their workers' income tax, their share of the ownership profit tax, and their own industry tax (Standard adds nothing, High adds 4% of pay, Low pays back 2%). Automation tax is collected only from industries set to Tax on the Technology panel."
             : "Spending by group, year by year, in nominal coins. Utilities are net of automated city-service savings."}
         </p>
         <div className="books-split mt-3 grid gap-4">

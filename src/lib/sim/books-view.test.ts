@@ -56,12 +56,15 @@ test("income series by industry has six lines and reconciles to tax income each 
   assert.ok(series.rows.some((r) => r.automationTax! > 0));
 });
 
-test("low industry taxes draw negative lines and flag the zero line", () => {
+test("low industry taxes pay out a subsidy, shown as a smaller industry line", () => {
   const s = play(30, lowTaxes);
   const series = incomeSeries(s.history, "industry");
-  assert.ok(series.rows.some((r) => r.heavy! < 0));
-  assert.equal(series.hasNegative, true);
   const normal = incomeSeries(play(30).history, "industry");
+  // The industry rows now carry the industry's full tax, so a 2% subsidy shrinks the row instead of pushing it below zero.
+  const stored = s.history.filter((m) => m.income);
+  assert.ok(stored.some((m) => m.income!.heavy < 0), "stored heavy line records the subsidy");
+  const last = series.rows[series.rows.length - 1]!;
+  assert.ok(last.heavy! > 0, "heavy industry still pays tax overall at the low rate");
   assert.equal(normal.hasNegative, false);
 });
 

@@ -1,5 +1,6 @@
 import type { IncomeParts, SpendGroups, YearMark } from "./engine/types.ts";
-import { businessTaxes } from "./engine/books-breakdown.ts";
+import { businessTaxes, splitExact } from "./engine/books-breakdown.ts";
+import { HEAVY_SECTORS, SECTORS } from "./engine/constants.ts";
 
 /**
  * View helpers for the Books tab (roadmap #8): year-on-year income and spending lines,
@@ -40,10 +41,10 @@ export const BRACKET_LINES: BooksLine[] = [
 ];
 
 export const SOURCE_LINES: BooksLine[] = [
-  { key: "wage", label: "Wage income tax", color: "var(--color-gold)" },
+  { key: "wage", label: "Wage income tax (other sectors)", color: "var(--color-gold)" },
   { key: "heavy", label: "Heavy industry", color: "var(--color-waste)" },
   { key: "commerce", label: "Commerce & shops", color: "var(--color-water)" },
-  { key: "profitOwnership", label: "Ownership profit tax", color: "var(--color-ok)" },
+  { key: "profitOwnership", label: "Ownership profit tax (other sectors)", color: "var(--color-ok)" },
   { key: "aiLevyTech", label: "AI levy & tech firms", color: "var(--color-violet)" },
   { key: "automationTax", label: "Automation tax", color: "var(--color-coral)" },
 ];
@@ -109,10 +110,60 @@ function incomeRecord(
   return out;
 }
 
+
+/**
+ * Industry view attribution.
+ * The stored "heavy" and "commerce" lines hold only the industry-tax surcharge or subsidy
+ * (Standard = 0, High = +4% of pay, Low = -2% of pay). For the industry view, each industry
+ * row instead shows the full tax that industry pays: its workers' wage income tax, its share
+ * of the ownership profit tax, plus its own surcharge or subsidy. The moved amounts leave the
+ * wage and ownership rows, so the rows still add up to the year's tax income.
+ * Bracket view and the stored breakdown are unchanged.
+ */
+export function industryAttribution(mark: YearMark): IncomeParts | null {
+  const parts = mark.income;
+  if (!parts) return null;
+  const ind = mark.industries;
+  if (!ind || ind.length < SECTORS.length) return parts;
+  const wageW = SECTORS.map((sector, i) => Math.max(0, ind[i]?.[1] ?? 0) * sector.baseWage);
+  const profitW = SECTORS.map((sector, i) => {
+    const out = ind[i]?.[2] ?? 0;
+    return out > 0 ? out : wageW[i]!;
+  });
+  const wageSum = wageW.reduce((a, b) => a + b, 0);
+  const profitSum = profitW.reduce((a, b) => a + b, 0);
+  if (wageSum <= 0 && profitSum <= 0) return parts;
+  const wageSplit = wageSum > 0 ? splitExact(parts.wage, wageW) : SECTORS.map(() => 0);
+  const profitSplit =
+    profitSum > 0 ? splitExact(parts.profitOwnership, profitW) : SECTORS.map(() => 0);
+  let commerceWage = 0;
+  let heavyWage = 0;
+  let commerceProfit = 0;
+  let heavyProfit = 0;
+  SECTORS.forEach((sector, i) => {
+    if (sector.id === "services") {
+      commerceWage += wageSplit[i]!;
+      commerceProfit += profitSplit[i]!;
+    } else if (HEAVY_SECTORS.has(sector.id)) {
+      heavyWage += wageSplit[i]!;
+      heavyProfit += profitSplit[i]!;
+    }
+  });
+  return {
+    ...parts,
+    wage: parts.wage - commerceWage - heavyWage,
+    heavy: parts.heavy + heavyWage + heavyProfit,
+    commerce: parts.commerce + commerceWage + commerceProfit,
+    profitOwnership: parts.profitOwnership - commerceProfit - heavyProfit,
+  };
+}
+
 /** Income lines by wealth bracket or by industry / tax source, starting at the first year with a breakdown. */
 export function incomeSeries(history: readonly YearMark[], view: IncomeView): BooksSeries {
   const lines = view === "bracket" ? BRACKET_LINES : SOURCE_LINES;
-  return buildSeries(history, lines, (mark) => incomeRecord(mark.income, lines));
+  return buildSeries(history, lines, (mark) =>
+    incomeRecord(view === "bracket" ? mark.income : (industryAttribution(mark) ?? undefined), lines),
+  );
 }
 
 /** The six spending groups, starting at the first closed year with a breakdown. */
@@ -177,7 +228,8 @@ export function incomeBreakdown(history: readonly YearMark[], view: IncomeView):
   const found = latestWith(history, (mark) => mark.income);
   if (!found) return null;
   const lines = view === "bracket" ? BRACKET_LINES : SOURCE_LINES;
-  const values = incomeRecord(found.value, lines)!;
+  const parts = view === "bracket" ? found.value : (industryAttribution(found.mark) ?? found.value);
+  const values = incomeRecord(parts, lines)!;
   return {
     year: found.mark.year,
     rows: withShares(lines, values, found.mark.taxRevenue),
