@@ -33,6 +33,17 @@ type WaterLook = {
   readonly glint: string;
   readonly glintAlpha: number;
   /** Quay wall faces. */
+  /** Step 5: ripple crest highlight / trough shade, as "r,g,b". */
+  readonly crest: string;
+  readonly crestAlpha: number;
+  readonly trough: string;
+  readonly troughAlpha: number;
+  /** Shallow tint near shores, "r,g,b", and its strength. */
+  readonly shallow: string;
+  readonly shallowAlpha: number;
+  /** Deep-water tint far from shore. */
+  readonly deepTint: string;
+  readonly deepAlpha: number;
 };
 
 const LOOKS: Record<Exclude<MapStyle, "classic">, WaterLook> = {
@@ -47,6 +58,14 @@ const LOOKS: Record<Exclude<MapStyle, "classic">, WaterLook> = {
     reflWarm: null,
     glint: "#fff4e6",
     glintAlpha: 0.7,
+    crest: "255,240,232",
+    crestAlpha: 0.34,
+    trough: "90,70,110",
+    troughAlpha: 0.12,
+    shallow: "255,196,180",
+    shallowAlpha: 0.3,
+    deepTint: "60,80,140",
+    deepAlpha: 0.18,
   },
   day: {
     stops: ["#3fc3c4", "#2aa6c4", "#1f86b4", "#1a6ea4"],
@@ -59,9 +78,17 @@ const LOOKS: Record<Exclude<MapStyle, "classic">, WaterLook> = {
     reflWarm: null,
     glint: "#ffffff",
     glintAlpha: 0.75,
+    crest: "225,252,255",
+    crestAlpha: 0.42,
+    trough: "6,60,110",
+    troughAlpha: 0.2,
+    shallow: "70,232,214",
+    shallowAlpha: 0.62,
+    deepTint: "8,52,120",
+    deepAlpha: 0.3,
   },
   evening: {
-    stops: ["#f0a04e", "#e07868", "#1f6a74", "#0d3d52"],
+    stops: ["#3d6a70", "#2f5a66", "#234a5a", "#18384a"],
     sheen: "#ffd9a0",
     sheenAlpha: 0.26,
     foam: "#ffe2b8",
@@ -71,6 +98,14 @@ const LOOKS: Record<Exclude<MapStyle, "classic">, WaterLook> = {
     reflWarm: "#ffb066",
     glint: "#ffe3a8",
     glintAlpha: 0.85,
+    crest: "236,214,196",
+    crestAlpha: 0.26,
+    trough: "4,18,30",
+    troughAlpha: 0.22,
+    shallow: "214,150,120",
+    shallowAlpha: 0.22,
+    deepTint: "6,26,44",
+    deepAlpha: 0.25,
   },
   night: {
     stops: ["#142a4e", "#0f2142", "#0b1a36", "#08142c"],
@@ -83,6 +118,14 @@ const LOOKS: Record<Exclude<MapStyle, "classic">, WaterLook> = {
     reflWarm: "#ffc46a",
     glint: "#a9c8f4",
     glintAlpha: 0.45,
+    crest: "150,180,225",
+    crestAlpha: 0.16,
+    trough: "0,4,14",
+    troughAlpha: 0.25,
+    shallow: "40,80,130",
+    shallowAlpha: 0.25,
+    deepTint: "2,8,24",
+    deepAlpha: 0.3,
   },
 };
 
@@ -209,15 +252,12 @@ export function drawWaterSurface(
   // clipping: overlapping same-direction diamonds can cancel out under the clip rule.
   const paintWater = (style: string | CanvasGradient) => {
     ctx.fillStyle = style;
-    ctx.strokeStyle = style;
-    ctx.lineWidth = 1.2;
+    ctx.beginPath();
     for (const c of info.cells) {
       if (view && !overlaps(cellRect(c.wx, c.wy), view)) continue;
-      ctx.beginPath();
       waterDiamond(ctx, c.wx, c.wy, 0.04);
-      ctx.fill();
-      ctx.stroke();
     }
+    ctx.fill("nonzero");
   };
 
   // 1. Mirror gradient. Evening: warm amber by the sun (south-west / lower left)
@@ -247,28 +287,16 @@ export function drawWaterSurface(
     paintWater(rg);
   }
 
-  // 2. Baked sheen: soft caustic streaks following the iso axes.
-  ctx.lineCap = "round";
-  ctx.strokeStyle = L.sheen;
-  for (const c of info.cells) {
-    if (view && !overlaps(cellRect(c.wx, c.wy), view)) continue;
-    const r = rand01(c.wx, c.wy, "sheen");
-    if (r < 0.45) continue;
-    const along = r > 0.72;
-    const ox = rand01(c.wx, c.wy, "sx") * 0.6 + 0.1;
-    const oy = rand01(c.wx, c.wy, "sy") * 0.6 + 0.1;
-    const a = along ? project(c.wx + ox, c.wy + oy) : project(c.wx + ox, c.wy + oy);
-    const e = along
-      ? project(c.wx + ox + 0.55, c.wy + oy)
-      : project(c.wx + ox, c.wy + oy + 0.55);
-    ctx.globalAlpha = L.sheenAlpha * (0.5 + r * 0.5);
-    ctx.lineWidth = 0.7 + r * 0.6;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.quadraticCurveTo((a.x + e.x) / 2, (a.y + e.y) / 2 - 1.2, e.x, e.y);
-    ctx.stroke();
+  // 2. Step 5: shallow-to-deep tint, then fine natural ripples (replacing the old sheen strokes).
+  drawDepthTint(ctx, world, waterShort, view, L);
+  if (evening) {
+    // Warm sky tint low over the water.
+    const wg = ctx.createLinearGradient(b.x0, b.y1, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
+    wg.addColorStop(0, "rgba(236,150,110,0.16)");
+    wg.addColorStop(1, "rgba(236,150,110,0)");
+    paintWater(wg);
   }
-  ctx.globalAlpha = 1;
+  drawRipples(ctx, world, waterShort, view, L, profile.mode);
 
   ctx.save();
   clipWater(ctx, info, view);
@@ -297,7 +325,7 @@ export function drawWaterSurface(
   }
   ctx.restore();
 
-  // 5. Shoreline foam and quay walls (outside the clip so the line sits on the edge).
+  // 5. Quay walls, then Step 5 broken foam bands along the shore.
   ctx.save();
   ctx.lineCap = "butt";
   for (const c of info.cells) {
@@ -321,23 +349,12 @@ export function drawWaterSurface(
         ctx.closePath();
         ctx.fill();
       }
-      ctx.strokeStyle = L.foam;
-      ctx.globalAlpha = L.foamAlpha;
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y + (facing ? 3.2 : 0));
-      ctx.lineTo(e.x, e.y + (facing ? 3.2 : 0));
-      ctx.stroke();
-      ctx.globalAlpha = L.foamAlpha * 0.35;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y + (facing ? 4.4 : 1.2));
-      ctx.lineTo(e.x, e.y + (facing ? 4.4 : 1.2));
-      ctx.stroke();
       ctx.globalAlpha = 1;
     }
   }
   ctx.restore();
+  drawShoreFoam(ctx, world, waterShort, view, L);
+  if (night) drawNightStreaks(ctx, world, waterShort, view);
 
   // 6. Pier planks and bridge decks back on top of the water.
   for (const c of info.cells) {
@@ -348,6 +365,323 @@ export function drawWaterSurface(
 
   // 7. Pier edges: a thin shadowed side, and warm dock lamps at night/evening.
   drawPierDetails(ctx, world, waterShort, view, profile, night, evening);
+}
+
+
+type ShoreField = { dist: Map<string, number>; edges: ShoreEdge[] };
+type ShoreEdge = { wx: number; wy: number; ax: number; ay: number; bx: number; by: number; dx: number; dy: number };
+const shoreCache = new WeakMap<IsoWorld, Map<string, ShoreField>>();
+
+/** Distance (in tiles, capped) from each water cell to the nearest shore, plus the shore edges. */
+function shoreField(world: IsoWorld, waterShort: boolean): ShoreField {
+  let byKey = shoreCache.get(world);
+  if (!byKey) {
+    byKey = new Map();
+    shoreCache.set(world, byKey);
+  }
+  const key = waterShort ? "dry" : "wet";
+  const hit = byKey.get(key);
+  if (hit) return hit;
+  const info = waterInfo(world, waterShort);
+  const dist = new Map<string, number>();
+  const edges: ShoreEdge[] = [];
+  let frontier: { wx: number; wy: number }[] = [];
+  for (const c of info.cells) {
+    let shore = false;
+    for (const [dx, dy, ax, ay, bx, by] of EDGES) {
+      const k = kindAt(world, c.wx + dx, c.wy + dy);
+      if (k && !isWater(k, waterShort)) {
+        shore = true;
+        if (c.kind !== "bridge") edges.push({ wx: c.wx, wy: c.wy, ax, ay, bx, by, dx, dy });
+      }
+    }
+    if (shore) {
+      dist.set(c.wx + "," + c.wy, 0);
+      frontier.push({ wx: c.wx, wy: c.wy });
+    }
+  }
+  const CAP = 6;
+  for (let d = 1; d <= CAP && frontier.length; d += 1) {
+    const next: { wx: number; wy: number }[] = [];
+    for (const c of frontier) {
+      for (const [dx, dy] of EDGES) {
+        const nx = c.wx + dx;
+        const ny = c.wy + dy;
+        const k = kindAt(world, nx, ny);
+        if (!k || !isWater(k, waterShort)) continue;
+        const kk = nx + "," + ny;
+        if (dist.has(kk)) continue;
+        dist.set(kk, d);
+        next.push({ wx: nx, wy: ny });
+      }
+    }
+    frontier = next;
+  }
+  const f = { dist, edges };
+  byKey.set(key, f);
+  return f;
+}
+
+function cellDist(f: ShoreField, wx: number, wy: number): number {
+  return f.dist.get(wx + "," + wy) ?? 6;
+}
+
+/** Smooth distance estimate at a world point, bilinear over cell centres. */
+function distAtPoint(f: ShoreField, x: number, y: number): number {
+  const gx = x - 0.5;
+  const gy = y - 0.5;
+  const x0 = Math.floor(gx);
+  const y0 = Math.floor(gy);
+  const tx = gx - x0;
+  const ty = gy - y0;
+  const a = cellDist(f, x0, y0);
+  const b = cellDist(f, x0 + 1, y0);
+  const c = cellDist(f, x0, y0 + 1);
+  const d = cellDist(f, x0 + 1, y0 + 1);
+  return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+}
+
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Step 5: shallow tint near the shores and a deep tint far out, painted as a
+ * fine mesh of small quads in world space so the fade is smooth and never
+ * shows tile edges.
+ */
+function drawDepthTint(ctx: Ctx, world: IsoWorld, waterShort: boolean, view: Rect | null, L: WaterLook) {
+  const f = shoreField(world, waterShort);
+  const info = waterInfo(world, waterShort);
+  const N = 3;
+  const h = 1 / N;
+  ctx.save();
+  const G = 0.012;
+  for (const c of info.cells) {
+    if (c.kind === "pier" || c.kind === "bridge") continue;
+    if (view && !overlaps(cellRect(c.wx, c.wy), view)) continue;
+    // Skip cells whose whole neighbourhood is far from shore and uniformly deep.
+    for (let j = 0; j < N; j += 1) {
+      for (let i = 0; i < N; i += 1) {
+        const x = c.wx + i * h;
+        const y = c.wy + j * h;
+        const d = distAtPoint(f, x + h / 2, y + h / 2);
+        const sh = (1 - smoothstep(0.0, 2.6, d)) * L.shallowAlpha;
+        const dp = smoothstep(2.2, 5.5, d) * L.deepAlpha;
+        let style: string;
+        if (sh > 0.012) style = "rgba(" + L.shallow + "," + sh.toFixed(3) + ")";
+        else if (dp > 0.012) style = "rgba(" + L.deepTint + "," + dp.toFixed(3) + ")";
+        else continue;
+        const p0 = project(x - G, y - G);
+        const p1 = project(x + h + G, y - G);
+        const p2 = project(x + h + G, y + h + G);
+        const p3 = project(x - G, y + h + G);
+        ctx.fillStyle = style;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.lineTo(p3.x, p3.y);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Step 5: fine natural ripples. Short, thin strokes laid along the two iso
+ * axes in world space, placed on a jittered lattice (never a visible grid),
+ * with varied length, and a crest highlight paired with a trough shade just
+ * below it. Drawn as vectors in the cached layer, so they stay crisp at any
+ * zoom the layer is baked for, and they are anchored to the water, not tiles.
+ */
+function drawRipples(ctx: Ctx, world: IsoWorld, waterShort: boolean, view: Rect | null, L: WaterLook, mode: string) {
+  const info = waterInfo(world, waterShort);
+  const f = shoreField(world, waterShort);
+  const SU = 0.2;
+  const SV = 0.17;
+  const night = mode === "night";
+  // Collect segments, then stroke them in a few opacity buckets (one path each).
+  const BUCKETS = 6;
+  const crest: number[][] = Array.from({ length: BUCKETS }, () => []);
+  const trough: number[][] = Array.from({ length: BUCKETS }, () => []);
+  const width: number[][] = Array.from({ length: BUCKETS }, () => []);
+  for (const c of info.cells) {
+    if (c.kind === "pier" || c.kind === "bridge") continue;
+    if (view && !overlaps(cellRect(c.wx, c.wy), view)) continue;
+    const us = [c.wx - c.wy, c.wx + 1 - c.wy, c.wx - c.wy - 1, c.wx + 1 - c.wy - 1];
+    const vs = [c.wx + c.wy, c.wx + 1 + c.wy, c.wx + c.wy + 1, c.wx + 1 + c.wy + 1];
+    const i0 = Math.ceil(Math.min(...us) / SU);
+    const i1 = Math.floor(Math.max(...us) / SU);
+    const j0 = Math.ceil(Math.min(...vs) / SV);
+    const j1 = Math.floor(Math.max(...vs) / SV);
+    for (let j = j0; j <= j1; j += 1) {
+      for (let i = i0; i <= i1; i += 1) {
+        const u = i * SU;
+        const v = j * SV;
+        const wx0 = (u + v) / 2;
+        const wy0 = (v - u) / 2;
+        if (wx0 < c.wx || wx0 >= c.wx + 1 || wy0 < c.wy || wy0 >= c.wy + 1) continue;
+        const r0 = rand01(i, j, "rp0");
+        const patch =
+          0.5 +
+          0.32 * Math.sin(i * 0.23 + j * 0.17 + 1.3) +
+          0.18 * Math.sin(j * 0.41 - i * 0.11 + 0.4);
+        if (r0 < 0.12 + 0.62 * (1 - patch)) continue;
+        const wx = wx0 + (rand01(i, j, "rpu") - 0.5) * SU;
+        const wy = wy0 + (rand01(i, j, "rpv") - 0.5) * SV;
+        const r1 = rand01(i, j, "rp1");
+        const r2 = rand01(i, j, "rp2");
+        const r3 = rand01(i, j, "rp3");
+        const len = 0.06 + r1 * 0.16 + (r2 > 0.9 ? 0.12 : 0);
+        const d = distAtPoint(f, wx, wy);
+        const near = 1 - 0.3 * smoothstep(1, 5, d);
+        const strength = Math.min(1, (0.35 + r2 * 0.65) * near * (0.5 + 0.5 * patch) * (night ? 0.85 : 1));
+        const tilt = (r3 - 0.5) * 0.05;
+        const a = project(wx - len / 2, wy + len / 2 - tilt);
+        const b = project(wx + len / 2, wy - len / 2 + tilt);
+        const bend = (r1 - 0.5) * 1.4;
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2 + bend;
+        const q = Math.min(BUCKETS - 1, Math.floor(strength * BUCKETS));
+        crest[q]!.push(a.x, a.y, mx, my, b.x, b.y);
+        trough[q]!.push(a.x, a.y + 0.8, mx, my + 0.8, b.x, b.y + 0.8);
+        width[q]!.push(0.5 + r1 * 0.35);
+      }
+    }
+  }
+  ctx.save();
+  clipWater(ctx, info, view);
+  ctx.lineCap = "round";
+  for (let q = 0; q < BUCKETS; q += 1) {
+    const segs = crest[q]!;
+    if (!segs.length) continue;
+    const st = (q + 0.5) / BUCKETS;
+    ctx.strokeStyle = "rgba(" + L.trough + "," + (L.troughAlpha * st * 0.8).toFixed(3) + ")";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    const tr = trough[q]!;
+    for (let k = 0; k < tr.length; k += 6) {
+      ctx.moveTo(tr[k]!, tr[k + 1]!);
+      ctx.quadraticCurveTo(tr[k + 2]!, tr[k + 3]!, tr[k + 4]!, tr[k + 5]!);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(" + L.crest + "," + (L.crestAlpha * st).toFixed(3) + ")";
+    const ws = width[q]!;
+    let avg = 0;
+    for (const w of ws) avg += w;
+    ctx.lineWidth = avg / ws.length;
+    ctx.beginPath();
+    for (let k = 0; k < segs.length; k += 6) {
+      ctx.moveTo(segs[k]!, segs[k + 1]!);
+      ctx.quadraticCurveTo(segs[k + 2]!, segs[k + 3]!, segs[k + 4]!, segs[k + 5]!);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Step 5: soft broken foam bands hugging the shore, fading outward. */
+function drawShoreFoam(ctx: Ctx, world: IsoWorld, waterShort: boolean, view: Rect | null, L: WaterLook) {
+  const f = shoreField(world, waterShort);
+  const info = waterInfo(world, waterShort);
+  ctx.save();
+  clipWater(ctx, info, view);
+  ctx.lineCap = "round";
+  for (const e of f.edges) {
+    if (view && !overlaps(cellRect(e.wx, e.wy), view)) continue;
+    const a = project(e.wx + e.ax, e.wy + e.ay);
+    const b = project(e.wx + e.bx, e.wy + e.by);
+    const ctr = project(e.wx + 0.5, e.wy + 0.5);
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    let nx = ctr.x - mx;
+    let ny = ctr.y - my;
+    const nl = Math.hypot(nx, ny) || 1;
+    nx /= nl;
+    ny /= nl;
+    const ex = b.x - a.x;
+    const ey = b.y - a.y;
+    const facing = (e.dx === 0 && e.dy === 1) || (e.dx === 1 && e.dy === 0);
+    const base = facing ? 3.2 : 0;
+    const seed = e.wx * 4 + e.dx + 1 + (e.dy + 1) * 0.37;
+    // Bands: [offset px into the water, alpha factor, width]
+    const bands: [number, number, number][] = [
+      [base + 1.0, 0.85, 1.5],
+      [base + 3.2, 0.42, 1.2],
+      [base + 5.6, 0.2, 1.0],
+    ];
+    bands.forEach(([off, af, lw], bi) => {
+      const pieces = 5;
+      for (let p = 0; p < pieces; p += 1) {
+        const rr = rand01(e.wx * 7 + p, e.wy * 5 + bi, "foam", e.dx * 3 + e.dy + seed);
+        if (rr < (bi === 0 ? 0.12 : 0.38)) continue;
+        const t0 = p / pieces + rr * 0.06;
+        const t1 = Math.min(1, (p + 1) / pieces - rand01(p, bi, "fe", e.wx + e.wy) * 0.08);
+        if (t1 <= t0) continue;
+        const wob = (rand01(p, bi, "fw", e.wx * 3 + e.wy) - 0.5) * 1.2;
+        const o = off + wob;
+        ctx.strokeStyle = L.foam;
+        ctx.globalAlpha = Math.min(1, L.foamAlpha * 1.25 * af * (0.7 + rr * 0.3));
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.moveTo(a.x + ex * t0 + nx * o, a.y + ey * t0 + ny * o);
+        ctx.quadraticCurveTo(
+          a.x + ex * (t0 + t1) * 0.5 + nx * (o + 0.6),
+          a.y + ey * (t0 + t1) * 0.5 + ny * (o + 0.6),
+          a.x + ex * t1 + nx * o,
+          a.y + ey * t1 + ny * o,
+        );
+        ctx.stroke();
+      }
+    });
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+/** Step 5 night: vertical shimmering streaks of shore and harbour light on the water. */
+function drawNightStreaks(ctx: Ctx, world: IsoWorld, waterShort: boolean, view: Rect | null) {
+  const f = shoreField(world, waterShort);
+  ctx.save();
+  for (const e of f.edges) {
+    if (view && !overlaps(cellRect(e.wx, e.wy), view)) continue;
+    const a = project(e.wx + e.ax, e.wy + e.ay);
+    const b = project(e.wx + e.bx, e.wy + e.by);
+    const ctr = project(e.wx + 0.5, e.wy + 0.5);
+    let nx = ctr.x - (a.x + b.x) / 2;
+    let ny = ctr.y - (a.y + b.y) / 2;
+    const nl = Math.hypot(nx, ny) || 1;
+    nx /= nl;
+    ny /= nl;
+    for (let p = 0; p < 3; p += 1) {
+      const rr = rand01(e.wx * 3 + p, e.wy * 7, "streak", e.dx + e.dy * 2);
+      if (rr < 0.45) continue;
+      const t = (p + 0.2 + rr * 0.6) / 3;
+      const x = a.x + (b.x - a.x) * t + nx * 3;
+      const y = a.y + (b.y - a.y) * t + ny * 3;
+      const warm = rr > 0.62;
+      const col = warm ? "255,196,110" : "150,190,240";
+      const len = 14 + rr * 28;
+      const g = ctx.createLinearGradient(0, y, 0, y + len);
+      g.addColorStop(0, "rgba(" + col + "," + (0.5 * rr + 0.3).toFixed(3) + ")");
+      g.addColorStop(1, "rgba(" + col + ",0)");
+      ctx.fillStyle = g;
+      // Broken into short dashes that wobble sideways: shimmer.
+      const seg = 2.2;
+      for (let s = 0, yy = y; yy < y + len; s += 1, yy += seg + 0.9) {
+        const fade = 1 - (yy - y) / len;
+        const wob = Math.sin(s * 2.1 + rr * 9) * (0.4 + s * 0.12);
+        ctx.globalAlpha = 0.55 + 0.45 * fade;
+        ctx.fillRect(x - 0.55 + wob, yy, 1.1, seg * (0.6 + 0.4 * fade));
+      }
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 const REFL_SKIP = new Set(["tree", "fountain", "solar"]);
@@ -539,10 +873,12 @@ export function drawWaterGlints(
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
-    // Tiny bright core.
+    // Tiny soft bright core (a dot, never a square).
     ctx.globalAlpha = Math.min(1, L.glintAlpha * pulse * 1.1);
     ctx.fillStyle = L.glint;
-    ctx.fillRect(a.x - 0.6, a.y - 0.6, 1.2, 1.2);
+    ctx.beginPath();
+    ctx.ellipse(a.x, a.y, 0.75, 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
     drawn += 1;
   }
   ctx.restore();

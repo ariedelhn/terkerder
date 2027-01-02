@@ -2302,24 +2302,37 @@ export function drawBoats(
     );
     box(ctx, lane - 0.1, y - 0.05, lane + 0.1, y + 0.2, 2.5, boxColors("#ecf0f1"), 2);
     if (profile.isOverhaul) {
-      // V-shaped wake trailing behind the stern, fading out.
+      // Step 5: long foamy V wake trailing behind the stern, fading out.
       const stern = y - 0.42 * dir;
       const night = profile.mode === "night";
-      ctx.lineWidth = 0.9;
-      for (let k = 1; k <= 4; k += 1) {
-        const back = stern - 0.32 * k * dir;
-        const spread = 0.1 + k * 0.07;
-        const a0 = project(lane, stern - 0.32 * (k - 1) * dir);
-        const l = project(lane - spread, back);
-        const r = project(lane + spread, back);
-        const al = (night ? 0.22 : 0.42) * (1 - k * 0.2);
-        ctx.strokeStyle = night ? `rgba(150,180,225,${al.toFixed(2)})` : profile.mode === "evening" ? `rgba(255,226,180,${al.toFixed(2)})` : `rgba(240,250,255,${al.toFixed(2)})`;
-        ctx.beginPath();
-        ctx.moveTo(a0.x - (k - 1) * 1.6, a0.y);
-        ctx.lineTo(l.x, l.y);
-        ctx.moveTo(a0.x + (k - 1) * 1.6, a0.y);
-        ctx.lineTo(r.x, r.y);
-        ctx.stroke();
+      const wakeCol = night ? "150,180,225" : profile.mode === "evening" ? "255,226,190" : "240,250,255";
+      const wakeMax = night ? 0.4 : 0.8;
+      const LEN = 10;
+      ctx.lineCap = "round";
+      for (const side of [-1, 1]) {
+        for (let k = 1; k <= LEN; k += 1) {
+          const t0 = (k - 1) / LEN;
+          const t1 = k / LEN;
+          const a0 = project(lane + side * (0.05 + t0 * 0.7), stern - t0 * 4.8 * dir);
+          const a1 = project(lane + side * (0.05 + t1 * 0.7), stern - t1 * 4.8 * dir);
+          const al = wakeMax * (1 - t0) * (1 - t0 * 0.35);
+          ctx.strokeStyle = "rgba(" + wakeCol + "," + al.toFixed(3) + ")";
+          ctx.lineWidth = 1.9 - t0 * 1.0;
+          ctx.beginPath();
+          ctx.moveTo(a0.x, a0.y);
+          ctx.lineTo(a1.x, a1.y);
+          ctx.stroke();
+          if (k <= 6) {
+            const b0 = project(lane + side * t0 * 0.18, stern - t0 * 3.2 * dir);
+            const b1 = project(lane + side * t1 * 0.18, stern - t1 * 3.2 * dir);
+            ctx.strokeStyle = "rgba(" + wakeCol + "," + (al * 0.55).toFixed(3) + ")";
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.moveTo(b0.x, b0.y);
+            ctx.lineTo(b1.x, b1.y);
+            ctx.stroke();
+          }
+        }
       }
       // Bow foam.
       const bow = project(lane, y + 0.45 * dir);
