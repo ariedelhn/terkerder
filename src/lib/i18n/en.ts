@@ -173,8 +173,6 @@ export const en = {
   "save.nameHint": "A short name, up to 20 characters. It shows on the load list.",
   "save.nameLabel": "Name",
   "save.placeholder": "Before water plant",
-  "save.playing": "You are playing “{label}”.",
-  "save.suggested": "Suggested",
   "save.useCurrent": "Use “{label}”",
   "save.willOverwrite": "This will overwrite “{label}” (year {n}).",
   "save.willBeNew": "This name is new, so it will be saved as a new game.",

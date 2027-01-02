@@ -251,34 +251,21 @@ function SaveDialog({ game, stability, word }: { game: Game; stability: number; 
           {t("save.title")}
         </h2>
         <p className="mt-2 text-base text-muted-foreground">{t("save.nameHint")}</p>
-        {live ? (
-          <div
-            className="mt-4 rounded-xl border border-accent/50 bg-accent/10 px-4 py-3"
-            data-testid="save-current"
+        {live && !suggested ? (
+          <button
+            type="button"
+            className="mt-4 min-h-11 rounded-lg border border-accent/60 px-3 text-sm font-semibold"
+            data-testid="save-use-current"
+            onClick={() => {
+              game.setSaveLabel(live.name);
+              inputRef.current?.focus();
+            }}
           >
-            <p className="text-base font-semibold">{t("save.playing", { label: live.name })}</p>
-            {!suggested ? (
-              <button
-                type="button"
-                className="mt-2 min-h-11 rounded-lg border border-accent/60 px-3 text-sm font-semibold"
-                data-testid="save-use-current"
-                onClick={() => {
-                  game.setSaveLabel(live.name);
-                  inputRef.current?.focus();
-                }}
-              >
-                {t("save.useCurrent", { label: live.name })}
-              </button>
-            ) : null}
-          </div>
+            {t("save.useCurrent", { label: live.name })}
+          </button>
         ) : null}
         <label className="mt-4 block text-sm font-medium text-muted-foreground" htmlFor="save-label">
           {t("save.nameLabel")}
-          {suggested ? (
-            <span className="ml-2 rounded-full bg-accent/25 px-2 py-0.5 text-xs font-semibold text-foreground" data-testid="save-suggested">
-              {t("save.suggested")}
-            </span>
-          ) : null}
         </label>
         <input
           ref={inputRef}

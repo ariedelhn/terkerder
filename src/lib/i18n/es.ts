@@ -165,8 +165,6 @@ export const es: Record<MessageKey, string> = {
   "save.nameHint": "Un nombre corto, de hasta 20 caracteres. Aparece en la lista de partidas.",
   "save.nameLabel": "Nombre",
   "save.placeholder": "Antes de la planta de agua",
-  "save.playing": "Estás jugando “{label}”.",
-  "save.suggested": "Sugerido",
   "save.useCurrent": "Usar “{label}”",
   "save.willOverwrite": "Esto sobrescribirá “{label}” (año {n}).",
   "save.willBeNew": "Este nombre es nuevo, así que se guardará como una partida nueva.",
