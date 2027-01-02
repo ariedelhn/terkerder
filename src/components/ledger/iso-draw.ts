@@ -20,6 +20,7 @@ import {
   type Structure,
 } from "@/lib/sim/iso";
 import { LIGHTING_PROFILES, tintHex, type LightingProfile } from "./iso-lighting";
+import { drawWaterGlints, drawWaterSurface } from "./iso-water";
 
 export type Rect = { x0: number; y0: number; x1: number; y1: number };
 
@@ -493,6 +494,84 @@ export function drawCastShadows(
   ctx.restore();
 }
 
+function drawPierDeck(ctx: CanvasRenderingContext2D, wx: number, wy: number) {
+      diamond(ctx, wx + 0.1, wy + 0.1, wx + 0.9, wy + 0.9);
+      ctx.fillStyle = surfaceColor("#8a6a42", "ground");
+      ctx.fill();
+      ctx.strokeStyle = surfaceColor("#6d5232", "ground");
+      ctx.lineWidth = 0.5;
+      for (let i = 1; i < 4; i += 1) {
+        const a = project(wx + 0.1, wy + 0.1 + i * 0.2);
+        const b = project(wx + 0.9, wy + 0.1 + i * 0.2);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+}
+
+function drawBridgeDeck(ctx: CanvasRenderingContext2D, wx: number, wy: number, waterShort: boolean) {
+  if (waterShort) return;
+  const over = activeProfile.isOverhaul;
+  const profile = activeProfile;
+      // Stone bridge piers resting in the river under the deck.
+      const pL = project(wx + 0.14, wy + 0.5);
+      const pR = project(wx + 0.86, wy + 0.5);
+      ctx.fillStyle = surfaceColor("#5f6870", "right");
+      ctx.fillRect(pL.x - 1.4, pL.y, 2.8, 3.4);
+      ctx.fillRect(pR.x - 1.4, pR.y, 2.8, 3.4);
+      // Full-width concrete bridge deck with raised pedestrian walkways (0.06..0.20 & 0.80..0.94).
+      diamond(ctx, wx + 0.06, wy, wx + 0.94, wy + 1);
+      ctx.fillStyle = surfaceColor("#a3a7ad", "top");
+      ctx.fill();
+      // Roadway deck between walkways.
+      diamond(ctx, wx + 0.2, wy, wx + 0.8, wy + 1);
+      ctx.fillStyle = over ? profile.roadColor : ROAD;
+      ctx.fill();
+      // Center dashed lane line on bridge.
+      ctx.setLineDash([2.5, 2.5]);
+      ctx.strokeStyle = over ? profile.roadStripe : "#e3d27a";
+      ctx.lineWidth = over ? 0.7 : 0.5;
+      const ca = project(wx + 0.5, wy);
+      const cb = project(wx + 0.5, wy + 1);
+      ctx.beginPath();
+      ctx.moveTo(ca.x, ca.y);
+      ctx.lineTo(cb.x, cb.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Elevated parapet guardrails along both outer edges (0.06 & 0.94).
+      ctx.strokeStyle = surfaceColor("#e6e1d5", "top");
+      ctx.lineWidth = 0.9;
+      for (const edge of [0.06, 0.94]) {
+        const a = project(wx + edge, wy);
+        const b = project(wx + edge, wy + 1);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y - 2.2);
+        ctx.lineTo(b.x, b.y - 2.2);
+        ctx.stroke();
+      }
+}
+
+/**
+ * Step 2: mirror water, shoreline, quay walls, reflections and dock lamps,
+ * baked into the ground layer after cast shadows. Classic is untouched.
+ */
+export function drawWaterDetails(
+  ctx: CanvasRenderingContext2D,
+  world: IsoWorld,
+  state: IsoState,
+  view: Rect | null,
+  profile: LightingProfile,
+) {
+  if (!profile.isOverhaul) return;
+  withProfile(profile, () => {
+    drawWaterSurface(ctx, world, state.waterShort, view, profile, (c, wx, wy, kind) => {
+      if (kind === "pier") drawPierDeck(c, wx, wy);
+      else drawBridgeDeck(c, wx, wy, state.waterShort);
+    });
+  });
+}
+
 export function drawGround(
   ctx: CanvasRenderingContext2D,
   world: IsoWorld,
@@ -514,7 +593,7 @@ export function drawGround(
     switch (cell.kind) {
       case "sea":
       case "pier":
-        fill = over ? pick(profile.seaColors, v) : pick(SEA, v);
+        fill = over ? profile.seaColors[0] : pick(SEA, v);
         break;
       case "river":
       case "bridge":
@@ -730,6 +809,10 @@ export function drawWater(
   waterShort: boolean,
   profile: LightingProfile = LIGHTING_PROFILES.classic,
 ) {
+  if (profile.isOverhaul) {
+    drawWaterGlints(ctx, world, t, view, waterShort, profile);
+    return;
+  }
   ctx.lineWidth = 0.8;
   for (const cell of world.cells) {
     const sea = cell.kind === "sea";
@@ -1442,7 +1525,7 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       const base = project(s.wx + 0.45, s.wy + 0.45);
       const h = s.height;
       box(ctx, s.wx + 0.25, s.wy + 0.25, s.wx + 0.65, s.wy + 0.65, 3, boxColors("#6d6d6d"));
-      ctx.strokeStyle = "#e0a526";
+      ctx.strokeStyle = surfaceColor("#e0a526", activeProfile.sunSide === "right" ? "right" : "left");
       ctx.lineWidth = 0.9;
       ctx.beginPath();
       ctx.moveTo(base.x - 1.4, base.y - 3);
@@ -1471,6 +1554,18 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       ctx.stroke();
       ctx.fillStyle = "#c0392b";
       ctx.fillRect(tip.x - 3.5, tip.y - h + 12, 4, 2.5);
+      if (activeProfile.isOverhaul && (activeProfile.mode === "night" || activeProfile.mode === "evening")) {
+        const la = activeProfile.mode === "night" ? 0.5 : 0.28;
+        const lg = ctx.createRadialGradient(tip.x - 1.5, tip.y - h + 3, 0.5, tip.x - 1.5, tip.y - h + 3, 12);
+        lg.addColorStop(0, `rgba(255,214,140,${la})`);
+        lg.addColorStop(1, "rgba(255,214,140,0)");
+        ctx.fillStyle = lg;
+        ctx.fillRect(tip.x - 13.5, tip.y - h - 9, 24, 24);
+        ctx.fillStyle = "#ff4a3a";
+        ctx.beginPath();
+        ctx.arc(base.x, base.y - h - 1.5, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
     case "containers": {
@@ -1532,6 +1627,7 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
         box(ctx, hx0 + 0.1, a, hx1 - 0.1, a + 0.28, 3, boxColors(pick(colours, v + i)), 4);
       }
       box(ctx, hx0 + 0.15, hy1 - 0.4, hx1 - 0.15, hy1 - 0.1, 9, boxColors("#e8e8e4"), 4);
+      if (activeProfile.isOverhaul) drawShipDetails(ctx, hx0, hx1, hy0, hy1);
       if (lights) {
         const p = project(hx1 - 0.15, hy1 - 0.25);
         lights.push({ x: p.x, y: p.y - 10, kind: "window", seed: v });
@@ -1556,9 +1652,18 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       const px = s.wx + WIND_AT[0];
       const py = s.wy + WIND_AT[1];
       box(ctx, px - 0.22, py - 0.22, px + 0.22, py + 0.22, 4, boxColors("#c9ced2"));
-      ctx.fillStyle = surfaceColor(s.staged ? "#b9bfc4" : "#e9ecee", "top");
       const p = project(px, py);
-      ctx.fillRect(p.x - 0.9, p.y - 24, 1.8, 20);
+      if (activeProfile.isOverhaul) {
+        const mast = s.staged ? "#b9bfc4" : "#e9ecee";
+        const litLeft = activeProfile.sunSide === "left";
+        ctx.fillStyle = surfaceColor(mast, litLeft ? "left" : "right");
+        ctx.fillRect(p.x - 0.9, p.y - 24, 0.9, 20);
+        ctx.fillStyle = surfaceColor(mast, litLeft ? "right" : "left");
+        ctx.fillRect(p.x, p.y - 24, 0.9, 20);
+      } else {
+        ctx.fillStyle = s.staged ? "#b9bfc4" : "#e9ecee";
+        ctx.fillRect(p.x - 0.9, p.y - 24, 1.8, 20);
+      }
       break;
     }
   }
@@ -1588,6 +1693,82 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
     ctx.lineTo(e.x, e.y - 10);
     ctx.stroke();
     ctx.setLineDash([]);
+  }
+}
+
+/** Step 2 extras on a berthed freighter: waterline, sun rim, foam, and night lights. */
+function drawShipDetails(
+  ctx: Ctx,
+  hx0: number,
+  hx1: number,
+  hy0: number,
+  hy1: number,
+) {
+  const pr = activeProfile;
+  const night = pr.mode === "night";
+  const dusk = night || pr.mode === "evening";
+  const w = project(hx0, hy1);
+  const so = project(hx1, hy1);
+  const e = project(hx1, hy0 + 0.2);
+  ctx.strokeStyle = night ? "rgba(4,8,18,0.55)" : "rgba(20,16,14,0.38)";
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(w.x, w.y - 0.2);
+  ctx.lineTo(so.x, so.y - 0.2);
+  ctx.lineTo(e.x, e.y - 0.2);
+  ctx.stroke();
+  ctx.strokeStyle = pr.rimColor;
+  ctx.globalAlpha = Math.max(0.35, pr.rimAlpha);
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  if (pr.sunSide === "left") {
+    ctx.moveTo(w.x, w.y - 5);
+    ctx.lineTo(so.x, so.y - 5);
+  } else {
+    ctx.moveTo(so.x, so.y - 5);
+    ctx.lineTo(e.x, e.y - 5);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = night ? "rgba(150,180,220,0.28)" : "rgba(240,250,255,0.45)";
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(w.x - 1.2, w.y + 1.2);
+  ctx.lineTo(so.x, so.y + 2);
+  ctx.lineTo(e.x + 1.2, e.y + 1.2);
+  ctx.stroke();
+  if (dusk) {
+    ctx.fillStyle = night ? "#ffd479" : "rgba(255,206,120,0.8)";
+    for (let i = 0; i < 3; i += 1) {
+      const q = project(hx0 + 0.22 + i * 0.2, hy1 - 0.1);
+      ctx.fillRect(q.x - 0.7, q.y - 11.5, 1.4, 1.8);
+    }
+    const q2 = project(hx1 - 0.15, hy1 - 0.3);
+    for (let i = 0; i < 2; i += 1) {
+      ctx.fillRect(q2.x - 1.2, q2.y - 10 + i * 2.6, 1.4, 1.6);
+    }
+    const port = project(hx0, hy0 + 0.25);
+    const star = project(hx1, hy0 + 0.25);
+    const a = night ? 1 : 0.7;
+    for (const [q, col, glow] of [
+      [port, "#ff3b30", "255,59,48"],
+      [star, "#2ee66b", "46,230,107"],
+    ] as const) {
+      const g = ctx.createRadialGradient(q.x, q.y - 6, 0.3, q.x, q.y - 6, 4.5);
+      g.addColorStop(0, `rgba(${glow},${(0.55 * a).toFixed(2)})`);
+      g.addColorStop(1, `rgba(${glow},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(q.x - 4.5, q.y - 10.5, 9, 9);
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(q.x, q.y - 6, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const top = project((hx0 + hx1) / 2, hy1 - 0.25);
+    ctx.fillStyle = "#fff4d0";
+    ctx.beginPath();
+    ctx.arc(top.x, top.y - 14, 0.9, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
@@ -1912,6 +2093,20 @@ export function drawWind(
     ctx.beginPath();
     ctx.arc(hub.x, hub.y, 1.4, 0, Math.PI * 2);
     ctx.fill();
+    if (profile.isOverhaul && (profile.mode === "night" || profile.mode === "evening")) {
+      const blink = (t * 0.8 + s.variant) % 1 < 0.45;
+      if (blink) {
+        const g = ctx.createRadialGradient(hub.x, hub.y - 2.2, 0.3, hub.x, hub.y - 2.2, 5);
+        g.addColorStop(0, "rgba(255,60,48,0.75)");
+        g.addColorStop(1, "rgba(255,60,48,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(hub.x - 5, hub.y - 7.2, 10, 10);
+      }
+      ctx.fillStyle = blink ? "#ff4a3c" : "#7a2a26";
+      ctx.beginPath();
+      ctx.arc(hub.x, hub.y - 2.2, 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   });
 }
@@ -2028,6 +2223,46 @@ export function drawBoats(
       -0.5,
     );
     box(ctx, lane - 0.1, y - 0.05, lane + 0.1, y + 0.2, 2.5, boxColors("#ecf0f1"), 2);
+    if (profile.isOverhaul) {
+      // V-shaped wake trailing behind the stern, fading out.
+      const stern = y - 0.42 * dir;
+      const night = profile.mode === "night";
+      ctx.lineWidth = 0.9;
+      for (let k = 1; k <= 4; k += 1) {
+        const back = stern - 0.32 * k * dir;
+        const spread = 0.1 + k * 0.07;
+        const a0 = project(lane, stern - 0.32 * (k - 1) * dir);
+        const l = project(lane - spread, back);
+        const r = project(lane + spread, back);
+        const al = (night ? 0.22 : 0.42) * (1 - k * 0.2);
+        ctx.strokeStyle = night ? `rgba(150,180,225,${al.toFixed(2)})` : profile.mode === "evening" ? `rgba(255,226,180,${al.toFixed(2)})` : `rgba(240,250,255,${al.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.moveTo(a0.x - (k - 1) * 1.6, a0.y);
+        ctx.lineTo(l.x, l.y);
+        ctx.moveTo(a0.x + (k - 1) * 1.6, a0.y);
+        ctx.lineTo(r.x, r.y);
+        ctx.stroke();
+      }
+      // Bow foam.
+      const bow = project(lane, y + 0.45 * dir);
+      ctx.fillStyle = night ? "rgba(170,200,235,0.35)" : "rgba(245,252,255,0.6)";
+      ctx.beginPath();
+      ctx.ellipse(bow.x, bow.y, 2.2, 1.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (night || profile.mode === "evening") {
+        // Cabin light plus red/green side lights.
+        const cab = project(lane, y + 0.08);
+        ctx.fillStyle = "#ffd98a";
+        ctx.fillRect(cab.x - 0.8, cab.y - 4.2, 1.6, 1.4);
+        const lp = project(lane - 0.16, y + 0.2 * dir);
+        const rp = project(lane + 0.16, y + 0.2 * dir);
+        ctx.fillStyle = "#ff3b30";
+        ctx.fillRect(lp.x - 0.7, lp.y - 3.2, 1.4, 1.4);
+        ctx.fillStyle = "#2ee66b";
+        ctx.fillRect(rp.x - 0.7, rp.y - 3.2, 1.4, 1.4);
+      }
+      continue;
+    }
     ctx.strokeStyle = "rgba(255,255,255,0.5)";
     ctx.lineWidth = 0.6;
     const w = project(lane, y - 0.6 * dir);

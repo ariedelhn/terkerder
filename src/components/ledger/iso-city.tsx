@@ -44,6 +44,7 @@ import {
   drawWind,
   drawWalkers,
   drawWater,
+  drawWaterDetails,
   streetlights,
   type Decor,
   type Emitter,
@@ -305,6 +306,7 @@ export function IsoCity({
       }
       drawGround(g, s.world, s.map, s.state, s.trash, null, profile);
       drawCastShadows(g, s.world, profile, ground.width, ground.height, tx, null);
+      drawWaterDetails(g, s.world, s.state, null, profile);
       drawStructures(b, s.world, s.map, null, decor, s.state.blackout > 0, profile);
       const cacheMs = performance.now() - tCache0;
       worldCache = { scene: s, style, ground, build, decor, cacheMs };
@@ -419,6 +421,7 @@ export function IsoCity({
             if (layer === "g") {
               drawGround(cc, s.world, s.map, s.state, s.trash, rect, profile);
               drawCastShadows(cc, s.world, profile, c.width, c.height, vtx, rect);
+              drawWaterDetails(cc, s.world, s.state, rect, profile);
             } else {
               drawStructures(cc, s.world, s.map, rect, null, s.state.blackout > 0, profile);
             }
