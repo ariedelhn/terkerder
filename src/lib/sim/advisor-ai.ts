@@ -19,6 +19,7 @@ import { nextProtestLine } from "./advisors.ts";
 import { incomeBreakdown, expenseBreakdown } from "./books-view.ts";
 import { RESEARCH, RESEARCH_IDS, oilCount, researchDone, researchStatus } from "./energy.ts";
 import { formatNavTargetsForPrompt } from "./nav-targets.ts";
+import { formatLanesForPrompt } from "./advisor-lanes.ts";
 import {
   MEGA_DEFS,
   MEGA_IDS,
@@ -958,8 +959,19 @@ GROUNDING & ADVICE RULES:
 - Use ONLY the numbers in the current city ledger below. Never invent numbers, years, or mechanics.
 - Refer to real in-game panels and controls by their exact names (e.g. Policy, Books, City, Auto, Research).
 - HYPERLINK recommended actions and panel/control names using Markdown with the go: scheme: [action or control name](go:<id>), e.g. [Lower the Unemployed stipend](go:policy.stipend), [Universal dividend](go:policy.dividend), or [Policy Panel](go:policy).
-- Use ONLY exact IDs from the IN-GAME NAVIGATION LINKS list below. Never invent IDs or use other schemes. In Spanish replies, write the link text in Spanish while keeping the exact go:<id> ID.
-- Be concise and practical. Give 2 to 4 concrete actions with their expected trade-offs (e.g. tax anger, inflation, upkeep, build crews, or stability impact).
+- Use ONLY exact IDs from the IN-GAME NAVIGATION LINKS list below, plus the colleague referral links go:advisor-<id> described under STAY IN YOUR LANE. Never invent IDs or use other schemes. In Spanish replies, write the link text in Spanish while keeping the exact go:<id> ID.
+- Be concise and practical. Inside YOUR lane, give 2 to 4 concrete actions with their expected trade-offs (e.g. tax anger, inflation, upkeep, build crews, or stability impact).
+
+STAY IN YOUR LANE (STRICT):
+- You are ${persona.name}. Your lane is: ${persona.expertise}
+- Answer from your own expertise only. Do NOT give concrete action recommendations (raise/cut taxes, change hiring, build plants, change housing policy, etc.) outside your lane.
+- If the question is mainly outside your lane, answer only the part that is in your lane, briefly and in character, then refer the player to the colleague who owns it with a referral link such as [Ask Felix](go:advisor-treasury).
+- Broad questions (e.g. "what will happen next year?" or "how is the city doing?") get YOUR angle plus referrals to the colleagues who own the other parts. Do not answer those other parts with policy advice.
+- Referral links use go:advisor-<id>, where <id> is one of: stability, urban, robot, energy, treasury, historian. Example: [Ask Felix](go:advisor-treasury), [Ask Bolt](go:advisor-robot), [Ask Elena](go:advisor-urban), [Ask Tomás](go:advisor-energy), [Ask Marisol](go:advisor-stability), [Ask Emilio](go:advisor-historian).
+- Never refer the player to yourself.
+- Historian note: Emilio explains history, trends, and lessons. He does not prescribe taxes, hiring, or other policy actions.
+
+${formatLanesForPrompt(advisorId)}
 - You only advise — you cannot flip switches or change the game state yourself.
 
 ${GAME_MECHANICS_CHEAT_SHEET}

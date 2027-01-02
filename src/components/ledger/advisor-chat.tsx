@@ -42,6 +42,7 @@ import {
 import { playClick } from "@/lib/sim/sound";
 import { MarkdownText } from "@/lib/sim/chat-markdown";
 import type { NavTargetId } from "@/lib/sim/nav-targets";
+import { enforceAdvisorLane } from "@/lib/sim/advisor-lanes";
 import stabilityFace from "@/assets/art/advisor-stability.webp";
 import urbanFace from "@/assets/art/advisor-urban.webp";
 import robotFace from "@/assets/art/advisor-robot.webp";
@@ -57,6 +58,8 @@ export const ADVISOR_FACE: Record<AdvisorId, string> = {
   treasury: treasuryFace,
   historian: historianFace,
 };
+
+let pendingReferral: { advisorId: AdvisorId; text: string; nonce: number } | null = null;
 
 export const BOLT_ONBOARDING_LINE =
   "Hey! Want to make the advisors, and me, smarter? Click here and I'll show you step by step how to get a free API key.";
@@ -519,6 +522,7 @@ export function AdvisorChatPanel({
   onSelectAdvisor,
   onOpenKeyGuide,
   onNavigate,
+  referralDraft,
 }: {
   advisorId: AdvisorId;
   ledger: Ledger;
@@ -526,6 +530,8 @@ export function AdvisorChatPanel({
   onSelectAdvisor: (id: AdvisorId) => void;
   onOpenKeyGuide: () => void;
   onNavigate?: (id: NavTargetId) => void;
+  /** Question carried over from a colleague referral, pre-filled once. */
+  referralDraft?: { advisorId: AdvisorId; text: string; nonce: number } | null;
 }) {
   void aiVersion;
   const persona = ADVISOR_PERSONAS[advisorId];
@@ -535,6 +541,7 @@ export function AdvisorChatPanel({
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadAdvisorChat(advisorId));
   const [input, setInput] = useState("");
+  const lastQuestionRef = useRef("");
   const [streaming, setStreaming] = useState(false);
   const [streamText, setStreamText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -551,6 +558,19 @@ export function AdvisorChatPanel({
     setError(null);
     stickToBottomRef.current = true;
     setMessages(loadAdvisorChat(advisorId));
+  }, [advisorId]);
+
+  useEffect(() => {
+    if (referralDraft && referralDraft.advisorId === advisorId && referralDraft.text) {
+      setInput(referralDraft.text);
+    }
+  }, [referralDraft, advisorId]);
+
+  useEffect(() => {
+    if (pendingReferral && pendingReferral.advisorId === advisorId) {
+      if (pendingReferral.text) setInput(pendingReferral.text);
+      pendingReferral = null;
+    }
   }, [advisorId]);
 
   // Scroll only the message list (never the window around it) and only when
@@ -601,6 +621,7 @@ export function AdvisorChatPanel({
     defaultRateLimiter.recordRequest();
     setError(null);
     setInput("");
+    lastQuestionRef.current = question;
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -824,7 +845,29 @@ export function AdvisorChatPanel({
                     : "self-start bg-card text-foreground border border-white/10")
                 }
               >
-                {m.role === "assistant" ? <MarkdownText text={m.text} onNavigate={onNavigate} /> : m.text}
+                {m.role === "assistant" ? (
+                  <MarkdownText
+                    text={enforceAdvisorLane(advisorId, m.text)}
+                    onNavigate={onNavigate}
+                    advisorFaces={ADVISOR_FACE}
+                    onAskAdvisor={(id) => {
+                      if (id === advisorId) return;
+                      playClick();
+                      const idx = messages.indexOf(m);
+                      let q = "";
+                      for (let k = idx - 1; k >= 0; k--) {
+                        if (messages[k]?.role === "user") {
+                          q = messages[k]!.text;
+                          break;
+                        }
+                      }
+                      pendingReferral = { advisorId: id, text: q || lastQuestionRef.current, nonce: Date.now() };
+                      onSelectAdvisor(id);
+                    }}
+                  />
+                ) : (
+                  m.text
+                )}
               </div>
             ))}
 
@@ -833,7 +876,11 @@ export function AdvisorChatPanel({
                 data-testid="chat-streaming"
                 className="max-w-[90%] self-start rounded-2xl border border-accent/30 bg-card px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground"
               >
-                {streamText ? <MarkdownText text={streamText} onNavigate={onNavigate} /> : `${persona.shortName} is reading the ledger…`}
+                {streamText ? (
+                  <MarkdownText text={enforceAdvisorLane(advisorId, streamText)} onNavigate={onNavigate} advisorFaces={ADVISOR_FACE} />
+                ) : (
+                  `${persona.shortName} is reading the ledger…`
+                )}
               </div>
             ) : null}
 

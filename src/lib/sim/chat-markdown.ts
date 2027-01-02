@@ -14,6 +14,30 @@
  */
 import { createElement, type ReactNode } from "react";
 import { isNavTargetId, type NavTargetId } from "./nav-targets.ts";
+import type { AdvisorId } from "./advisors.ts";
+
+const ADVISOR_LINK_ALIASES: Record<string, AdvisorId> = {
+  stability: "stability",
+  marisol: "stability",
+  urban: "urban",
+  elena: "urban",
+  robot: "robot",
+  bolt: "robot",
+  energy: "energy",
+  tomas: "energy",
+  "tomás": "energy",
+  treasury: "treasury",
+  felix: "treasury",
+  historian: "historian",
+  emilio: "historian",
+};
+
+/** `go:advisor-<id or short name>` switches the chat to that colleague. */
+export function safeAdvisorLink(raw: string): AdvisorId | null {
+  const m = /^go:advisor-([a-záéíóúñ-]+)$/i.exec(raw.trim());
+  if (!m) return null;
+  return ADVISOR_LINK_ALIASES[m[1]!.toLowerCase()] ?? null;
+}
 
 export type MdInline =
   | { type: "text"; text: string }
@@ -22,7 +46,8 @@ export type MdInline =
   | { type: "strong"; children: MdInline[] }
   | { type: "em"; children: MdInline[] }
   | { type: "link"; href: string; children: MdInline[] }
-  | { type: "nav"; target: NavTargetId; children: MdInline[] };
+  | { type: "nav"; target: NavTargetId; children: MdInline[] }
+  | { type: "advisor"; advisor: AdvisorId; children: MdInline[] };
 
 export type MdBlock =
   | { type: "p"; children: MdInline[] }
@@ -190,10 +215,13 @@ export function parseInline(src: string, depth = 0): MdInline[] {
           }
           const label = src.slice(i + 1, labelEnd);
           const rawDest = src.slice(labelEnd + 2, hrefEnd);
-          const nav = safeNavTarget(rawDest);
-          const href = nav ? null : safeHttpsHref(rawDest);
+          const advisor = safeAdvisorLink(rawDest);
+          const nav = advisor ? null : safeNavTarget(rawDest);
+          const href = nav || advisor ? null : safeHttpsHref(rawDest);
           flush();
-          if (nav) {
+          if (advisor) {
+            out.push({ type: "advisor", advisor, children: parseInline(label, depth + 1) });
+          } else if (nav) {
             out.push({ type: "nav", target: nav, children: parseInline(label, depth + 1) });
           } else if (href) {
             out.push({ type: "link", href, children: parseInline(label, depth + 1) });
@@ -290,7 +318,7 @@ export function parseMarkdown(src: string): MdBlock[] {
   return blocks;
 }
 
-function renderInline(nodes: MdInline[], keyPrefix: string, onNavigate?: (target: NavTargetId) => void): ReactNode[] {
+function renderInline(nodes: MdInline[], keyPrefix: string, onNavigate?: (target: NavTargetId) => void, onAskAdvisor?: (advisor: AdvisorId) => void, advisorFaces?: Partial<Record<AdvisorId, string>>): ReactNode[] {
   return nodes.map((node, idx) => {
     const key = keyPrefix + "-" + idx;
     switch (node.type) {
@@ -305,9 +333,9 @@ function renderInline(nodes: MdInline[], keyPrefix: string, onNavigate?: (target
           node.text,
         );
       case "strong":
-        return createElement("strong", { key, className: "font-semibold text-foreground" }, renderInline(node.children, key, onNavigate));
+        return createElement("strong", { key, className: "font-semibold text-foreground" }, renderInline(node.children, key, onNavigate, onAskAdvisor, advisorFaces));
       case "em":
-        return createElement("em", { key }, renderInline(node.children, key, onNavigate));
+        return createElement("em", { key }, renderInline(node.children, key, onNavigate, onAskAdvisor, advisorFaces));
       case "link":
         return createElement(
           "a",
@@ -318,8 +346,27 @@ function renderInline(nodes: MdInline[], keyPrefix: string, onNavigate?: (target
             rel: "noopener noreferrer",
             className: "underline decoration-accent/60 underline-offset-2",
           },
-          renderInline(node.children, key, onNavigate),
+          renderInline(node.children, key, onNavigate, onAskAdvisor, advisorFaces),
         );
+      case "advisor": {
+        const face = advisorFaces?.[node.advisor];
+        return createElement(
+          "button",
+          {
+            key,
+            type: "button",
+            "data-advisor-link": node.advisor,
+            onClick: () => onAskAdvisor?.(node.advisor),
+            className:
+              "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold text-[#fde68a] bg-[#f59e0b]/20 border border-[#fbbf24]/60 hover:bg-[#f59e0b]/35 hover:text-[#fff3c4] transition-colors cursor-pointer align-middle text-left",
+          },
+          face
+            ? createElement("img", { src: face, alt: "", width: 18, height: 18, className: "size-[18px] rounded-full object-cover" })
+            : null,
+          renderInline(node.children, key, onNavigate, onAskAdvisor, advisorFaces),
+          createElement("span", { "aria-hidden": "true" }, "→"),
+        );
+      }
       case "nav":
         return createElement(
           "button",
@@ -331,14 +378,24 @@ function renderInline(nodes: MdInline[], keyPrefix: string, onNavigate?: (target
             className:
               "inline rounded px-1.5 py-0.5 font-semibold text-[#7effa8] bg-[#22c55e]/20 border border-[#4ade80]/45 underline decoration-[#4ade80]/70 underline-offset-2 hover:bg-[#22c55e]/30 hover:text-[#b4ffd0] transition-colors cursor-pointer align-baseline text-left",
           },
-          renderInline(node.children, key, onNavigate),
+          renderInline(node.children, key, onNavigate, onAskAdvisor, advisorFaces),
         );
     }
   });
 }
 
 /** Render advisor reply Markdown as React elements (safe: no raw HTML). */
-export function MarkdownText({ text, onNavigate }: { text: string; onNavigate?: (target: NavTargetId) => void }): ReactNode {
+export function MarkdownText({
+  text,
+  onNavigate,
+  onAskAdvisor,
+  advisorFaces,
+}: {
+  text: string;
+  onNavigate?: (target: NavTargetId) => void;
+  onAskAdvisor?: (advisor: AdvisorId) => void;
+  advisorFaces?: Partial<Record<AdvisorId, string>>;
+}): ReactNode {
   const blocks = parseMarkdown(text);
   return createElement(
     "div",
@@ -349,7 +406,7 @@ export function MarkdownText({ text, onNavigate }: { text: string; onNavigate?: 
         return createElement(
           "p",
           { key, className: "font-semibold text-foreground" },
-          renderInline(block.children, key, onNavigate),
+          renderInline(block.children, key, onNavigate, onAskAdvisor, advisorFaces),
         );
       }
       if (block.type === "list") {
@@ -364,11 +421,11 @@ export function MarkdownText({ text, onNavigate }: { text: string; onNavigate?: 
               " flex flex-col gap-1 pl-5 marker:text-muted-foreground",
           },
           block.items.map((item, j) =>
-            createElement("li", { key: key + "-" + j, className: "pl-0.5" }, renderInline(item, key + "-" + j, onNavigate)),
+            createElement("li", { key: key + "-" + j, className: "pl-0.5" }, renderInline(item, key + "-" + j, onNavigate, onAskAdvisor, advisorFaces)),
           ),
         );
       }
-      return createElement("p", { key }, renderInline(block.children, key, onNavigate));
+      return createElement("p", { key }, renderInline(block.children, key, onNavigate, onAskAdvisor, advisorFaces));
     }),
   );
 }
