@@ -32,18 +32,18 @@ export function crimeIndex(
 /** Crime above this level starts costing stability. */
 export const CRIME_HURTS_ABOVE = 22;
 /** Largest yearly stability loss from the crime penalty itself. */
-export const CRIME_PENALTY_CAP = 16;
+export const CRIME_PENALTY_CAP = 12;
 /** Most stability can fall toward the crime ceiling in one year. */
-export const CRIME_CEILING_MAX_DROP = 8;
+export const CRIME_CEILING_MAX_DROP = 5;
 
 /**
  * Stability ceiling from crime: above 22, stability cannot stay above
- * 100 - (crime - 22) * 0.65 (about 75 at crime 60), never below 30.
+ * 100 - (crime - 22) * 0.5 (81 at crime 60), never below 35.
  * Returns null when crime does not cap stability.
  */
 export function crimeStabilityCeiling(crime: number): number | null {
   if (!(crime > CRIME_HURTS_ABOVE)) return null;
-  return Math.max(30, Math.round(100 - (crime - CRIME_HURTS_ABOVE) * 0.65));
+  return Math.max(35, Math.round(100 - (crime - CRIME_HURTS_ABOVE) * 0.5));
 }
 
 export function willProtest(

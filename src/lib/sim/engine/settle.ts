@@ -1465,7 +1465,7 @@ function nextStability(
   add("outages", -outages.total);
   if (prev.crime > 22) {
     const excess = prev.crime - 22;
-    add("crime", -Math.min(CRIME_PENALTY_CAP, excess * 0.09 + excess * excess * 0.0045));
+    add("crime", -Math.min(CRIME_PENALTY_CAP, excess * 0.09 + excess * excess * 0.003));
   }
   // An active protest keeps dragging stability down while people are still hurting.
   // When jobs are there, or lost income is replaced, the drag is lighter so a city

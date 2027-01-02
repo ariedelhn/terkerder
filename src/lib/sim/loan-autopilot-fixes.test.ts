@@ -166,10 +166,11 @@ test("Alan's run: chronicle records loans, the cap, the debt warning and the aut
   assert.match(text, /limit of 10 loans/);
   assert.match(text, /loan repayments took \d+% of tax revenue/);
   assert.match(text, /power autopilot held off on clean plants/);
-  // With the steeper crime penalty, this seed (police Low from year 30, crime around 40)
-  // falls at year 39, just before the gates change in year 40. Before that change it
-  // bottomed out at stability 2 in year 39 and survived.
-  assert.equal(s.year, 39);
+  // With the crime penalty and ceiling, this seed (police Low from year 30, crime around 40)
+  // falls at year 40, the year the gates are tightened, so the chronicle has no gates line.
+  // Before the crime change it bottomed out at stability 2 in year 39 and survived;
+  // with the first, steeper version it fell at year 39.
+  assert.equal(s.year, 40);
   assert.equal(s.stability, 0);
   assert.doesNotMatch(text, /The opened gates \(year 40\)/);
   assert.doesNotMatch(text, /Unemployment eased to 1[0-9]/);
