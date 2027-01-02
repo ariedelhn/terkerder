@@ -40,6 +40,7 @@ import {
   type ChatMessage,
 } from "@/lib/sim/advisor-ai";
 import { playClick } from "@/lib/sim/sound";
+import { MarkdownText } from "@/lib/sim/chat-markdown";
 import stabilityFace from "@/assets/art/advisor-stability.webp";
 import urbanFace from "@/assets/art/advisor-urban.webp";
 import robotFace from "@/assets/art/advisor-robot.webp";
@@ -535,7 +536,9 @@ export function AdvisorChatPanel({
   const [streamText, setStreamText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const listEndRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  // Auto-scroll only while the reader is already near the bottom.
+  const stickToBottomRef = useRef(true);
 
   useEffect(() => {
     abortRef.current?.abort();
@@ -543,12 +546,24 @@ export function AdvisorChatPanel({
     setStreaming(false);
     setStreamText("");
     setError(null);
+    stickToBottomRef.current = true;
     setMessages(loadAdvisorChat(advisorId));
   }, [advisorId]);
 
+  // Scroll only the message list (never the window around it) and only when
+  // the reader has not scrolled up to re-read earlier replies.
   useEffect(() => {
-    listEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, streamText]);
+    const el = listRef.current;
+    if (!el || !stickToBottomRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [messages, streamText, error, streaming]);
+
+  function handleListScroll() {
+    const el = listRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottomRef.current = distance < 48;
+  }
 
   function handleStop() {
     abortRef.current?.abort();
@@ -560,6 +575,7 @@ export function AdvisorChatPanel({
     clearAdvisorChat(advisorId);
     setMessages([]);
     setStreamText("");
+    stickToBottomRef.current = true;
     setError(null);
     setStreaming(false);
   }
@@ -645,7 +661,12 @@ export function AdvisorChatPanel({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2.5" data-testid="advisor-chat-panel">
+    <div className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden" data-testid="advisor-chat-panel">
+      {/* Frozen header: advisor pills + face/name card stay put while messages scroll. */}
+      <div
+        className="flex shrink-0 flex-col gap-2.5 bg-[#0c1218] pb-0.5"
+        data-testid="chat-frozen-header"
+      >
       {/* Advisor switcher pills */}
       <div
         className="flex shrink-0 items-center gap-1 overflow-x-auto pb-0.5"
@@ -731,6 +752,8 @@ export function AdvisorChatPanel({
         ) : null}
       </div>
 
+      </div>
+
       {!keyReady ? (
         <div
           className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-accent/35 bg-[#10141c]/80 p-5 text-center"
@@ -761,7 +784,9 @@ export function AdvisorChatPanel({
         <>
           {/* Messages */}
           <div
-            className="flex min-h-[240px] flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-[#0d1219]/70 p-3"
+            ref={listRef}
+            onScroll={handleListScroll}
+            className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-[#0d1219]/70 p-3"
             data-testid="chat-messages"
           >
             {messages.length === 0 && !streaming ? (
@@ -796,7 +821,7 @@ export function AdvisorChatPanel({
                     : "self-start bg-card text-foreground border border-white/10")
                 }
               >
-                {m.text}
+                {m.role === "assistant" ? <MarkdownText text={m.text} /> : m.text}
               </div>
             ))}
 
@@ -805,7 +830,7 @@ export function AdvisorChatPanel({
                 data-testid="chat-streaming"
                 className="max-w-[90%] self-start rounded-2xl border border-accent/30 bg-card px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground"
               >
-                {streamText || `${persona.shortName} is reading the ledger…`}
+                {streamText ? <MarkdownText text={streamText} /> : `${persona.shortName} is reading the ledger…`}
               </div>
             ) : null}
 
@@ -819,7 +844,6 @@ export function AdvisorChatPanel({
               </p>
             ) : null}
 
-            <div ref={listEndRef} />
           </div>
 
           {/* Input bar */}

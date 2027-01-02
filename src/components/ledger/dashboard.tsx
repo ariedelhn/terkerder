@@ -709,7 +709,7 @@ export function Dashboard() {
 
     if (id === "advisor-chat") {
       return (
-        <div className="flex h-full min-h-[470px] flex-col">
+        <div className="flex h-full min-h-0 flex-col">
           <AdvisorChatPanel
             advisorId={chatAdvisorId}
             ledger={game.ledger}

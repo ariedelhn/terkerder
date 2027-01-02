@@ -1,0 +1,348 @@
+/**
+ * Tiny, safe Markdown subset for advisor chat replies.
+ *
+ * Model text is untrusted, so it is parsed into a plain data tree and rendered
+ * as React elements (text becomes React text nodes, which React escapes).
+ * No HTML is ever interpreted and nothing uses dangerouslySetInnerHTML.
+ *
+ * Supported: **bold**, __bold__, *italic*, _italic_, `inline code`,
+ * [links](https://...) (https only), paragraphs, single line breaks,
+ * numbered and bulleted lists, and # headings (shown as bold lines).
+ *
+ * Streaming friendly: an unclosed ** / * / ` at the end of the text styles the
+ * rest of the text instead of showing stray markers or breaking the layout.
+ */
+import { createElement, type ReactNode } from "react";
+
+export type MdInline =
+  | { type: "text"; text: string }
+  | { type: "br" }
+  | { type: "code"; text: string }
+  | { type: "strong"; children: MdInline[] }
+  | { type: "em"; children: MdInline[] }
+  | { type: "link"; href: string; children: MdInline[] };
+
+export type MdBlock =
+  | { type: "p"; children: MdInline[] }
+  | { type: "heading"; children: MdInline[] }
+  | { type: "list"; ordered: boolean; start: number; items: MdInline[][] };
+
+const BULLET_RE = /^\s{0,6}[-*+•]\s+(.*)$/;
+const ORDERED_RE = /^\s{0,6}(\d{1,3})[.)]\s+(.*)$/;
+const HEADING_RE = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/;
+const HR_RE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+
+/** Only https links are clickable; anything else is shown as plain text. */
+export function safeHttpsHref(raw: string): string | null {
+  const href = raw.trim();
+  if (!/^https:\/\/[^\s]+$/i.test(href)) return null;
+  try {
+    const url = new URL(href);
+    if (url.protocol !== "https:") return null;
+  } catch {
+    return null;
+  }
+  return href;
+}
+
+function isWordChar(ch: string | undefined): boolean {
+  return !!ch && /[\p{L}\p{N}]/u.test(ch);
+}
+
+/** Find the closing marker, skipping escaped characters and code spans. */
+function findClose(src: string, from: number, marker: string): number {
+  let i = from;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (src.startsWith(marker, i)) {
+      // Don't treat the first half of a longer run as a close for "*".
+      if (marker === "*" && src[i + 1] === "*") {
+        i += 2;
+        continue;
+      }
+      if (marker === "_" && src[i + 1] === "_") {
+        i += 2;
+        continue;
+      }
+      return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+export function parseInline(src: string, depth = 0): MdInline[] {
+  const out: MdInline[] = [];
+  let buf = "";
+  const flush = () => {
+    if (buf) out.push({ type: "text", text: buf });
+    buf = "";
+  };
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+
+    if (ch === "\\" && i + 1 < src.length && /[\\`*_{}\[\]()#+\-.!~>]/.test(src[i + 1])) {
+      buf += src[i + 1];
+      i += 2;
+      continue;
+    }
+
+    if (ch === "\n") {
+      flush();
+      out.push({ type: "br" });
+      i += 1;
+      continue;
+    }
+
+    if (ch === "`") {
+      const close = src.indexOf("`", i + 1);
+      flush();
+      if (close === -1) {
+        // Unclosed code span (mid-stream): style the rest.
+        out.push({ type: "code", text: src.slice(i + 1) });
+        return out;
+      }
+      out.push({ type: "code", text: src.slice(i + 1, close) });
+      i = close + 1;
+      continue;
+    }
+
+    if (depth < 4 && (src.startsWith("**", i) || src.startsWith("__", i))) {
+      const marker = src.slice(i, i + 2);
+      const close = findClose(src, i + 2, marker);
+      const inner = close === -1 ? src.slice(i + 2) : src.slice(i + 2, close);
+      if (inner.trim() === "" && close !== -1) {
+        buf += marker + inner;
+        i = close + 2;
+        continue;
+      }
+      flush();
+      if (inner) out.push({ type: "strong", children: parseInline(inner, depth + 1) });
+      if (close === -1) return out;
+      i = close + 2;
+      continue;
+    }
+
+    if (depth < 4 && (ch === "*" || ch === "_")) {
+      const prev = src[i - 1];
+      const next = src[i + 1];
+      const opensOk =
+        next !== undefined && !/\s/.test(next) && next !== ch && !(ch === "_" && isWordChar(prev));
+      if (opensOk) {
+        let close = findClose(src, i + 1, ch);
+        // A closing "_" must not sit inside a word (snake_case).
+        while (ch === "_" && close !== -1 && isWordChar(src[close + 1])) {
+          close = findClose(src, close + 1, ch);
+        }
+        if (close !== -1 && /\s/.test(src[close - 1])) close = -1;
+        if (close !== -1) {
+          flush();
+          out.push({ type: "em", children: parseInline(src.slice(i + 1, close), depth + 1) });
+          i = close + 1;
+          continue;
+        }
+        // Unclosed italic at the very end of a streaming chunk: if the marker is
+        // followed by text and there is no later matching marker, style the rest.
+        if (close === -1 && !src.slice(i + 1).includes(ch) && next !== undefined) {
+          flush();
+          out.push({ type: "em", children: parseInline(src.slice(i + 1), depth + 1) });
+          return out;
+        }
+      }
+      buf += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === "[" && depth < 4) {
+      const labelEnd = src.indexOf("]", i + 1);
+      if (labelEnd !== -1 && src[labelEnd + 1] === "(") {
+        let hrefEnd = src.indexOf(")", labelEnd + 2);
+        if (hrefEnd !== -1) {
+          // Allow balanced parentheses inside the destination, e.g. javascript:alert(1).
+          let depthParen = 0;
+          for (let k = labelEnd + 2; k < src.length; k += 1) {
+            if (src[k] === "(") depthParen += 1;
+            else if (src[k] === ")") {
+              if (depthParen === 0) {
+                hrefEnd = k;
+                break;
+              }
+              depthParen -= 1;
+            } else if (src[k] === "\n") {
+              break;
+            }
+          }
+          const label = src.slice(i + 1, labelEnd);
+          const href = safeHttpsHref(src.slice(labelEnd + 2, hrefEnd));
+          flush();
+          if (href) {
+            out.push({ type: "link", href, children: parseInline(label, depth + 1) });
+          } else {
+            out.push(...parseInline(label, depth + 1));
+          }
+          i = hrefEnd + 1;
+          continue;
+        }
+      }
+    }
+
+    buf += ch;
+    i += 1;
+  }
+  flush();
+  return out;
+}
+
+export function parseMarkdown(src: string): MdBlock[] {
+  const lines = src.replace(/\r\n?/g, "\n").split("\n");
+  const blocks: MdBlock[] = [];
+  let para: string[] = [];
+  let list: { ordered: boolean; start: number; items: string[] } | null = null;
+  let inFence = false;
+
+  const flushPara = () => {
+    if (para.length) blocks.push({ type: "p", children: parseInline(para.join("\n")) });
+    para = [];
+  };
+  const flushList = () => {
+    if (list) {
+      blocks.push({
+        type: "list",
+        ordered: list.ordered,
+        start: list.start,
+        items: list.items.map((item) => parseInline(item)),
+      });
+    }
+    list = null;
+  };
+
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      // Code fences: drop the fence line itself, keep the content as plain text.
+      flushPara();
+      flushList();
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) {
+      para.push(line);
+      continue;
+    }
+    if (line.trim() === "") {
+      flushPara();
+      flushList();
+      continue;
+    }
+    if (HR_RE.test(line)) {
+      flushPara();
+      flushList();
+      continue;
+    }
+    const heading = HEADING_RE.exec(line);
+    if (heading) {
+      flushPara();
+      flushList();
+      blocks.push({ type: "heading", children: parseInline(heading[1]) });
+      continue;
+    }
+    const ordered = ORDERED_RE.exec(line);
+    const bullet = ordered ? null : BULLET_RE.exec(line);
+    if (ordered || bullet) {
+      flushPara();
+      const isOrdered = !!ordered;
+      if (!list || list.ordered !== isOrdered) {
+        flushList();
+        list = { ordered: isOrdered, start: ordered ? Number(ordered[1]) || 1 : 1, items: [] };
+      }
+      list.items.push(ordered ? ordered[2] : bullet![1]);
+      continue;
+    }
+    if (list && /^\s{2,}\S/.test(line)) {
+      // Indented continuation of the previous list item.
+      list.items[list.items.length - 1] += "\n" + line.trim();
+      continue;
+    }
+    flushList();
+    para.push(line);
+  }
+  flushPara();
+  flushList();
+  return blocks;
+}
+
+function renderInline(nodes: MdInline[], keyPrefix: string): ReactNode[] {
+  return nodes.map((node, idx) => {
+    const key = keyPrefix + "-" + idx;
+    switch (node.type) {
+      case "text":
+        return node.text;
+      case "br":
+        return createElement("br", { key });
+      case "code":
+        return createElement(
+          "code",
+          { key, className: "rounded bg-white/10 px-1 py-0.5 font-mono text-[0.85em]" },
+          node.text,
+        );
+      case "strong":
+        return createElement("strong", { key, className: "font-semibold text-foreground" }, renderInline(node.children, key));
+      case "em":
+        return createElement("em", { key }, renderInline(node.children, key));
+      case "link":
+        return createElement(
+          "a",
+          {
+            key,
+            href: node.href,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            className: "underline decoration-accent/60 underline-offset-2",
+          },
+          renderInline(node.children, key),
+        );
+    }
+  });
+}
+
+/** Render advisor reply Markdown as React elements (safe: no raw HTML). */
+export function MarkdownText({ text }: { text: string }): ReactNode {
+  const blocks = parseMarkdown(text);
+  return createElement(
+    "div",
+    { className: "chat-md flex flex-col gap-2 break-words" },
+    blocks.map((block, idx) => {
+      const key = "b" + idx;
+      if (block.type === "heading") {
+        return createElement(
+          "p",
+          { key, className: "font-semibold text-foreground" },
+          renderInline(block.children, key),
+        );
+      }
+      if (block.type === "list") {
+        const tag = block.ordered ? "ol" : "ul";
+        return createElement(
+          tag,
+          {
+            key,
+            start: block.ordered && block.start !== 1 ? block.start : undefined,
+            className:
+              (block.ordered ? "list-decimal" : "list-disc") +
+              " flex flex-col gap-1 pl-5 marker:text-muted-foreground",
+          },
+          block.items.map((item, j) =>
+            createElement("li", { key: key + "-" + j, className: "pl-0.5" }, renderInline(item, key + "-" + j)),
+          ),
+        );
+      }
+      return createElement("p", { key }, renderInline(block.children, key));
+    }),
+  );
+}
+

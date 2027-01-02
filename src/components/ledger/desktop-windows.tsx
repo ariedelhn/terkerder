@@ -451,8 +451,16 @@ function FloatingWindow({
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3">
-        <div className="ledger-panel">{children}</div>
+      <div
+        className={
+          win.id === "advisor-chat"
+            ? "flex min-h-0 flex-1 flex-col overflow-hidden px-3.5 py-3"
+            : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3"
+        }
+      >
+        <div className={win.id === "advisor-chat" ? "ledger-panel flex h-full min-h-0 flex-col" : "ledger-panel"}>
+          {children}
+        </div>
       </div>
 
       {/* Edge & corner resize handles */}
@@ -658,8 +666,16 @@ function DockedWindow({
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3">
-        <div className="ledger-panel">{children}</div>
+      <div
+        className={
+          win.id === "advisor-chat"
+            ? "flex min-h-0 flex-1 flex-col overflow-hidden px-3.5 py-3"
+            : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3"
+        }
+      >
+        <div className={win.id === "advisor-chat" ? "ledger-panel flex h-full min-h-0 flex-col" : "ledger-panel"}>
+          {children}
+        </div>
       </div>
     </section>
   );
