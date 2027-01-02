@@ -71,13 +71,13 @@ const LOOKS: Record<Exclude<MapStyle, "classic">, WaterLook> = {
     stops: ["#3fc3c4", "#2aa6c4", "#1f86b4", "#1a6ea4"],
     sheen: "#d8fbff",
     sheenAlpha: 0.2,
-    foam: "#eafcff",
-    foamAlpha: 0.6,
+    foam: "#ffffff",
+    foamAlpha: 0.92,
     mist: null,
     reflAlpha: 0.2,
     reflWarm: null,
     glint: "#ffffff",
-    glintAlpha: 0.75,
+    glintAlpha: 0.95,
     crest: "225,252,255",
     crestAlpha: 0.42,
     trough: "6,60,110",
@@ -91,8 +91,8 @@ const LOOKS: Record<Exclude<MapStyle, "classic">, WaterLook> = {
     stops: ["#3d6a70", "#2f5a66", "#234a5a", "#18384a"],
     sheen: "#ffd9a0",
     sheenAlpha: 0.26,
-    foam: "#ffe2b8",
-    foamAlpha: 0.55,
+    foam: "#fff6ea",
+    foamAlpha: 0.62,
     mist: null,
     reflAlpha: 0.26,
     reflWarm: "#ffb066",
@@ -111,8 +111,8 @@ const LOOKS: Record<Exclude<MapStyle, "classic">, WaterLook> = {
     stops: ["#142a4e", "#0f2142", "#0b1a36", "#08142c"],
     sheen: "#6f93c8",
     sheenAlpha: 0.12,
-    foam: "#8fb0dc",
-    foamAlpha: 0.32,
+    foam: "#d4e6ff",
+    foamAlpha: 0.34,
     mist: null,
     reflAlpha: 0.34,
     reflWarm: "#ffc46a",
@@ -206,7 +206,7 @@ function clipWater(ctx: Ctx, info: WaterInfo, view: Rect | null) {
   ctx.beginPath();
   for (const c of info.cells) {
     if (view && !overlaps(cellRect(c.wx, c.wy), view)) continue;
-    waterDiamond(ctx, c.wx, c.wy, 0.012);
+    waterDiamond(ctx, c.wx, c.wy, 0.06);
   }
   ctx.clip("nonzero");
 }
@@ -454,40 +454,75 @@ function smoothstep(a: number, b: number, x: number): number {
 function drawDepthTint(ctx: Ctx, world: IsoWorld, waterShort: boolean, view: Rect | null, L: WaterLook) {
   const f = shoreField(world, waterShort);
   const info = waterInfo(world, waterShort);
-  const N = 3;
-  const h = 1 / N;
-  ctx.save();
-  const G = 0.012;
+  const m = ctx.getTransform();
+  const sx = m.a || 1;
+  const sy = m.d || 1;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const c of info.cells) {
-    if (c.kind === "pier" || c.kind === "bridge") continue;
     if (view && !overlaps(cellRect(c.wx, c.wy), view)) continue;
-    // Skip cells whose whole neighbourhood is far from shore and uniformly deep.
-    for (let j = 0; j < N; j += 1) {
-      for (let i = 0; i < N; i += 1) {
-        const x = c.wx + i * h;
-        const y = c.wy + j * h;
-        const d = distAtPoint(f, x + h / 2, y + h / 2);
-        const sh = (1 - smoothstep(0.0, 2.6, d)) * L.shallowAlpha;
-        const dp = smoothstep(2.2, 5.5, d) * L.deepAlpha;
-        let style: string;
-        if (sh > 0.012) style = "rgba(" + L.shallow + "," + sh.toFixed(3) + ")";
-        else if (dp > 0.012) style = "rgba(" + L.deepTint + "," + dp.toFixed(3) + ")";
-        else continue;
-        const p0 = project(x - G, y - G);
-        const p1 = project(x + h + G, y - G);
-        const p2 = project(x + h + G, y + h + G);
-        const p3 = project(x - G, y + h + G);
-        ctx.fillStyle = style;
-        ctx.beginPath();
-        ctx.moveTo(p0.x, p0.y);
-        ctx.lineTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-        ctx.lineTo(p3.x, p3.y);
-        ctx.closePath();
-        ctx.fill();
+    for (const [wx, wy] of [[c.wx, c.wy], [c.wx + 1, c.wy], [c.wx + 1, c.wy + 1], [c.wx, c.wy + 1]] as const) {
+      const q = project(wx, wy);
+      const px = sx * q.x + m.c * q.y + m.e;
+      const py = m.b * q.x + sy * q.y + m.f;
+      x0 = Math.min(x0, px); y0 = Math.min(y0, py);
+      x1 = Math.max(x1, px); y1 = Math.max(y1, py);
+    }
+  }
+  if (!isFinite(x0)) return;
+  const cw = ctx.canvas.width;
+  const ch = ctx.canvas.height;
+  x0 = Math.max(0, Math.floor(x0) - 2);
+  y0 = Math.max(0, Math.floor(y0) - 2);
+  x1 = Math.min(cw, Math.ceil(x1) + 2);
+  y1 = Math.min(ch, Math.ceil(y1) + 2);
+  if (x1 <= x0 || y1 <= y0) return;
+  // Low-res raster, smoothed when scaled up: continuous tint, no quad seams.
+  const STEP = 3;
+  const rw = Math.max(1, Math.ceil((x1 - x0) / STEP));
+  const rh = Math.max(1, Math.ceil((y1 - y0) / STEP));
+  const off = document.createElement("canvas");
+  off.width = rw;
+  off.height = rh;
+  const oc = off.getContext("2d")!;
+  const img = oc.createImageData(rw, rh);
+  const data = img.data;
+  const parse = (t: string) => t.split(",").map((v) => Number(v.trim()));
+  const shc = parse(L.shallow);
+  const dpc = parse(L.deepTint);
+  const hw = HW;
+  const hh = TILE_H / 2;
+  for (let j = 0; j < rh; j += 1) {
+    const py = y0 + (j + 0.5) * STEP;
+    for (let i = 0; i < rw; i += 1) {
+      const px = x0 + (i + 0.5) * STEP;
+      const wx0 = (px - m.e) / sx;
+      const wy0 = (py - m.f) / sy;
+      const wx = wx0 / (2 * hw) + wy0 / (2 * hh);
+      const wy = wy0 / (2 * hh) - wx0 / (2 * hw);
+      const cx = Math.floor(wx);
+      const cy = Math.floor(wy);
+      const k = kindAt(world, cx, cy);
+      if (!k || !isWater(k, waterShort) || k === "pier" || k === "bridge") continue;
+      const d = distAtPoint(f, wx, wy);
+      const sh = (1 - smoothstep(0.0, 2.6, d)) * L.shallowAlpha;
+      const dp = smoothstep(2.2, 5.5, d) * L.deepAlpha;
+      const o = (j * rw + i) * 4;
+      if (sh > 0.012) {
+        data[o] = shc[0]!; data[o + 1] = shc[1]!; data[o + 2] = shc[2]!;
+        data[o + 3] = Math.round(sh * 255);
+      } else if (dp > 0.012) {
+        data[o] = dpc[0]!; data[o + 1] = dpc[1]!; data[o + 2] = dpc[2]!;
+        data[o + 3] = Math.round(dp * 255);
       }
     }
   }
+  oc.putImageData(img, 0, 0);
+  ctx.save();
+  clipWater(ctx, info, view);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(off, x0, y0, rw * STEP, rh * STEP);
   ctx.restore();
 }
 
@@ -610,9 +645,9 @@ function drawShoreFoam(ctx: Ctx, world: IsoWorld, waterShort: boolean, view: Rec
     const seed = e.wx * 4 + e.dx + 1 + (e.dy + 1) * 0.37;
     // Bands: [offset px into the water, alpha factor, width]
     const bands: [number, number, number][] = [
-      [base + 1.0, 0.85, 1.5],
-      [base + 3.2, 0.42, 1.2],
-      [base + 5.6, 0.2, 1.0],
+      [base + 0.8, 1.0, 1.9],
+      [base + 3.0, 0.55, 1.3],
+      [base + 5.4, 0.26, 1.0],
     ];
     bands.forEach(([off, af, lw], bi) => {
       const pieces = 5;
@@ -625,7 +660,7 @@ function drawShoreFoam(ctx: Ctx, world: IsoWorld, waterShort: boolean, view: Rec
         const wob = (rand01(p, bi, "fw", e.wx * 3 + e.wy) - 0.5) * 1.2;
         const o = off + wob;
         ctx.strokeStyle = L.foam;
-        ctx.globalAlpha = Math.min(1, L.foamAlpha * 1.25 * af * (0.7 + rr * 0.3));
+        ctx.globalAlpha = Math.min(1, L.foamAlpha * af * (0.78 + rr * 0.22));
         ctx.lineWidth = lw;
         ctx.beginPath();
         ctx.moveTo(a.x + ex * t0 + nx * o, a.y + ey * t0 + ny * o);
@@ -715,6 +750,8 @@ function drawReflections(
       }
     }
     if (!best) continue;
+    // Step 5b: land buildings use the real mirrored building layer instead.
+    if (!offshore) continue;
     if (!offshore && s.height < 9) continue;
     if (!offshore && best.d > s.size + 1.2) continue;
 
@@ -854,7 +891,7 @@ export function drawWaterGlints(
   for (const c of info.cells) {
     if (drawn > 90) break;
     const pick = rand01(c.wx, c.wy, "glint");
-    if (pick < 0.86) continue;
+    if (pick < 0.78) continue;
     if (c.kind === "pier" || c.kind === "bridge") continue;
     if (view && !overlaps(cellRect(c.wx, c.wy), view)) continue;
     const river = c.kind === "river";
@@ -877,9 +914,112 @@ export function drawWaterGlints(
     ctx.globalAlpha = Math.min(1, L.glintAlpha * pulse * 1.1);
     ctx.fillStyle = L.glint;
     ctx.beginPath();
-    ctx.ellipse(a.x, a.y, 0.75, 0.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(a.x, a.y, 0.95, 0.62, 0, 0, Math.PI * 2);
     ctx.fill();
     drawn += 1;
   }
+  ctx.restore();
+}
+
+/** Step 5b: real mirror reflections from the cached building layer. */
+export function drawMirrorReflections(
+  ctx: Ctx,
+  build: HTMLCanvasElement,
+  world: IsoWorld,
+  waterShort: boolean,
+  view: Rect | null,
+  profile: LightingProfile,
+) {
+  const L = look(profile);
+  if (!L) return;
+  const info = waterInfo(world, waterShort);
+  if (!info.cells.length) return;
+  const night = profile.mode === "night";
+  const evening = profile.mode === "evening";
+  const m = ctx.getTransform();
+  const sc = m.a || 1;
+  const squash = night ? 0.78 : evening ? 0.62 : 0.58;
+  const baseAlpha = night ? 0.72 : evening ? 0.55 : 0.88;
+
+  ctx.save();
+  clipWater(ctx, info, view);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (!night) ctx.globalCompositeOperation = "multiply";
+
+  for (const s of world.structures as Structure[]) {
+    if (REFL_SKIP.has(s.kind) || s.staged) continue;
+    if (s.kind === "ship" || s.kind === "wind" || s.kind === "tidal") continue;
+    const cx = s.wx + s.size / 2;
+    const cy = s.wy + s.size / 2;
+    let best: { wx: number; wy: number; d: number } | null = null;
+    const r0 = Math.floor(s.wy) - 1;
+    const r1 = Math.floor(s.wy + s.size) + 2;
+    const c0 = Math.floor(s.wx) - 1;
+    const c1 = Math.floor(s.wx + s.size) + 1;
+    for (let wy = r0; wy <= r1; wy += 1) {
+      for (let wx = c0; wx <= c1; wx += 1) {
+        const k = kindAt(world, wx, wy);
+        if (!k || !isWater(k, waterShort) || k === "pier" || k === "bridge") continue;
+        const d = Math.hypot(wx + 0.5 - cx, wy + 0.5 - cy);
+        if (!best || d < best.d) best = { wx, wy, d };
+      }
+    }
+    if (!best || best.d > s.size + 1.6) continue;
+    if (s.height < 8) continue;
+
+    const south = project(s.wx + s.size, s.wy + s.size);
+    const north = project(s.wx, s.wy);
+    const west = project(s.wx, s.wy + s.size);
+    const east = project(s.wx + s.size, s.wy);
+    const water = project(best.wx + 0.5, best.wy + 0.5);
+    const footY = (south.y + north.y) / 2;
+    const dir = water.y >= footY - 2 ? 1 : -1;
+    // Waterline: the footprint edge facing the water.
+    const anchorY = dir > 0 ? south.y - 1 : north.y + 1;
+
+    const toPx = (x: number, y: number) => ({
+      x: m.a * x + m.c * y + m.e,
+      y: m.b * x + m.d * y + m.f,
+    });
+    const left = toPx(west.x - 3, 0).x;
+    const right = toPx(east.x + 3, 0).x;
+    const topW = north.y - s.height - 6;
+    const botW = south.y + 3;
+    const top = toPx(0, topW).y;
+    const bot = toPx(0, botW).y;
+    const anchor = toPx(0, anchorY).y;
+    if (view) {
+      const v0 = toPx(view.x0, view.y0);
+      const v1 = toPx(view.x1, view.y1);
+      if (right < v0.x - 40 || left > v1.x + 40 || bot < v0.y - 80 || top > v1.y + 80) continue;
+    }
+    const srcH = Math.max(2, bot - top);
+    const slice = Math.max(2, Math.round(2.4 * sc));
+    const seed = s.wx * 1.7 + s.wy * 0.9 + s.variant;
+    for (let y = top; y < bot; y += slice) {
+      const h = Math.min(slice + 0.6, bot - y + 0.6);
+      // Distance of this source row from the waterline, toward the roof.
+      const fromBase = dir > 0 ? anchor - y : y + h - anchor;
+      if (fromBase < -slice) continue;
+      const t = Math.max(0, fromBase) / Math.max(1, srcH * 0.85);
+      if (t > 1.05) continue;
+      const fade = Math.pow(1 - Math.min(1, t), 1.15);
+      if (fade <= 0.02) continue;
+      const wob = Math.sin(y * 0.09 + seed * 3) * (0.35 + t * 1.7) * sc
+        + Math.sin(y * 0.23 + seed) * 0.35 * sc;
+      const destH = h * squash + 0.4;
+      const destY = dir > 0
+        ? anchor + (anchor - (y + h)) * squash
+        : anchor - (y - anchor) * squash - destH;
+      ctx.globalAlpha = baseAlpha * fade;
+      // Flip vertically: the source strip is drawn upside down into the slice.
+      ctx.save();
+      ctx.translate(wob, destY + destH);
+      ctx.scale(1, -1);
+      ctx.drawImage(build, left, y, right - left, h, left, 0, right - left, destH);
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha = 1;
   ctx.restore();
 }

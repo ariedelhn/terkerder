@@ -51,6 +51,7 @@ import {
   type Light,
   type Rect,
 } from "./iso-draw";
+import { drawMirrorReflections } from "./iso-water";
 import {
   LIGHTING_PROFILES,
   MAP_STYLE_LABEL,
@@ -322,6 +323,7 @@ export function IsoCity({
       drawCastShadows(g, s.world, profile, ground.width, ground.height, tx, null);
       drawWaterDetails(g, s.world, s.state, null, profile);
       drawStructures(b, s.world, s.map, null, decor, s.state.blackout > 0, profile);
+      drawMirrorReflections(g, build, s.world, s.state.waterShort, null, profile);
       const cacheMs = performance.now() - tCache0;
       worldCache = { scene: s, style, ground, build, decor, cacheMs };
       viewKey = "";
@@ -444,6 +446,7 @@ export function IsoCity({
               drawWaterDetails(cc, s.world, s.state, rect, profile);
             } else {
               drawStructures(cc, s.world, s.map, rect, null, s.state.blackout > 0, profile);
+              drawMirrorReflections(viewGround.getContext("2d")!, viewBuild, s.world, s.state.waterShort, rect, profile);
             }
           }
           viewKey = key;
@@ -455,7 +458,6 @@ export function IsoCity({
         ctx!.drawImage(viewGround, 0, 0);
         applyView(ctx!, view);
       }
-
       drawWater(ctx!, s.world, reduced ? 0 : t, rect, s.state.waterShort, profile);
       const pick = pickedRef.current;
       if (pick) {
