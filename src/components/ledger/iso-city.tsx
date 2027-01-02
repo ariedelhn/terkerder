@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { LocateFixed, Minus, Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { LocateFixed, Minus, Plus, Sun } from "lucide-react";
 import type { CityMapModel, MapTile } from "@/lib/sim/city-map";
 import type { Ledger } from "@/lib/sim/engine";
 import { sampleCityMix } from "@/lib/sim/sound-mix";
@@ -33,6 +33,7 @@ import {
   drawAtmosphere,
   drawBoats,
   drawCars,
+  drawCastShadows,
   drawDrones,
   drawFountains,
   drawGround,
@@ -49,6 +50,16 @@ import {
   type Light,
   type Rect,
 } from "./iso-draw";
+import {
+  LIGHTING_PROFILES,
+  MAP_STYLE_LABEL,
+  MAP_STYLE_STORAGE_KEY,
+  TIME_OF_DAY_CHOICES,
+  parseTimeOfDayChoice,
+  resolveMapStyle,
+  type MapStyle,
+  type TimeOfDayChoice,
+} from "./iso-lighting";
 
 /** Scale of the whole-city cache; used whenever the view is zoomed out at or below it. */
 const WORLD_CACHE_SCALE = 1.25;
@@ -172,6 +183,39 @@ export function IsoCity({
   const controlsRef = useRef<Controls | null>(null);
   const dirtyRef = useRef<() => void>(() => {});
 
+  const [choice, setChoice] = useState<TimeOfDayChoice>(() => {
+    if (typeof window === "undefined") return "auto";
+    const fromUrl = parseTimeOfDayChoice(new URLSearchParams(window.location.search).get("isoStyle"));
+    if (fromUrl) return fromUrl;
+    try {
+      const saved = parseTimeOfDayChoice(window.localStorage.getItem(MAP_STYLE_STORAGE_KEY));
+      if (saved) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return "auto";
+  });
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
+
+  const resolvedStyle: MapStyle = resolveMapStyle(choice, ledger.year);
+  const styleRef = useRef<MapStyle>(resolvedStyle);
+
+  function selectChoice(next: TimeOfDayChoice) {
+    playClick();
+    setChoice(next);
+    setPhoneMenuOpen(false);
+    try {
+      window.localStorage.setItem(MAP_STYLE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  useEffect(() => {
+    styleRef.current = resolvedStyle;
+    dirtyRef.current();
+  }, [resolvedStyle]);
+
   useEffect(() => {
     sceneRef.current = scene;
     dirtyRef.current();
@@ -208,9 +252,11 @@ export function IsoCity({
     // Caches.
     let worldCache: {
       scene: Scene;
+      style: MapStyle;
       ground: HTMLCanvasElement;
       build: HTMLCanvasElement;
       decor: Decor;
+      cacheMs: number;
     } | null = null;
     const viewGround = document.createElement("canvas");
     const viewBuild = document.createElement("canvas");
@@ -219,13 +265,24 @@ export function IsoCity({
     const bounds = worldBounds();
     const bw = bounds.maxX - bounds.minX;
     const bh = bounds.maxY - bounds.minY;
+    const cachePadX = 36;
+    const cachePadBottom = 16;
+    const cMinX = bounds.minX - cachePadX;
+    const cMinY = bounds.minY;
+    const cbw = bw + cachePadX * 2;
+    const cbh = bh + cachePadBottom;
+    let frameMsSum = 0;
+    let frameMsCount = 0;
+    let lastPerfAt = 0;
 
-    function ensureWorldCache(s: Scene) {
-      if (worldCache && worldCache.scene === s) return worldCache;
+    function ensureWorldCache(s: Scene, style: MapStyle) {
+      if (worldCache && worldCache.scene === s && worldCache.style === style) return worldCache;
+      const tCache0 = performance.now();
+      const profile = LIGHTING_PROFILES[style];
       const make = () => {
         const c = document.createElement("canvas");
-        c.width = Math.ceil(bw * WORLD_CACHE_SCALE);
-        c.height = Math.ceil(bh * WORLD_CACHE_SCALE);
+        c.width = Math.ceil(cbw * WORLD_CACHE_SCALE);
+        c.height = Math.ceil(cbh * WORLD_CACHE_SCALE);
         return c;
       };
       const ground = worldCache?.ground ?? make();
@@ -233,21 +290,24 @@ export function IsoCity({
       const decor: Decor = { lights: [], emitters: [] };
       const g = ground.getContext("2d")!;
       const b = build.getContext("2d")!;
+      const tx: DOMMatrix2DInit = {
+        a: WORLD_CACHE_SCALE,
+        b: 0,
+        c: 0,
+        d: WORLD_CACHE_SCALE,
+        e: -cMinX * WORLD_CACHE_SCALE,
+        f: -cMinY * WORLD_CACHE_SCALE,
+      };
       for (const c of [g, b]) {
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.clearRect(0, 0, ground.width, ground.height);
-        c.setTransform(
-          WORLD_CACHE_SCALE,
-          0,
-          0,
-          WORLD_CACHE_SCALE,
-          -bounds.minX * WORLD_CACHE_SCALE,
-          -bounds.minY * WORLD_CACHE_SCALE,
-        );
+        c.setTransform(tx);
       }
-      drawGround(g, s.world, s.map, s.state, s.trash, null);
-      drawStructures(b, s.world, s.map, null, decor, s.state.blackout > 0);
-      worldCache = { scene: s, ground, build, decor };
+      drawGround(g, s.world, s.map, s.state, s.trash, null, profile);
+      drawCastShadows(g, s.world, profile, ground.width, ground.height, tx, null);
+      drawStructures(b, s.world, s.map, null, decor, s.state.blackout > 0, profile);
+      const cacheMs = performance.now() - tCache0;
+      worldCache = { scene: s, style, ground, build, decor, cacheMs };
       viewKey = "";
       return worldCache;
     }
@@ -315,23 +375,35 @@ export function IsoCity({
       const s = sceneRef.current;
       const view = viewRef.current;
       if (!view || vw === 0) return;
+      const style = styleRef.current;
+      const profile = LIGHTING_PROFILES[style];
       const t = (now - t0) / 1000;
       const phase = fixedPhase ?? (0.36 + t / DAY_SECONDS) % 1;
-      const wc = ensureWorldCache(s);
+      const cacheHit = !!(worldCache && worldCache.scene === s && worldCache.style === style);
+      const wc = ensureWorldCache(s, style);
+      const tFrame0 = performance.now();
       const rect = viewRect(view);
       const k = view.zoom * dpr;
 
       ctx!.setTransform(1, 0, 0, 1, 0, 0);
-      ctx!.fillStyle = BACKDROP;
+      ctx!.fillStyle = profile.isOverhaul ? profile.backdrop : BACKDROP;
       ctx!.fillRect(0, 0, canvas!.width, canvas!.height);
 
       const useWorld = k <= WORLD_CACHE_SCALE * 1.1;
       if (useWorld) {
         applyView(ctx!, view);
-        ctx!.drawImage(wc.ground, bounds.minX, bounds.minY, bw, bh);
+        ctx!.drawImage(wc.ground, cMinX, cMinY, cbw, cbh);
       } else {
-        const key = `${view.zoom.toFixed(4)}|${view.cx.toFixed(2)}|${view.cy.toFixed(2)}|${vw}|${vh}|${dpr}`;
+        const key = `${style}|${view.zoom.toFixed(4)}|${view.cx.toFixed(2)}|${view.cy.toFixed(2)}|${vw}|${vh}|${dpr}`;
         if (key !== viewKey) {
+          const vtx: DOMMatrix2DInit = {
+            a: k,
+            b: 0,
+            c: 0,
+            d: k,
+            e: (dpr * vw) / 2 - k * view.cx,
+            f: (dpr * vh) / 2 - k * view.cy,
+          };
           for (const [c, layer] of [
             [viewGround, "g"],
             [viewBuild, "b"],
@@ -343,9 +415,13 @@ export function IsoCity({
             const cc = c.getContext("2d")!;
             cc.setTransform(1, 0, 0, 1, 0, 0);
             cc.clearRect(0, 0, c.width, c.height);
-            applyView(cc, view);
-            if (layer === "g") drawGround(cc, s.world, s.map, s.state, s.trash, rect);
-            else drawStructures(cc, s.world, s.map, rect, null, s.state.blackout > 0);
+            cc.setTransform(vtx);
+            if (layer === "g") {
+              drawGround(cc, s.world, s.map, s.state, s.trash, rect, profile);
+              drawCastShadows(cc, s.world, profile, c.width, c.height, vtx, rect);
+            } else {
+              drawStructures(cc, s.world, s.map, rect, null, s.state.blackout > 0, profile);
+            }
           }
           viewKey = key;
         }
@@ -353,7 +429,7 @@ export function IsoCity({
         applyView(ctx!, view);
       }
 
-      drawWater(ctx!, s.world, reduced ? 0 : t, rect, s.state.waterShort);
+      drawWater(ctx!, s.world, reduced ? 0 : t, rect, s.state.waterShort, profile);
       const pick = pickedRef.current;
       if (pick) {
         const n = project(pick.x * BLOCK, pick.y * BLOCK);
@@ -374,25 +450,55 @@ export function IsoCity({
       }
       const tm = reduced ? 0 : t;
       const heads: Light[] = [];
-      drawCars(ctx!, s.world, s.cars, tm, rect, s.state.blackout > 0.5 ? null : heads);
-      drawWalkers(ctx!, s.world, s.walkers, tm, rect);
+      drawCars(ctx!, s.world, s.cars, tm, rect, s.state.blackout > 0.5 ? null : heads, profile);
+      drawWalkers(ctx!, s.world, s.walkers, tm, rect, profile);
       drawProtest(ctx!, s.crowd, s.barricades, s.fires, tm, s.state.protest.tier, rect);
 
       if (useWorld) {
-        ctx!.drawImage(wc.build, bounds.minX, bounds.minY, bw, bh);
+        ctx!.drawImage(wc.build, cMinX, cMinY, cbw, cbh);
       } else {
         ctx!.setTransform(1, 0, 0, 1, 0, 0);
         ctx!.drawImage(viewBuild, 0, 0);
         applyView(ctx!, view);
       }
       drawTidal(ctx!, s.world, tm, rect);
-      drawWind(ctx!, s.world, tm, rect);
+      drawWind(ctx!, s.world, tm, rect, profile);
       drawFountains(ctx!, s.world, tm, rect, s.state.waterShort);
-      drawBoats(ctx!, s.world, tm, rect);
+      drawBoats(ctx!, s.world, tm, rect, profile);
       drawSmoke(ctx!, wc.decor.emitters, tm, s.state.pollution, rect);
       if (s.fireEmitters.length) drawSmoke(ctx!, s.fireEmitters, tm, 200, rect);
-      drawDrones(ctx!, s.drones, tm, rect, darkness(phase, 0.55));
-      drawAtmosphere(ctx!, rect, s.state, phase, tm, wc.decor.lights, heads, streetlights(s.world));
+      drawDrones(
+        ctx!,
+        s.drones,
+        tm,
+        rect,
+        profile.isOverhaul ? profile.emissiveStrength * 0.55 : darkness(phase, 0.55),
+      );
+      drawAtmosphere(
+        ctx!,
+        rect,
+        s.state,
+        phase,
+        tm,
+        wc.decor.lights,
+        heads,
+        streetlights(s.world),
+        profile,
+      );
+
+      if (cacheHit) {
+        frameMsSum += performance.now() - tFrame0;
+        frameMsCount += 1;
+      }
+      if (now - lastPerfAt >= 500 || !cacheHit) {
+        lastPerfAt = now;
+        const avgFrame = frameMsCount > 0 ? frameMsSum / frameMsCount : performance.now() - tFrame0;
+        canvas!.dataset.perf = `cache:${wc.cacheMs.toFixed(1)}ms frame:${avgFrame.toFixed(2)}ms`;
+        if (frameMsCount > 120) {
+          frameMsSum = avgFrame * 20;
+          frameMsCount = 20;
+        }
+      }
 
       const share = viewShare(view, vw, vh);
       canvas!.dataset.zoom = view.zoom.toFixed(3);
@@ -681,6 +787,8 @@ export function IsoCity({
         data-haze={state.haze.toFixed(2)}
         data-water-short={state.waterShort ? "true" : "false"}
         data-trash={scene.trash.length}
+        data-map-style={resolvedStyle}
+        data-map-choice={choice}
       />
       {chips.length > 0 ? (
         <ul
@@ -743,6 +851,101 @@ export function IsoCity({
           <Minus className="size-5" aria-hidden="true" />
         </button>
         {extraControls}
+      </div>
+      {/* Time-of-day selector: desktop segmented pill bar at bottom-left, phone compact menu above readout */}
+      <div
+        className={
+          "absolute left-2.5 z-10 hidden items-center gap-0.5 rounded-lg border border-white/15 bg-[#10141c]/82 p-0.5 shadow backdrop-blur transition-opacity sm:flex " +
+          (covered ? "pointer-events-none opacity-0" : "")
+        }
+        style={{ bottom: "calc(var(--hud-bottom, 0px) + 10px)" }}
+        role="group"
+        aria-label="Map time of day"
+        data-testid="iso-time-selector"
+      >
+        {TIME_OF_DAY_CHOICES.map((opt) => {
+          const active = choice === opt;
+          const label =
+            opt === "auto" && active
+              ? `Auto · ${MAP_STYLE_LABEL[resolvedStyle]}`
+              : MAP_STYLE_LABEL[opt];
+          return (
+            <button
+              key={opt}
+              type="button"
+              aria-pressed={active}
+              data-testid={`iso-style-${opt}`}
+              onClick={() => selectChoice(opt)}
+              className={
+                "rounded-md px-2 py-1 text-[11px] font-medium transition-colors " +
+                (active
+                  ? "bg-amber-300/20 text-amber-100 ring-1 ring-amber-200/35"
+                  : "text-white/65 hover:bg-white/10 hover:text-white")
+              }
+              title={
+                opt === "auto"
+                  ? "Cycles Morning -> Day -> Evening -> Night each time you advance a year"
+                  : `Set map lighting to ${MAP_STYLE_LABEL[opt]}`
+              }
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      <div
+        className={
+          "absolute left-2.5 z-10 transition-opacity sm:hidden " +
+          (covered ? "pointer-events-none opacity-0" : "")
+        }
+        style={{ bottom: "calc(var(--hud-bottom, 0px) + 44px)" }}
+        data-testid="iso-time-selector-phone"
+      >
+        {phoneMenuOpen ? (
+          <div
+            className="mb-1.5 flex flex-wrap gap-1 rounded-lg border border-white/15 bg-[#10141c]/92 p-1.5 shadow-lg backdrop-blur"
+            role="group"
+            aria-label="Choose map time of day"
+          >
+            {TIME_OF_DAY_CHOICES.map((opt) => {
+              const active = choice === opt;
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  aria-pressed={active}
+                  data-testid={`iso-style-phone-${opt}`}
+                  onClick={() => selectChoice(opt)}
+                  className={
+                    "rounded-md px-2 py-1 text-xs font-medium transition-colors " +
+                    (active
+                      ? "bg-amber-300/20 text-amber-100 ring-1 ring-amber-200/35"
+                      : "text-white/75 active:bg-white/15")
+                  }
+                >
+                  {MAP_STYLE_LABEL[opt]}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => {
+            playClick();
+            setPhoneMenuOpen((v) => !v);
+          }}
+          aria-expanded={phoneMenuOpen}
+          data-testid="iso-style-phone-toggle"
+          className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#10141c]/82 px-2.5 py-1 text-xs font-medium text-amber-100 shadow backdrop-blur active:bg-white/15"
+        >
+          <Sun className="size-3.5 text-amber-200/90" aria-hidden="true" />
+          <span>
+            {choice === "auto"
+              ? `Auto · ${MAP_STYLE_LABEL[resolvedStyle]}`
+              : MAP_STYLE_LABEL[choice]}
+          </span>
+        </button>
       </div>
       <canvas
         ref={miniRef}

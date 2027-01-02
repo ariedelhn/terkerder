@@ -19,8 +19,39 @@ import {
   type Spot,
   type Structure,
 } from "@/lib/sim/iso";
+import { LIGHTING_PROFILES, tintHex, type LightingProfile } from "./iso-lighting";
 
 export type Rect = { x0: number; y0: number; x1: number; y1: number };
+
+let activeProfile: LightingProfile = LIGHTING_PROFILES.classic;
+let activePowerOut = false;
+
+function withProfile<T>(profile: LightingProfile | undefined, fn: () => T): T {
+  const prev = activeProfile;
+  if (profile) activeProfile = profile;
+  try {
+    return fn();
+  } finally {
+    activeProfile = prev;
+  }
+}
+
+type SurfaceFace = "top" | "left" | "right" | "ground" | "entity";
+
+function surfaceColor(hex: string, face: SurfaceFace = "top"): string {
+  if (!activeProfile.isOverhaul) return hex;
+  const tint =
+    face === "top"
+      ? activeProfile.top
+      : face === "left"
+        ? activeProfile.left
+        : face === "right"
+          ? activeProfile.right
+          : face === "ground"
+            ? activeProfile.ground
+            : activeProfile.entityTint;
+  return tintHex(hex, tint, `${activeProfile.mode}:${face}`);
+}
 
 const HW = TILE_W / 2;
 const HH = TILE_H / 2;
@@ -69,7 +100,15 @@ function diamond(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: numb
 
 type BoxColors = { top: string; left: string; right: string };
 export function boxColors(base: string, top?: string): BoxColors {
-  return { top: top ?? shade(base, 1.18), left: shade(base, 0.92), right: shade(base, 0.68) };
+  if (!activeProfile.isOverhaul) {
+    return { top: top ?? shade(base, 1.18), left: shade(base, 0.92), right: shade(base, 0.68) };
+  }
+  const m = activeProfile.mode;
+  return {
+    top: tintHex(top ?? base, activeProfile.top, `${m}:t`),
+    left: tintHex(base, activeProfile.left, `${m}:l`),
+    right: tintHex(base, activeProfile.right, `${m}:r`),
+  };
 }
 
 /** Box over world rect [x0,x1]x[y0,y1] rising h px from ground level `lift`. */
@@ -88,6 +127,15 @@ function box(
   const w = project(x0, y1);
   const n = project(x0, y0);
   const b = -lift;
+  if (activeProfile.isOverhaul && lift === 0 && h >= 2.2 && activeProfile.aoAlpha > 0) {
+    ctx.strokeStyle = `rgba(8,10,18,${activeProfile.aoAlpha})`;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(w.x, w.y + 0.5);
+    ctx.lineTo(s.x, s.y + 0.5);
+    ctx.lineTo(e.x, e.y + 0.5);
+    ctx.stroke();
+  }
   ctx.fillStyle = c.left;
   ctx.beginPath();
   ctx.moveTo(w.x, w.y + b);
@@ -112,6 +160,24 @@ function box(
   ctx.lineTo(w.x, w.y + b - h);
   ctx.closePath();
   ctx.fill();
+  if (activeProfile.isOverhaul && h >= 3 && activeProfile.rimAlpha > 0) {
+    ctx.save();
+    ctx.globalAlpha = activeProfile.rimAlpha;
+    ctx.strokeStyle = activeProfile.rimColor;
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    if (activeProfile.sunSide === "left") {
+      ctx.moveTo(n.x, n.y + b - h);
+      ctx.lineTo(w.x, w.y + b - h);
+      ctx.lineTo(s.x, s.y + b - h);
+    } else {
+      ctx.moveTo(n.x, n.y + b - h);
+      ctx.lineTo(e.x, e.y + b - h);
+      ctx.lineTo(s.x, s.y + b - h);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 /** Point on the left (south-west) face: u 0..1 along W->S, v px up. */
@@ -142,16 +208,71 @@ function windows(
 ) {
   const spacing = (h - bottom - 2) / rows;
   if (spacing < 2.2) return;
-  ctx.fillStyle = color;
   const ww = Math.max(0.9, Math.min(2.2, 9 / cols));
+  const wh = spacing * 0.45;
+  if (!activeProfile.isOverhaul) {
+    ctx.fillStyle = color;
+    for (let r = 0; r < rows; r += 1) {
+      const v = bottom + r * spacing + spacing * 0.25;
+      for (let c = 0; c < cols; c += 1) {
+        const u = (c + 0.5) / cols;
+        const a = leftFace(x0, y1, x1, u, v);
+        ctx.fillRect(a.x - ww / 2, a.y - spacing * 0.5, ww, wh);
+        const b = rightFace(x1, y0, y1, u, v);
+        ctx.fillRect(b.x - ww / 2, b.y - spacing * 0.5, ww, wh);
+      }
+    }
+    return;
+  }
+  const leftCol = activeProfile.sunSide === "left" ? activeProfile.windowSun : activeProfile.windowShadow;
+  const rightCol = activeProfile.sunSide === "right" ? activeProfile.windowSun : activeProfile.windowShadow;
+  const em = activeProfile.emissiveStrength;
+  const cellCount = rows * cols;
+  const denseBonus = cellCount >= 16 ? 0.16 : cellCount >= 8 ? 0.08 : 0;
+  const isNight = em >= 0.9;
+  const baseLit =
+    em <= 0.02
+      ? 0
+      : activePowerOut
+        ? isNight
+          ? 0.09
+          : 0.04
+        : isNight
+          ? Math.min(0.76, 0.50 + denseBonus)
+          : (0.28 + denseBonus * 0.65) * Math.min(1, em / 0.42);
+  const sunSideLit = isNight ? baseLit : baseLit * 0.22;
+  const baseSeed = Math.round(x0 * 37 + y0 * 73);
   for (let r = 0; r < rows; r += 1) {
     const v = bottom + r * spacing + spacing * 0.25;
     for (let c = 0; c < cols; c += 1) {
       const u = (c + 0.5) / cols;
       const a = leftFace(x0, y1, x1, u, v);
-      ctx.fillRect(a.x - ww / 2, a.y - spacing * 0.5, ww, spacing * 0.45);
+      const shareL = activeProfile.sunSide === "left" ? sunSideLit : baseLit;
+      const litL = shareL > 0 && rand01(baseSeed, r, c, "wl") < shareL;
+      ctx.fillStyle = litL
+        ? isNight && rand01(baseSeed, r, c, "wc") < 0.15
+          ? "#bfe9ff"
+          : isNight
+            ? rand01(baseSeed, r, c, "ww") < 0.45
+              ? "#ffd67c"
+              : "#f5be62"
+            : "#f5c26b"
+        : leftCol;
+      ctx.fillRect(a.x - ww / 2, a.y - spacing * 0.5, ww, wh);
+
       const b = rightFace(x1, y0, y1, u, v);
-      ctx.fillRect(b.x - ww / 2, b.y - spacing * 0.5, ww, spacing * 0.45);
+      const shareR = activeProfile.sunSide === "right" ? sunSideLit : baseLit;
+      const litR = shareR > 0 && rand01(baseSeed, r, c, "wr") < shareR;
+      ctx.fillStyle = litR
+        ? isNight && rand01(baseSeed, r, c, "wcr") < 0.15
+          ? "#bfe9ff"
+          : isNight
+            ? rand01(baseSeed, r, c, "wwr") < 0.45
+              ? "#ffd67c"
+              : "#f5be62"
+            : "#f5c26b"
+        : rightCol;
+      ctx.fillRect(b.x - ww / 2, b.y - spacing * 0.5, ww, wh);
     }
   }
 }
@@ -197,6 +318,12 @@ const ZONE_GROUND: Record<Zone, readonly string[]> = {
   industrial: ["#968a62", "#8f845e", "#9a8f68"],
   none: ["#5f9048", "#5a8a45", "#64944b"],
 };
+const OVERHAUL_ZONE_GROUND: Record<Zone, readonly string[]> = {
+  residential: ["#5c9c46", "#579642", "#62a34b"],
+  commercial: ["#9da1a5", "#969ba0", "#a2a4a2"],
+  industrial: ["#8e835e", "#877c58", "#938863"],
+  none: ["#538f40", "#4e893c", "#599545"],
+};
 const KIND_GROUND: Partial<Record<MapTile["kind"], string>> = {
   hall: "#c9c0ad",
   park: "#74b257",
@@ -209,6 +336,19 @@ const KIND_GROUND: Partial<Record<MapTile["kind"], string>> = {
   data: "#8a8f96",
   solar: "#8e9a74",
   battery: "#8e9a80",
+};
+const OVERHAUL_KIND_GROUND: Partial<Record<MapTile["kind"], string>> = {
+  hall: "#cfc5b1",
+  park: "#60b048",
+  school: "#6ca44d",
+  clinic: "#babebd",
+  dock: "#858077",
+  power: "#78756d",
+  water: "#87918c",
+  waste: "#807557",
+  data: "#868c94",
+  solar: "#7c9164",
+  battery: "#7f9272",
 };
 
 const ROAD = "#474c55";
@@ -224,6 +364,135 @@ function overlaps(a: Rect, b: Rect | null): boolean {
   return !b || (a.x1 >= b.x0 && a.x0 <= b.x1 && a.y1 >= b.y0 && a.y0 <= b.y1);
 }
 
+type Pt = { x: number; y: number };
+
+function convexHull(pts: Pt[]): Pt[] {
+  const sorted = pts.slice().sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
+  const cross = (o: Pt, a: Pt, b: Pt) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: Pt[] = [];
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+  const upper: Pt[] = [];
+  for (let i = sorted.length - 1; i >= 0; i -= 1) {
+    const p = sorted[i]!;
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+let shadowBuffer: HTMLCanvasElement | null = null;
+
+/**
+ * Single-pass ground cast shadows rendered onto a reusable offscreen buffer
+ * so intersecting building shadows never double-darken, then composited once
+ * onto the static ground layer at `profile.shadowAlpha`.
+ */
+export function drawCastShadows(
+  ctx: CanvasRenderingContext2D,
+  world: IsoWorld,
+  profile: LightingProfile,
+  width: number,
+  height: number,
+  tx: DOMMatrix2DInit,
+  view: Rect | null,
+) {
+  if (!profile.isOverhaul || profile.shadowAlpha <= 0 || width <= 0 || height <= 0) return;
+  if (typeof document === "undefined") return;
+  if (!shadowBuffer) shadowBuffer = document.createElement("canvas");
+  if (shadowBuffer.width !== width || shadowBuffer.height !== height) {
+    shadowBuffer.width = width;
+    shadowBuffer.height = height;
+  }
+  const sctx = shadowBuffer.getContext("2d");
+  if (!sctx) return;
+
+  sctx.setTransform(1, 0, 0, 1, 0, 0);
+  sctx.clearRect(0, 0, width, height);
+  sctx.save();
+  sctx.setTransform(tx);
+  sctx.fillStyle = profile.shadowColor;
+
+  const sdx = profile.shadowDx;
+  const sdy = profile.shadowDy;
+
+  for (const st of world.structures) {
+    if (st.kind === "ship" || st.kind === "tidal" || st.kind === "wind") continue;
+    if (view) {
+      const b = structureBounds(st);
+      const pad = Math.abs(st.height * sdx) + 22;
+      if (b.x1 + pad < view.x0 || b.x0 - pad > view.x1 || b.y1 + pad < view.y0 || b.y0 - pad > view.y1)
+        continue;
+    }
+    if (st.kind === "tree") {
+      const c = project(st.wx + st.size / 2, st.wy + st.size / 2);
+      const dx = st.height * sdx * 0.45;
+      const dy = st.height * sdy * 0.45;
+      sctx.beginPath();
+      sctx.ellipse(
+        c.x + dx * 0.55,
+        c.y + 2 + dy * 0.55,
+        st.height * 0.44,
+        st.height * 0.23,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      sctx.fill();
+      continue;
+    }
+    if (st.kind === "fountain") {
+      const c = project(st.wx + st.size / 2, st.wy + st.size / 2);
+      sctx.beginPath();
+      sctx.ellipse(c.x + sdx * 2.5, c.y + 1 + sdy * 2.5, 9, 4.4, 0, 0, Math.PI * 2);
+      sctx.fill();
+      continue;
+    }
+    const m = st.size === 1 ? 0.14 : 0.12;
+    const x0 = st.wx + m;
+    const y0 = st.wy + m;
+    const x1 = st.wx + st.size - m;
+    const y1 = st.wy + st.size - m;
+    const h = Math.max(3, st.height);
+    const dx = h * sdx;
+    const dy = h * sdy;
+    const pn = project(x0, y0);
+    const pe = project(x1, y0);
+    const ps = project(x1, y1);
+    const pw = project(x0, y1);
+    const hull = convexHull([
+      pn,
+      pe,
+      ps,
+      pw,
+      { x: pn.x + dx, y: pn.y + dy },
+      { x: pe.x + dx, y: pe.y + dy },
+      { x: ps.x + dx, y: ps.y + dy },
+      { x: pw.x + dx, y: pw.y + dy },
+    ]);
+    sctx.beginPath();
+    sctx.moveTo(hull[0]!.x, hull[0]!.y);
+    for (let i = 1; i < hull.length; i += 1) sctx.lineTo(hull[i]!.x, hull[i]!.y);
+    sctx.closePath();
+    sctx.fill();
+  }
+  sctx.restore();
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = profile.shadowAlpha;
+  ctx.drawImage(shadowBuffer, 0, 0);
+  ctx.restore();
+}
+
 export function drawGround(
   ctx: CanvasRenderingContext2D,
   world: IsoWorld,
@@ -231,7 +500,10 @@ export function drawGround(
   state: IsoState,
   trash: Spot[],
   view: Rect | null,
+  profile: LightingProfile = LIGHTING_PROFILES.classic,
 ) {
+  withProfile(profile, () => {
+  const over = profile.isOverhaul;
   const size = world.size;
   for (const cell of world.cells) {
     if (view && !overlaps(cellBounds(cell.wx, cell.wy), view)) continue;
@@ -242,17 +514,25 @@ export function drawGround(
     switch (cell.kind) {
       case "sea":
       case "pier":
-        fill = pick(SEA, v);
+        fill = over ? pick(profile.seaColors, v) : pick(SEA, v);
         break;
       case "river":
       case "bridge":
-        fill = state.waterShort ? (cell.kind === "bridge" ? "#8a8a7a" : "#8f876c") : RIVER;
+        fill = state.waterShort
+          ? surfaceColor(cell.kind === "bridge" ? "#8a8a7a" : "#8f876c", "ground")
+          : over
+            ? profile.riverColor
+            : RIVER;
         break;
       case "road":
-        fill = ROAD;
+        fill = over ? profile.roadColor : ROAD;
         break;
-      default:
-        fill = KIND_GROUND[tile.kind] ?? pick(ZONE_GROUND[tile.zone], v);
+      default: {
+        const raw = over
+          ? (OVERHAUL_KIND_GROUND[tile.kind] ?? pick(OVERHAUL_ZONE_GROUND[tile.zone], v))
+          : (KIND_GROUND[tile.kind] ?? pick(ZONE_GROUND[tile.zone], v));
+        fill = surfaceColor(raw, "ground");
+      }
     }
     diamond(ctx, wx, wy, wx + 1, wy + 1);
     ctx.fillStyle = fill;
@@ -282,9 +562,9 @@ export function drawGround(
       ctx.stroke();
     } else if (cell.kind === "pier") {
       diamond(ctx, wx + 0.1, wy + 0.1, wx + 0.9, wy + 0.9);
-      ctx.fillStyle = "#8a6a42";
+      ctx.fillStyle = surfaceColor("#8a6a42", "ground");
       ctx.fill();
-      ctx.strokeStyle = "#6d5232";
+      ctx.strokeStyle = surfaceColor("#6d5232", "ground");
       ctx.lineWidth = 0.5;
       for (let i = 1; i < 4; i += 1) {
         const a = project(wx + 0.1, wy + 0.1 + i * 0.2);
@@ -298,21 +578,21 @@ export function drawGround(
       // Stone bridge piers resting in the river under the deck.
       const pL = project(wx + 0.14, wy + 0.5);
       const pR = project(wx + 0.86, wy + 0.5);
-      ctx.fillStyle = "#5f6870";
+      ctx.fillStyle = surfaceColor("#5f6870", "right");
       ctx.fillRect(pL.x - 1.4, pL.y, 2.8, 3.4);
       ctx.fillRect(pR.x - 1.4, pR.y, 2.8, 3.4);
       // Full-width concrete bridge deck with raised pedestrian walkways (0.06..0.20 & 0.80..0.94).
       diamond(ctx, wx + 0.06, wy, wx + 0.94, wy + 1);
-      ctx.fillStyle = "#a3a7ad";
+      ctx.fillStyle = surfaceColor("#a3a7ad", "top");
       ctx.fill();
       // Roadway deck between walkways.
       diamond(ctx, wx + 0.2, wy, wx + 0.8, wy + 1);
-      ctx.fillStyle = ROAD;
+      ctx.fillStyle = over ? profile.roadColor : ROAD;
       ctx.fill();
       // Center dashed lane line on bridge.
       ctx.setLineDash([2.5, 2.5]);
-      ctx.strokeStyle = "#e3d27a";
-      ctx.lineWidth = 0.5;
+      ctx.strokeStyle = over ? profile.roadStripe : "#e3d27a";
+      ctx.lineWidth = over ? 0.7 : 0.5;
       const ca = project(wx + 0.5, wy);
       const cb = project(wx + 0.5, wy + 1);
       ctx.beginPath();
@@ -321,7 +601,7 @@ export function drawGround(
       ctx.stroke();
       ctx.setLineDash([]);
       // Elevated parapet guardrails along both outer edges (0.06 & 0.94).
-      ctx.strokeStyle = "#e6e1d5";
+      ctx.strokeStyle = surfaceColor("#e6e1d5", "top");
       ctx.lineWidth = 0.9;
       for (const edge of [0.06, 0.94]) {
         const a = project(wx + edge, wy);
@@ -338,12 +618,23 @@ export function drawGround(
           : sy === BLOCK - 1 && sx !== BLOCK - 1
             ? "x"
             : null;
-      // Curbs where the street meets lots.
-      ctx.strokeStyle = "#8f949b";
-      ctx.lineWidth = 0.5;
       if (along) {
+        if (over) {
+          // Crisp high-contrast curbs along both sides of the street.
+          ctx.strokeStyle = profile.curbColor;
+          ctx.lineWidth = 0.65;
+          for (const edge of [0.06, 0.94]) {
+            const ea = along === "x" ? project(wx, wy + edge) : project(wx + edge, wy);
+            const eb = along === "x" ? project(wx + 1, wy + edge) : project(wx + edge, wy + 1);
+            ctx.beginPath();
+            ctx.moveTo(ea.x, ea.y);
+            ctx.lineTo(eb.x, eb.y);
+            ctx.stroke();
+          }
+        }
         ctx.setLineDash([2.5, 2.5]);
-        ctx.strokeStyle = "#e3d27a";
+        ctx.strokeStyle = over ? profile.roadStripe : "#e3d27a";
+        ctx.lineWidth = over ? 0.72 : 0.5;
         ctx.beginPath();
         const a = along === "x" ? project(wx, wy + 0.5) : project(wx + 0.5, wy);
         const b = along === "x" ? project(wx + 1, wy + 0.5) : project(wx + 0.5, wy + 1);
@@ -353,16 +644,24 @@ export function drawGround(
         ctx.setLineDash([]);
       } else if (sx === BLOCK - 1 && sy === BLOCK - 1) {
         // Crosswalk stripes at the junction.
-        ctx.strokeStyle = "rgba(235,235,230,0.55)";
-        ctx.lineWidth = 0.7;
+        ctx.strokeStyle = over ? profile.roadCrosswalk : "rgba(235,235,230,0.55)";
+        ctx.lineWidth = over ? 0.8 : 0.7;
         for (let i = 0; i < 4; i += 1) {
           const t = 0.2 + i * 0.2;
-          const a = project(wx + t, wy + 0.04);
+          const a = project(wx + t, wy + 0.05);
           const b = project(wx + t, wy + 0.2);
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(b.x, b.y);
           ctx.stroke();
+          if (over) {
+            const c2 = project(wx + 0.05, wy + t);
+            const d2 = project(wx + 0.2, wy + t);
+            ctx.beginPath();
+            ctx.moveTo(c2.x, c2.y);
+            ctx.lineTo(d2.x, d2.y);
+            ctx.stroke();
+          }
         }
       }
     } else if (cell.kind === "lot") {
@@ -370,15 +669,15 @@ export function drawGround(
       const east = world.cells[wy * size + wx + 1];
       if (east && (east.kind === "sea" || east.kind === "pier") && tile.kind !== "dock") {
         diamond(ctx, wx + 0.75, wy, wx + 1, wy + 1);
-        ctx.fillStyle = "#d8c690";
+        ctx.fillStyle = surfaceColor("#d8c690", "ground");
         ctx.fill();
       }
       if (tile.kind === "school" && sx === 1 && sy === 1) {
         // Sports field.
         diamond(ctx, wx + 0.12, wy + 0.12, wx + 0.88, wy + 0.88);
-        ctx.fillStyle = "#4f9a46";
+        ctx.fillStyle = surfaceColor("#4a9e42", "ground");
         ctx.fill();
-        ctx.strokeStyle = "#e9eee4";
+        ctx.strokeStyle = surfaceColor("#e9eee4", "top");
         ctx.lineWidth = 0.5;
         ctx.stroke();
       }
@@ -387,7 +686,7 @@ export function drawGround(
   // Streetlight poles at junctions.
   for (const p of streetlights(world)) {
     if (view && (p.x < view.x0 || p.x > view.x1 || p.y < view.y0 || p.y > view.y1)) continue;
-    ctx.fillStyle = "#2b2f36";
+    ctx.fillStyle = surfaceColor("#2b2f36", "ground");
     ctx.fillRect(p.x - 0.35, p.y - 1, 0.7, 7);
   }
   // Trash at the curb while collection falls short.
@@ -395,13 +694,14 @@ export function drawGround(
     const p = project(t.wx, t.wy);
     if (view && (p.x < view.x0 || p.x > view.x1 || p.y < view.y0 || p.y > view.y1)) continue;
     const r = 1.6 + (t.seed % 3) * 0.5;
-    ctx.fillStyle = pick(["#5b5f3a", "#3d4a36", "#6b5a3b", "#2f2f33"], t.seed);
+    ctx.fillStyle = surfaceColor(pick(["#5b5f3a", "#3d4a36", "#6b5a3b", "#2f2f33"], t.seed), "ground");
     ctx.beginPath();
     ctx.ellipse(p.x, p.y, r * 1.5, r * 0.8, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = pick(["#c9c4a8", "#8fb3c9", "#c98f6b"], t.seed >> 3);
+    ctx.fillStyle = surfaceColor(pick(["#c9c4a8", "#8fb3c9", "#c98f6b"], t.seed >> 3), "top");
     ctx.fillRect(p.x - 0.6, p.y - r * 0.9, 1.4, 1.1);
   }
+  });
 }
 
 const lightCache = new WeakMap<IsoWorld, { x: number; y: number }[]>();
@@ -428,6 +728,7 @@ export function drawWater(
   t: number,
   view: Rect | null,
   waterShort: boolean,
+  profile: LightingProfile = LIGHTING_PROFILES.classic,
 ) {
   ctx.lineWidth = 0.8;
   for (const cell of world.cells) {
@@ -441,7 +742,13 @@ export function drawWater(
     const k = river ? (t * 0.35 + phase) % 1 : (t * 0.12 + phase) % 1;
     const alpha = river ? 0.5 : 0.35 * Math.sin(k * Math.PI);
     if (alpha <= 0.03) continue;
-    ctx.strokeStyle = river ? `rgba(200,235,255,${alpha})` : `rgba(210,240,255,${alpha})`;
+    if (profile.isOverhaul) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = profile.waterSparkle;
+    } else {
+      ctx.strokeStyle = river ? `rgba(200,235,255,${alpha})` : `rgba(210,240,255,${alpha})`;
+    }
     const fx = river ? cell.wx + k : cell.wx + 0.2 + phase * 0.5;
     const fy = river ? cell.wy + 0.3 + phase * 0.4 : cell.wy + k;
     const a = project(fx, fy);
@@ -452,6 +759,7 @@ export function drawWater(
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
+    if (profile.isOverhaul) ctx.restore();
   }
 }
 
@@ -482,16 +790,37 @@ type Ctx = CanvasRenderingContext2D;
 
 function drawTree(ctx: Ctx, s: Structure, cx: number, cy: number, scale = 1) {
   const h = s.height * scale;
-  ctx.fillStyle = "#5b4030";
+  ctx.fillStyle = surfaceColor("#5b4030", "ground");
   ctx.fillRect(cx - 0.6, cy - h * 0.45, 1.2, h * 0.45);
-  const green = pick(["#2f7d3a", "#3b8a3f", "#2a6f35", "#47924a"], s.variant);
-  ctx.fillStyle = shade(green, 0.85);
+  if (!activeProfile.isOverhaul) {
+    const green = pick(["#2f7d3a", "#3b8a3f", "#2a6f35", "#47924a"], s.variant);
+    ctx.fillStyle = shade(green, 0.85);
+    ctx.beginPath();
+    ctx.ellipse(cx + 0.8, cy - h * 0.62, h * 0.36, h * 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = green;
+    ctx.beginPath();
+    ctx.ellipse(cx - 0.4, cy - h * 0.72, h * 0.3, h * 0.27, 0, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  const green = pick(["#2c8638", "#3a9840", "#257532", "#47a048"], s.variant);
+  const m = activeProfile.mode;
+  const sunDir = activeProfile.sunSide === "left" ? -1 : 1;
+  // Shadowed lower-opposite canopy lobe
+  ctx.fillStyle = tintHex(green, activeProfile.treeShadow, `${m}:ts`);
   ctx.beginPath();
-  ctx.ellipse(cx + 0.8, cy - h * 0.62, h * 0.36, h * 0.3, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx - sunDir * 1.1, cy - h * 0.58, h * 0.40, h * 0.32, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = green;
+  // Rich mid-green core
+  ctx.fillStyle = tintHex(green, activeProfile.treeMid, `${m}:tm`);
   ctx.beginPath();
-  ctx.ellipse(cx - 0.4, cy - h * 0.72, h * 0.3, h * 0.27, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy - h * 0.68, h * 0.36, h * 0.30, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Sunlit crown lobe toward sunSide
+  ctx.fillStyle = tintHex(green, activeProfile.treeSun, `${m}:tl`);
+  ctx.beginPath();
+  ctx.ellipse(cx + sunDir * 1.0, cy - h * 0.78, h * 0.28, h * 0.24, 0, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -509,14 +838,14 @@ function pyramidRoof(
   const s = project(x1, y1);
   const w = project(x0, y1);
   const c = project((x0 + x1) / 2, (y0 + y1) / 2);
-  ctx.fillStyle = shade(color, 1.05);
+  ctx.fillStyle = activeProfile.isOverhaul ? surfaceColor(color, "left") : shade(color, 1.05);
   ctx.beginPath();
   ctx.moveTo(w.x, w.y - base);
   ctx.lineTo(s.x, s.y - base);
   ctx.lineTo(c.x, c.y - base - rise);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = shade(color, 0.75);
+  ctx.fillStyle = activeProfile.isOverhaul ? surfaceColor(color, "right") : shade(color, 0.75);
   ctx.beginPath();
   ctx.moveTo(s.x, s.y - base);
   ctx.lineTo(e.x, e.y - base);
@@ -548,11 +877,16 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       drawTree(ctx, s, center.x, center.y + 2);
       break;
     case "fountain": {
-      ctx.fillStyle = "#b9b3a6";
+      ctx.fillStyle = surfaceColor("#b9b3a6", "top");
       ctx.beginPath();
       ctx.ellipse(center.x, center.y, 9, 4.5, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = tile.kind === "park" && s.staged ? "#9a9a9a" : "#4fa3d1";
+      ctx.fillStyle =
+        tile.kind === "park" && s.staged
+          ? surfaceColor("#9a9a9a", "top")
+          : activeProfile.isOverhaul
+            ? activeProfile.riverColor
+            : "#4fa3d1";
       ctx.beginPath();
       ctx.ellipse(center.x, center.y, 7, 3.3, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -565,11 +899,27 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       const roof = pick(b === "rich" ? RICH_ROOFS : b === "poor" ? POOR_ROOFS : ROOFS, v >> 2);
       const h = s.height;
       box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(wall));
-      // Door and a window.
-      ctx.fillStyle = "#5a4a3a";
+      // Door and a window (deterministic warm glow at evening/night).
+      ctx.fillStyle = surfaceColor("#5a4a3a", "left");
       const d = leftFace(x0 + m, y1 - m, x1 - m, 0.3, 0);
       ctx.fillRect(d.x - 0.8, d.y - 3.2, 1.6, 3.2);
-      ctx.fillStyle = b === "rich" ? "#8ec0dc" : "#6f8ea6";
+      const em = activeProfile.emissiveStrength;
+      const houseLit =
+        activeProfile.isOverhaul &&
+        em > 0.25 &&
+        !activePowerOut &&
+        rand01(v, "hw") < (em >= 0.9 ? 0.62 : 0.32);
+      ctx.fillStyle = houseLit
+        ? em >= 0.9
+          ? "#ffd479"
+          : "#f5c26b"
+        : activeProfile.isOverhaul
+          ? activeProfile.sunSide === "right"
+            ? activeProfile.windowSun
+            : activeProfile.windowShadow
+          : b === "rich"
+            ? "#8ec0dc"
+            : "#6f8ea6";
       const wnd = rightFace(x1 - m, y0 + m, y1 - m, 0.5, h * 0.55);
       ctx.fillRect(wnd.x - 1, wnd.y - 1, 2, 2);
       pyramidRoof(
@@ -691,7 +1041,17 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
           ? "#bab4aa"
           : "#9b958c";
       box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, boxColors(wall));
-      ctx.fillStyle = open ? "#8fc1dc" : shut ? "#66717d" : "#5b4a3a";
+      const shopGlow =
+        activeProfile.isOverhaul &&
+        open &&
+        !activePowerOut &&
+        activeProfile.emissiveStrength > 0.25 &&
+        rand01(v, "sw") < (activeProfile.emissiveStrength >= 0.9 ? 0.72 : 0.38);
+      ctx.fillStyle = shopGlow
+        ? activeProfile.emissiveStrength >= 0.9
+          ? "#ffd67c"
+          : "#f5c26b"
+        : surfaceColor(open ? "#8fc1dc" : shut ? "#66717d" : "#5b4a3a", "left");
       for (const u of [0.25, 0.7]) {
         const a = leftFace(x0 + m, y1 - m, x1 - m, u, 1.2);
         ctx.fillRect(a.x - 2, a.y - 3.2, 4, 3.2);
@@ -808,7 +1168,7 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       break;
     }
     case "solar": {
-      ctx.fillStyle = "#1f3a68";
+      ctx.fillStyle = surfaceColor("#1f3a68", "top");
       for (let i = 0; i < 3; i += 1) {
         const a = y0 + 0.1 + i * 0.28;
         const n = project(x0 + 0.1, a);
@@ -822,8 +1182,8 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
         ctx.lineTo(w.x, w.y - 1);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = "#6f8fc0";
-        ctx.lineWidth = 0.3;
+        ctx.strokeStyle = surfaceColor("#6f8fc0", activeProfile.sunSide);
+        ctx.lineWidth = 0.35;
         ctx.stroke();
       }
       break;
@@ -841,16 +1201,27 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
         [x1 - 0.5, y0 + 0.5],
       ] as const) {
         const p = project(tx, ty);
-        ctx.fillStyle = "#9aa4aa";
+        if (activeProfile.isOverhaul) {
+          const grad = ctx.createLinearGradient(p.x - 9, p.y, p.x + 9, p.y);
+          grad.addColorStop(0, surfaceColor("#a6b0b6", "left"));
+          grad.addColorStop(1, surfaceColor("#a6b0b6", "right"));
+          ctx.fillStyle = grad;
+        } else {
+          ctx.fillStyle = "#9aa4aa";
+        }
         ctx.fillRect(p.x - 9, p.y - 9, 18, 9);
         ctx.beginPath();
         ctx.ellipse(p.x, p.y, 9, 4.5, 0, 0, Math.PI);
         ctx.fill();
-        ctx.fillStyle = "#c4ccd0";
+        ctx.fillStyle = surfaceColor("#c4ccd0", "top");
         ctx.beginPath();
         ctx.ellipse(p.x, p.y - 9, 9, 4.5, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = s.staged ? "#8b8f88" : water;
+        ctx.fillStyle = s.staged
+          ? surfaceColor("#8b8f88", "top")
+          : activeProfile.isOverhaul
+            ? activeProfile.riverColor
+            : water;
         ctx.beginPath();
         ctx.ellipse(p.x, p.y - 9, 7, 3.3, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -864,7 +1235,7 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       decor?.emitters.push({ x: p.x, y: p.y - 30, seed: v, kind: "stack" });
       for (let i = 0; i < 3; i += 1) {
         const q = project(x1 - 0.4, y0 + 1.0 + i * 0.25);
-        ctx.fillStyle = pick(["#6b5a3b", "#5b5f3a", "#4a4a40"], i + v);
+        ctx.fillStyle = surfaceColor(pick(["#6b5a3b", "#5b5f3a", "#4a4a40"], i + v), "ground");
         ctx.beginPath();
         ctx.ellipse(q.x, q.y, 6, 3, 0, Math.PI, Math.PI * 2);
         ctx.fill();
@@ -963,33 +1334,50 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       box(ctx, x0 + 0.15, y0 + 0.15, x1 - 0.15, y1 - 0.15, 3, boxColors("#d8d2c4"));
       const m = 0.35;
       box(ctx, x0 + m, y0 + m, x1 - m, y1 - m, 18, boxColors("#ece6d8"), 3);
-      ctx.fillStyle = "#b9b1a0";
       for (let i = 0; i < 7; i += 1) {
+        ctx.fillStyle = surfaceColor("#b9b1a0", "left");
         const a = leftFace(x0 + m, y1 - m, x1 - m, (i + 0.5) / 7, 3);
         ctx.fillRect(a.x - 0.6, a.y - 15, 1.2, 15);
+        ctx.fillStyle = surfaceColor("#b9b1a0", "right");
         const b = rightFace(x1 - m, y0 + m, y1 - m, (i + 0.5) / 7, 3);
         ctx.fillRect(b.x - 0.6, b.y - 15, 1.2, 15);
       }
       const top = 21;
-      ctx.fillStyle = "#d9d2c2";
+      ctx.fillStyle = surfaceColor("#d9d2c2", "top");
       ctx.beginPath();
       ctx.ellipse(center.x, center.y - top - 2, 12, 6, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#e9e3d5";
+      if (activeProfile.isOverhaul) {
+        const drum = ctx.createLinearGradient(center.x - 8, 0, center.x + 8, 0);
+        drum.addColorStop(0, surfaceColor("#e9e3d5", "left"));
+        drum.addColorStop(1, surfaceColor("#e9e3d5", "right"));
+        ctx.fillStyle = drum;
+      } else {
+        ctx.fillStyle = "#e9e3d5";
+      }
       ctx.fillRect(center.x - 8, center.y - top - 10, 16, 8);
-      ctx.fillStyle = "#6f9fb0";
+      if (activeProfile.isOverhaul) {
+        const dome = ctx.createLinearGradient(center.x - 8, 0, center.x + 8, 0);
+        dome.addColorStop(0, surfaceColor("#6f9fb0", "left"));
+        dome.addColorStop(1, surfaceColor("#5c8b9c", "right"));
+        ctx.fillStyle = dome;
+      } else {
+        ctx.fillStyle = "#6f9fb0";
+      }
       ctx.beginPath();
       ctx.ellipse(center.x, center.y - top - 10, 8, 9, 0, Math.PI, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#4f7f90";
-      ctx.beginPath();
-      ctx.ellipse(center.x + 2, center.y - top - 10, 5, 8, 0, Math.PI * 1.5, Math.PI * 2);
-      ctx.lineTo(center.x + 2, center.y - top - 10);
-      ctx.fill();
+      if (!activeProfile.isOverhaul) {
+        ctx.fillStyle = "#4f7f90";
+        ctx.beginPath();
+        ctx.ellipse(center.x + 2, center.y - top - 10, 5, 8, 0, Math.PI * 1.5, Math.PI * 2);
+        ctx.lineTo(center.x + 2, center.y - top - 10);
+        ctx.fill();
+      }
       // Flag.
-      ctx.fillStyle = "#3a3a3a";
+      ctx.fillStyle = surfaceColor("#3a3a3a", "top");
       ctx.fillRect(center.x - 0.3, center.y - top - 28, 0.6, 10);
-      ctx.fillStyle = "#2f8f6f";
+      ctx.fillStyle = surfaceColor("#2f8f6f", "top");
       ctx.fillRect(center.x + 0.3, center.y - top - 28, 6, 3.5);
       if (lights) {
         windowLights(lights, x0 + m, y0 + m, x1 - m, y1 - m, 21, 2, 6, v, 0.4, 6);
@@ -1009,7 +1397,7 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       windows(ctx, x0 + m, y0 + m, x1 - m, y1 - m, h, Math.max(2, s.floors - 1), 5, "#5c758a");
       ctx.restore();
       // Subtle pilasters echoing City Hall.
-      ctx.fillStyle = "#c4bcb0";
+      ctx.fillStyle = surfaceColor("#c4bcb0", "left");
       for (let i = 0; i < 4; i += 1) {
         const u = (i + 0.5) / 4;
         const a = leftFace(x0 + m, y1 - m, x1 - m, u, 2.5);
@@ -1032,7 +1420,7 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       box(ctx, x0 + 0.15, y0 + 0.15, x1 - 0.15, y0 + 0.85, 12, boxColors("#b5563f"));
       box(ctx, x0 + 0.15, y0 + 0.85, x0 + 0.85, y1 - 0.15, 9, boxColors("#c0654c"));
       windows(ctx, x0 + 0.15, y0 + 0.15, x1 - 0.15, y0 + 0.85, 12, 2, 6, "#e9e1c8");
-      ctx.fillStyle = "#e0b43a";
+      ctx.fillStyle = surfaceColor("#e0b43a", "top");
       const p = project(x1 - 0.4, y1 - 0.3);
       ctx.fillRect(p.x - 4, p.y - 3, 8, 3);
       if (lights)
@@ -1043,7 +1431,7 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       box(ctx, x0 + 0.3, y0 + 0.3, x1 - 0.3, y1 - 0.3, 16, boxColors("#eef0ee", "#ffffff"));
       windows(ctx, x0 + 0.3, y0 + 0.3, x1 - 0.3, y1 - 0.3, 16, 3, 5, "#7aa6c2");
       const c = project(s.wx + 1, s.wy + 1);
-      ctx.fillStyle = "#d63b3b";
+      ctx.fillStyle = surfaceColor("#d63b3b", "top");
       ctx.fillRect(c.x - 5, c.y - 16 - 1.5, 10, 3);
       ctx.fillRect(c.x - 1.5, c.y - 16 - 5, 3, 10);
       if (lights) windowLights(lights, x0 + 0.3, y0 + 0.3, x1 - 0.3, y1 - 0.3, 16, 3, 5, v, 0.7);
@@ -1107,7 +1495,7 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
     }
     case "warehouse": {
       box(ctx, x0 + 0.1, y0 + 0.1, x1 - 0.1, y1 - 0.1, 9, boxColors("#a49a86", "#c2baa8"));
-      ctx.fillStyle = "#6d675c";
+      ctx.fillStyle = surfaceColor("#6d675c", "right");
       const d = rightFace(x1 - 0.1, y0 + 0.1, y1 - 0.1, 0.5, 0);
       ctx.fillRect(d.x - 2.5, d.y - 5, 5, 5);
       break;
@@ -1168,7 +1556,7 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       const px = s.wx + WIND_AT[0];
       const py = s.wy + WIND_AT[1];
       box(ctx, px - 0.22, py - 0.22, px + 0.22, py + 0.22, 4, boxColors("#c9ced2"));
-      ctx.fillStyle = s.staged ? "#b9bfc4" : "#e9ecee";
+      ctx.fillStyle = surfaceColor(s.staged ? "#b9bfc4" : "#e9ecee", "top");
       const p = project(px, py);
       ctx.fillRect(p.x - 0.9, p.y - 24, 1.8, 20);
       break;
@@ -1210,7 +1598,12 @@ export function drawStructures(
   view: Rect | null,
   decor: Decor | null,
   powerOut = false,
+  profile: LightingProfile = LIGHTING_PROFILES.classic,
 ) {
+  const prevPower = activePowerOut;
+  activePowerOut = powerOut;
+  try {
+  withProfile(profile, () => {
   for (const s of world.structures) {
     if (view && !overlaps(structureBounds(s), view)) continue;
     drawStructure(ctx, s, map.tiles[s.tile]!, decor, powerOut);
@@ -1228,7 +1621,7 @@ export function drawStructures(
         Math.min(ay, by) > view.y1 + 10)
     )
       continue;
-    ctx.strokeStyle = "#8eb4cc";
+    ctx.strokeStyle = surfaceColor("#8eb4cc", "top");
     ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(a.x, ay);
@@ -1240,6 +1633,10 @@ export function drawStructures(
     ctx.moveTo(a.x, ay + 1.5);
     ctx.lineTo(b.x, by + 1.5);
     ctx.stroke();
+  }
+  });
+  } finally {
+    activePowerOut = prevPower;
   }
 }
 
@@ -1262,7 +1659,9 @@ export function drawCars(
   t: number,
   view: Rect | null,
   heads: Light[] | null,
+  profile: LightingProfile = LIGHTING_PROFILES.classic,
 ) {
+  withProfile(profile, () => {
   for (const car of cars) {
     const run = world.runs[car.run]!;
     const p = moverAt(run, car, t);
@@ -1301,6 +1700,7 @@ export function drawCars(
       heads.push({ x: f.x, y: f.y - 1.4, kind: "window", seed: car.color });
     }
   }
+  });
 }
 
 const SHIRTS = [
@@ -1332,23 +1732,23 @@ function figure(
     ctx.restore();
     return;
   }
-  ctx.fillStyle = "#2c2c34";
+  ctx.fillStyle = surfaceColor("#2c2c34", "entity");
   ctx.fillRect(x - 0.7, y - 2.6, 1.4, 2.6);
-  ctx.fillStyle = pick(SHIRTS, seed);
+  ctx.fillStyle = surfaceColor(pick(SHIRTS, seed), "entity");
   ctx.fillRect(x - 0.9, y - 5.2 - bob, 1.8, 2.8);
-  ctx.fillStyle = pick(["#f1c9a5", "#c68e63", "#8d5a3b", "#e0ac7e"], seed >> 3);
+  ctx.fillStyle = surfaceColor(pick(["#f1c9a5", "#c68e63", "#8d5a3b", "#e0ac7e"], seed >> 3), "entity");
   ctx.beginPath();
   ctx.arc(x, y - 6.3 - bob, 0.95, 0, Math.PI * 2);
   ctx.fill();
   if (sign) {
-    ctx.fillStyle = "#6b4f2f";
+    ctx.fillStyle = surfaceColor("#6b4f2f", "entity");
     ctx.fillRect(x + 0.6, y - 10.5 - bob, 0.4, 6);
-    ctx.fillStyle = pick(["#ffffff", "#f7e27a", "#ffd2c2"], seed >> 5);
+    ctx.fillStyle = surfaceColor(pick(["#ffffff", "#f7e27a", "#ffd2c2"], seed >> 5), "entity");
     ctx.fillRect(x - 1.4, y - 13 - bob, 4.6, 3);
-    ctx.fillStyle = "#c0392b";
+    ctx.fillStyle = surfaceColor("#c0392b", "entity");
     ctx.fillRect(x - 0.9, y - 12 - bob, 3.4, 0.6);
   } else if (armsUp) {
-    ctx.fillStyle = pick(SHIRTS, seed);
+    ctx.fillStyle = surfaceColor(pick(SHIRTS, seed), "entity");
     ctx.fillRect(x - 1.5, y - 7.8 - bob, 0.6, 2.8);
     ctx.fillRect(x + 0.9, y - 7.8 - bob, 0.6, 2.8);
   }
@@ -1360,15 +1760,18 @@ export function drawWalkers(
   walkers: Mover[],
   t: number,
   view: Rect | null,
+  profile: LightingProfile = LIGHTING_PROFILES.classic,
 ) {
-  for (const w of walkers) {
-    const run = world.runs[w.run]!;
-    const p = moverAt(run, w, t, true);
-    const c = project(p.wx, p.wy);
-    if (view && (c.x < view.x0 || c.x > view.x1 || c.y < view.y0 || c.y > view.y1 + 8)) continue;
-    const step = Math.abs(Math.sin(t * 8 + w.offset * 20)) * 0.5;
-    figure(ctx, c.x, c.y, w.color * 7 + Math.round(w.offset * 50), step, false, false);
-  }
+  withProfile(profile, () => {
+    for (const w of walkers) {
+      const run = world.runs[w.run]!;
+      const p = moverAt(run, w, t, true);
+      const c = project(p.wx, p.wy);
+      if (view && (c.x < view.x0 || c.x > view.x1 || c.y < view.y0 || c.y > view.y1 + 8)) continue;
+      const step = Math.abs(Math.sin(t * 8 + w.offset * 20)) * 0.5;
+      figure(ctx, c.x, c.y, w.color * 7 + Math.round(w.offset * 50), step, false, false);
+    }
+  });
 }
 
 export function drawProtest(
@@ -1479,7 +1882,14 @@ export function drawSmoke(
 export const WIND_AT: readonly [number, number] = [1.5, 1.5];
 
 /** Offshore wind turbines: the old three-blade rotor, turning slowly. */
-export function drawWind(ctx: Ctx, world: IsoWorld, t: number, view: Rect | null) {
+export function drawWind(
+  ctx: Ctx,
+  world: IsoWorld,
+  t: number,
+  view: Rect | null,
+  profile: LightingProfile = LIGHTING_PROFILES.classic,
+) {
+  withProfile(profile, () => {
   for (const s of world.structures) {
     if (s.kind !== "wind" || s.staged) continue;
     const p = project(s.wx + WIND_AT[0], s.wy + WIND_AT[1]);
@@ -1489,7 +1899,7 @@ export function drawWind(ctx: Ctx, world: IsoWorld, t: number, view: Rect | null
     )
       continue;
     const hub = { x: p.x + 1.2, y: p.y - 23 };
-    ctx.strokeStyle = "#f8fafa";
+    ctx.strokeStyle = surfaceColor("#f8fafa", "top");
     ctx.lineWidth = 1.6;
     for (let k = 0; k < 3; k += 1) {
       const a = t * 1.1 + (k * Math.PI * 2) / 3 + s.variant;
@@ -1498,11 +1908,12 @@ export function drawWind(ctx: Ctx, world: IsoWorld, t: number, view: Rect | null
       ctx.lineTo(hub.x + Math.cos(a) * 4.2, hub.y + Math.sin(a) * 11);
       ctx.stroke();
     }
-    ctx.fillStyle = "#16a085";
+    ctx.fillStyle = surfaceColor("#16a085", "top");
     ctx.beginPath();
     ctx.arc(hub.x, hub.y, 1.4, 0, Math.PI * 2);
     ctx.fill();
   }
+  });
 }
 
 /** Tidal rotors turning under the surface, and buoys. */
@@ -1581,7 +1992,14 @@ export function drawFountains(
 }
 
 /** Boats crossing the bay. */
-export function drawBoats(ctx: Ctx, world: IsoWorld, t: number, view: Rect | null) {
+export function drawBoats(
+  ctx: Ctx,
+  world: IsoWorld,
+  t: number,
+  view: Rect | null,
+  profile: LightingProfile = LIGHTING_PROFILES.classic,
+) {
+  withProfile(profile, () => {
   const lanes = [world.size - 1.6, world.size - 3.2, world.size - 4.6];
   for (const [i, lane] of lanes.entries()) {
     const span = world.size + 6;
@@ -1618,6 +2036,7 @@ export function drawBoats(ctx: Ctx, world: IsoWorld, t: number, view: Rect | nul
     ctx.lineTo(w.x, w.y);
     ctx.stroke();
   }
+  });
 }
 
 /** Bounded airborne delivery & utility drones flying above the skyline. */
@@ -1674,8 +2093,10 @@ export function drawAtmosphere(
   lights: Light[],
   heads: Light[],
   street: { x: number; y: number }[],
+  profile: LightingProfile = LIGHTING_PROFILES.classic,
 ) {
-  const dark = darkness(phase, 0.55);
+  const over = profile.isOverhaul;
+  const dark = over ? 0 : darkness(phase, 0.55);
   const w = rect.x1 - rect.x0;
   const h = rect.y1 - rect.y0;
   if (state.haze > 0) {
@@ -1685,13 +2106,24 @@ export function drawAtmosphere(
     ctx.fillStyle = g;
     ctx.fillRect(rect.x0, rect.y0, w, h);
   }
-  const blackoutTint = state.blackout * 0.12;
-  const tint = Math.min(0.75, dark + blackoutTint * (dark > 0.05 ? 1 : 0.5));
-  if (tint > 0.01) {
-    ctx.fillStyle = `rgba(8,14,38,${tint.toFixed(3)})`;
-    ctx.fillRect(rect.x0, rect.y0, w, h);
+  if (!over) {
+    const blackoutTint = state.blackout * 0.12;
+    const tint = Math.min(0.75, dark + blackoutTint * (dark > 0.05 ? 1 : 0.5));
+    if (tint > 0.01) {
+      ctx.fillStyle = `rgba(8,14,38,${tint.toFixed(3)})`;
+      ctx.fillRect(rect.x0, rect.y0, w, h);
+    }
+  } else {
+    if (profile.washColor) {
+      ctx.fillStyle = profile.washColor;
+      ctx.fillRect(rect.x0, rect.y0, w, h);
+    }
+    if (state.blackout > 0.05) {
+      ctx.fillStyle = `rgba(6,10,24,${(state.blackout * 0.24).toFixed(3)})`;
+      ctx.fillRect(rect.x0, rect.y0, w, h);
+    }
   }
-  const glow = Math.min(1, dark / 0.35);
+  const glow = over ? profile.emissiveStrength : Math.min(1, dark / 0.35);
   if (glow <= 0.02) return;
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
