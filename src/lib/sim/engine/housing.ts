@@ -18,17 +18,28 @@ import {
 import { clamp, scaleOf } from "./math.ts";
 import {
   asHousingShortYears,
+  asHousingTiers,
+  bracketDemand,
+  deriveHousingTiers,
   emptyHousingShortYears,
   housingByBracket,
+
   type HousingBrackets,
 } from "./housing-brackets.ts";
 import { asCulture, asHomebuild, finiteOr } from "./normalize.ts";
 import type { Gates, Ledger, MigrationState, Policies, TechId, TechState } from "./types.ts";
 
+/** Opening tiers: the stock split by the census headcount shares (10% / 55% / 35%). */
+function openingTiers(housing: number) {
+  return deriveHousingTiers(housing, 0, bracketDemand(housing / OPEN_HOUSING_SLACK, 0));
+}
+
 export function openingMigration(pop: number): MigrationState {
+  const housing = Math.round(pop * OPEN_HOUSING_SLACK);
   return {
     newcomers: 0,
-    housing: Math.round(pop * OPEN_HOUSING_SLACK),
+    housing,
+    housingTiers: openingTiers(housing),
     gateRamp: 0,
     price: 100,
     openYears: 0,
@@ -56,6 +67,14 @@ export function asMigration(raw: unknown, pop: number, gates: Gates): MigrationS
     // Older saves that already had open gates count as settled: their jobs have arrived.
     openYears: Math.max(0, Math.round(finiteOr(value.openYears, gates === "open" ? 3 : 0))),
     socialHousing: clamp(Math.round(finiteOr(value.socialHousing, 0)), 0, housing),
+    // Old saves have no tiers: split the stock by who needs a home, reserved affordable homes to Low income.
+    housingTiers:
+      asHousingTiers(value.housingTiers, housing) ??
+      deriveHousingTiers(
+        housing,
+        clamp(Math.round(finiteOr(value.socialHousing, 0)), 0, housing),
+        bracketDemand(pop, Math.max(0, Math.round(finiteOr(value.newcomers, 0)))),
+      ),
     housingShortYears: asHousingShortYears(value.housingShortYears),
     ...(typeof value.retrainBuilt === "boolean" ? { retrainBuilt: value.retrainBuilt } : {}),
     ...(value.cultureMode !== undefined ? { cultureMode: asCulture(value.cultureMode) } : {}),
@@ -106,6 +125,33 @@ export function vacancyPriceDrift(vacancy: number): number {
 export function vacancyBuildFactor(vacancy: number): number {
   if (!Number.isFinite(vacancy) || vacancy <= VACANCY_SOFT) return 1;
   return 1 - Math.min(VACANCY_BUILD_SLOW_MAX, (vacancy - VACANCY_SOFT) * VACANCY_BUILD_SLOW_PER_POINT);
+}
+
+/**
+ * The vacancy the single home-price index reacts to, with homes strictly per bracket.
+ * A shortage in any bracket means that tier is full, so its empty share is 0 and prices rise faster,
+ * even if another bracket has empty homes. Otherwise the city-wide empty share decides, as before:
+ * above 7% prices drift down. So empty high-income homes never hide a low-income shortage.
+ */
+export function priceVacancySignal(h: Pick<HousingBrackets, "stock" | "vacant" | "brackets">): number {
+  const city = vacancyRate(h);
+  let tightest = 1;
+  for (const b of ["rich", "middle", "poor"] as const) {
+    const row = h.brackets[b];
+    const v = row.homes > 0 ? row.vacant / row.homes : row.demand > 0 ? 0 : 1;
+    tightest = Math.min(tightest, v);
+  }
+  if (tightest < VACANCY_TIGHT) return tightest;
+  return city;
+}
+
+/** Private building slows only when the city as a whole has many empty homes and no bracket is short. */
+export function buildVacancySignal(h: Pick<HousingBrackets, "stock" | "vacant" | "brackets">): number {
+  const city = vacancyRate(h);
+  for (const b of ["rich", "middle", "poor"] as const) {
+    if (h.brackets[b].short > 0) return Math.min(city, VACANCY_SOFT);
+  }
+  return city;
 }
 
 export function nextHousing(
@@ -173,15 +219,16 @@ export function nextMigration(
   const step = clamp(target - prev.gateRamp, -GATE_RAMP_STEP, GATE_RAMP_STEP);
   const pressure = prevPop / Math.max(1, prev.housing);
   // Last year's empty-homes share, from the same bracket model as the Housing chart.
-  const vacancy = vacancyRate(
-    housingByBracket({
-      population: prevPop,
-      stock: prev.housing,
-      socialHousing: prev.socialHousing ?? 0,
-      newcomers: prev.newcomers,
-      homePrice: prev.price ?? 100,
-    }),
-  );
+  const prevHousing = housingByBracket({
+    population: prevPop,
+    stock: prev.housing,
+    socialHousing: prev.socialHousing ?? 0,
+    newcomers: prev.newcomers,
+    homePrice: prev.price ?? 100,
+    tiers: prev.housingTiers ?? null,
+  });
+  const vacancy = buildVacancySignal(prevHousing);
+  const priceVacancy = priceVacancySignal(prevHousing);
   const housing = nextHousing(prev.housing, pressure, policies, techs, vacancy);
   const program = asHomebuild(policies.homebuild);
   const homebuildAdded =
@@ -197,6 +244,8 @@ export function nextMigration(
   return {
     newcomers: Math.round(prev.newcomers * (1 - SETTLE_RATE) + arrivals),
     housing,
+    // Last year's tiers; settle.ts updates them once the year's building and arcologies are known.
+    ...(prev.housingTiers ? { housingTiers: prev.housingTiers } : {}),
     gateRamp: clamp(prev.gateRamp + step, -1, 1),
     price: nextHomePrice(
       prev.price ?? 100,
@@ -204,7 +253,7 @@ export function nextMigration(
       pop,
       housing - prev.housing,
       pop / Math.max(1, housing),
-      vacancy,
+      priceVacancy,
     ),
     openYears: policies.gates === "open" ? (prev.openYears ?? 0) + 1 : 0,
     socialHousing,

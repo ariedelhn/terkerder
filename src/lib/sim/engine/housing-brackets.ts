@@ -82,6 +82,10 @@ export type BracketHousing = {
   short: number;
   /** Homes this bracket ends up living in. */
   housed: number;
+  /** Homes of this bracket's own kind (its tier). Same as available. */
+  homes: number;
+  /** Homes of this bracket's own kind standing empty. */
+  vacant: number;
 };
 
 export type HousingBrackets = {
@@ -100,10 +104,15 @@ export type HousingBrackets = {
   pressure: number;
   /** Homes nobody lives in after every bracket is housed. */
   vacant: number;
+  /** Homes per tier, summing to stock. */
+  tiers: HousingTiers;
   brackets: Record<Bracket, BracketHousing>;
   /** Bracket with the lowest availability (lower-income bracket wins a tie). */
   tightest: Bracket;
 };
+
+/** Homes of each income bracket's own kind. Each bracket only lives in its own tier. */
+export type HousingTiers = Record<Bracket, number>;
 
 export type HousingInputs = {
   population: number;
@@ -114,6 +123,8 @@ export type HousingInputs = {
   unemployment?: number;
   incomeReplacement?: number;
   realWage?: number;
+  /** Homes per tier. When missing (old saves), tiers are derived from the stock. */
+  tiers?: Partial<HousingTiers> | null;
 };
 
 export type HousingShortageImpact = {
@@ -181,16 +192,157 @@ export function affordableShare(
   return clamp((rel * HOUSING_AFFORD) / (price / 100), 0, 1);
 }
 
+/** Demand per bracket: population split by headcount, newcomers still settling count with low income. */
+export function bracketDemand(
+  population: number,
+  newcomers: number,
+  economy?: BracketEconomy,
+): Record<Bracket, number> {
+  const headcount = bracketHeadcount(economy);
+  return {
+    rich: population * headcount.rich,
+    middle: population * headcount.middle,
+    poor: population * headcount.poor + newcomers,
+  };
+}
+
+function roundTiers(raw: Record<Bracket, number>, stock: number): HousingTiers {
+  const out = {
+    rich: Math.max(0, Math.round(raw.rich)),
+    middle: Math.max(0, Math.round(raw.middle)),
+    poor: Math.max(0, Math.round(raw.poor)),
+  };
+  // Fix rounding so the tiers always add up to the stock.
+  let diff = stock - (out.rich + out.middle + out.poor);
+  const order: Bracket[] = ["middle", "poor", "rich"];
+  let i = 0;
+  while (diff !== 0 && i < 1000) {
+    const b = order[i % 3]!;
+    if (diff > 0) {
+      out[b] += 1;
+      diff -= 1;
+    } else if (out[b] > 0) {
+      out[b] -= 1;
+      diff += 1;
+    }
+    i += 1;
+  }
+  return out;
+}
+
 /**
- * Filtering, top-down. Reserved affordable homes (socialHousing) are set aside for low-income
- * households first. Remaining market homes are ranked by price; each bracket takes the dearest
- * free market homes it can afford, so rising prices squeeze low-income households first.
+ * Tiers for stock saved before homes had a bracket: the reserved affordable homes go to Low income,
+ * and the rest is split by each bracket's share of households that need a home.
+ */
+export function deriveHousingTiers(
+  stock: number,
+  socialHousing: number,
+  demand: Record<Bracket, number>,
+): HousingTiers {
+  const s = Math.max(0, Math.round(stock));
+  const social = clamp(Math.round(safe(socialHousing, 0)), 0, s);
+  const rest = s - social;
+  const total = Math.max(0, demand.rich) + Math.max(0, demand.middle) + Math.max(0, demand.poor);
+  const share = (b: Bracket) => (total > 0 ? Math.max(0, demand[b]) / total : BRACKET_HEADCOUNT[b]);
+  return roundTiers(
+    {
+      rich: rest * share("rich"),
+      middle: rest * share("middle"),
+      poor: social + rest * share("poor"),
+    },
+    s,
+  );
+}
+
+/** Saved tiers if they are valid, rescaled to the stock; otherwise null. */
+export function asHousingTiers(raw: unknown, stock: number): HousingTiers | null {
+  if (!raw || typeof raw !== "object") return null;
+  const v = raw as Partial<Record<Bracket, unknown>>;
+  const ok = (x: unknown) => typeof x === "number" && Number.isFinite(x) && x >= 0;
+  if (!ok(v.rich) || !ok(v.middle) || !ok(v.poor)) return null;
+  const tiers = { rich: v.rich as number, middle: v.middle as number, poor: v.poor as number };
+  const sum = tiers.rich + tiers.middle + tiers.poor;
+  const s = Math.max(0, Math.round(stock));
+  if (sum <= 0) return s === 0 ? { rich: 0, middle: 0, poor: 0 } : null;
+  if (Math.round(sum) === s) return roundTiers(tiers, s);
+  const k = s / sum;
+  return roundTiers({ rich: tiers.rich * k, middle: tiers.middle * k, poor: tiers.poor * k }, s);
+}
+
+/** How strongly private builders lean toward each tier at a home price index (100 = census). */
+export function tierPriceTilt(homePrice: number): Record<Bracket, number> {
+  const price = Number.isFinite(homePrice) && homePrice > 0 ? homePrice / 100 : 1;
+  return {
+    rich: clamp(price, 0.7, 1.4),
+    middle: 1,
+    poor: clamp(2 - price, 0.6, 1.3),
+  };
+}
+
+/**
+ * Builders follow each tier's own market: a tier with few empty homes (or a shortage) draws more
+ * building, a tier with many empty homes draws less.
+ */
+export function tierTightness(homes: number, demand: number): number {
+  if (homes <= 0) return demand > 0 ? 2.4 : 1;
+  if (demand > homes) return 1.6 + Math.min(0.8, (demand - homes) / Math.max(1, demand));
+  const vacancy = (homes - demand) / homes;
+  if (vacancy < 0.03) return 1.4;
+  if (vacancy > 0.07) return Math.max(0.3, 1 - Math.min(0.6, (vacancy - 0.07) * 4));
+  return 1;
+}
+
+/**
+ * Next year's tiers. Homes removed come out of every tier in proportion. New homes: reserved
+ * affordable homes (city home building, arcologies) go to Low income; the rest is split by each
+ * bracket's demand, tilted by price and by how tight that tier is.
+ */
+export function nextHousingTiers(
+  prev: HousingTiers,
+  prevStock: number,
+  stock: number,
+  reservedPoor: number,
+  demand: Record<Bracket, number>,
+  homePrice: number,
+): HousingTiers {
+  const s = Math.max(0, Math.round(stock));
+  const before = Math.max(0, Math.round(prevStock));
+  let base: Record<Bracket, number> = { ...prev };
+  if (s < before && before > 0) {
+    const k = s / before;
+    return roundTiers({ rich: prev.rich * k, middle: prev.middle * k, poor: prev.poor * k }, s);
+  }
+  if (before <= 0) base = { rich: 0, middle: 0, poor: 0 };
+  const added = Math.max(0, s - before);
+  const reserved = clamp(Math.round(safe(reservedPoor, 0)), 0, added);
+  const rest = added - reserved;
+  const tilt = tierPriceTilt(homePrice);
+  const weight: Record<Bracket, number> = { rich: 0, middle: 0, poor: 0 };
+  for (const b of BRACKET_ORDER) {
+    weight[b] = Math.max(0, demand[b]) * tilt[b] * tierTightness(prev[b], demand[b]);
+  }
+  const totalW = weight.rich + weight.middle + weight.poor;
+  const share = (b: Bracket) => (totalW > 0 ? weight[b] / totalW : BRACKET_HEADCOUNT[b]);
+  return roundTiers(
+    {
+      rich: base.rich + rest * share("rich"),
+      middle: base.middle + rest * share("middle"),
+      poor: base.poor + reserved + rest * share("poor"),
+    },
+    s,
+  );
+}
+
+/**
+ * Strictly per bracket, like a city builder: each income bracket only lives in homes of its own
+ * kind. High income only in high-income homes, middle only in middle, low only in low-income
+ * (affordable) homes. No spillover in either direction, so one bracket can be short while another
+ * has empty homes. Reserved affordable homes from city home building are Low-income homes.
  */
 export function housingByBracket(input: HousingInputs): HousingBrackets {
   const population = Math.max(0, Math.round(safe(input.population, 0)));
   const stock = Math.max(0, Math.round(safe(input.stock, population * OPEN_HOUSING_SLACK)));
   const socialHousing = clamp(Math.round(safe(input.socialHousing, 0)), 0, stock);
-  const marketStock = Math.max(0, stock - socialHousing);
   const newcomers = Math.max(0, Math.round(safe(input.newcomers, 0)));
   const homePrice = safe(input.homePrice, 100);
   const economy: BracketEconomy | undefined =
@@ -205,40 +357,29 @@ export function housingByBracket(input: HousingInputs): HousingBrackets {
       : undefined;
 
   const headcount = bracketHeadcount(economy);
-  const demand: Record<Bracket, number> = {
-    rich: population * headcount.rich,
-    middle: population * headcount.middle,
-    poor: population * headcount.poor + newcomers,
-  };
+  const demand = bracketDemand(population, newcomers, economy);
+  const tiers =
+    asHousingTiers(input.tiers, stock) ?? deriveHousingTiers(stock, socialHousing, demand);
 
   const brackets = {} as Record<Bracket, BracketHousing>;
-  // Top of the free market homes, counted from the cheapest market home.
-  let freeTop = marketStock;
   let taken = 0;
   for (const bracket of BRACKET_ORDER) {
-    const share = affordableShare(bracket, homePrice, economy);
-    const marketAffordable = marketStock * share;
-    const marketTop = Math.min(freeTop, marketAffordable);
-    const marketAvailable = Math.max(0, marketTop);
-    const reserved = bracket === "poor" ? socialHousing : 0;
-    const affordable = marketAffordable + reserved;
-    const available = marketAvailable + reserved;
-    const housed = Math.min(demand[bracket], available);
-    // Low-income households fill reserved affordable units first, then draw from market stock.
-    const marketHoused = bracket === "poor" ? Math.max(0, housed - reserved) : housed;
+    const homes = tiers[bracket];
+    const housed = Math.min(demand[bracket], homes);
     brackets[bracket] = {
       bracket,
       label: BRACKET_LABEL[bracket],
       demand: demand[bracket],
-      affordableShare: share,
-      affordable,
-      takenByRicher: taken,
-      available,
-      availability: demand[bracket] > 0 ? (available / demand[bracket]) * 100 : 100,
-      short: Math.max(0, demand[bracket] - available),
+      affordableShare: affordableShare(bracket, homePrice, economy),
+      affordable: homes,
+      takenByRicher: 0,
+      available: homes,
+      availability: demand[bracket] > 0 ? (homes / demand[bracket]) * 100 : 100,
+      short: Math.max(0, demand[bracket] - homes),
       housed,
+      homes,
+      vacant: Math.max(0, homes - housed),
     };
-    freeTop = marketTop - marketHoused;
     taken += housed;
   }
 
@@ -257,6 +398,7 @@ export function housingByBracket(input: HousingInputs): HousingBrackets {
     totalDemand: population + newcomers,
     pressure: population / Math.max(1, stock),
     vacant: Math.max(0, stock - taken),
+    tiers,
     brackets,
     tightest,
   };
@@ -335,6 +477,7 @@ export function housingBracketsOf(
     unemployment: state.unemployment,
     incomeReplacement: state.incomeReplacement,
     realWage: state.realWage,
+    tiers: migration?.housingTiers ?? null,
   });
 }
 
@@ -353,6 +496,7 @@ export function housingBracketsOfMark(mark: YearMark): HousingBrackets | null {
     unemployment: mark.unemployment,
     incomeReplacement: mark.incomeReplacement,
     realWage: mark.realWage,
+    tiers: mark.housingTiers ?? null,
   });
 }
 

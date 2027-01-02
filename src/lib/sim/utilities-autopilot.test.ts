@@ -183,10 +183,15 @@ test("autopilot builds when projected cover falls below 15% spare, and not befor
   let s = rich({ ...openingState("census"), population: 90_000 });
   s = setUtilityAutopilot(s, "water", true);
   s = advance(advance(s));
-  let built = false;
+  // The first plant can start in the year the autopilot goes live (year 3), so look at every event so far,
+  // not only the current year's. (With homes strictly per bracket the city shrinks a little faster later,
+  // and the second plant that used to come around year 30 no longer comes.)
+  const startedWater = (x: Ledger) =>
+    x.events.some((e) => e.label.startsWith("Autopilot started") && e.label.includes("water"));
+  let built = startedWater(s);
   for (let i = 0; i < 40 && !built; i += 1) {
     s = advance(rich(s));
-    built = s.events.some((e) => e.year === s.year && e.label.startsWith("Autopilot started") && e.label.includes("water"));
+    built = startedWater(s);
   }
   assert.ok(built, "autopilot eventually builds a water plant");
   const started = (s.projects ?? []).filter((p) => p.kind === "water");

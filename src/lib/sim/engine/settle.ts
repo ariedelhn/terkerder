@@ -48,6 +48,7 @@ import {
   rentPain,
 } from "./environment.ts";
 import { asMigration, crowdingPenalty, housingPressure, nextMigration } from "./housing.ts";
+import { asHousingTiers, bracketDemand, deriveHousingTiers, nextHousingTiers } from "./housing-brackets.ts";
 import {
   asHousingShortYears,
   housingBracketsOf,
@@ -640,12 +641,38 @@ function settle(
     withCrews.spend.stipend / colaNow / Math.max(1, withCrews.unemployed) +
     policyDividendPaid(withCrews.spend.dividend, policies, population, colaNow) /
       Math.max(1, population);
+  // Homes per bracket (strictly per tier): reserved affordable homes built this year go to Low income,
+  // the rest of the new homes is split by demand, price and how tight each tier is.
+  const economyNow = {
+    unemployment: withCrews.unemployment,
+    incomeReplacement: support,
+    realWage: withCrews.realWage,
+  };
+  const prevTiers =
+    asHousingTiers(migration0.housingTiers, migration0.housing) ??
+    deriveHousingTiers(
+      migration0.housing,
+      migration0.socialHousing ?? 0,
+      bracketDemand(state.population, migration0.newcomers),
+    );
+  const tieredMigration = {
+    ...migration,
+    housingTiers: nextHousingTiers(
+      prevTiers,
+      migration0.housing,
+      migration.housing,
+      Math.max(0, (migration.socialHousing ?? 0) - (migration0.socialHousing ?? 0)),
+      bracketDemand(population, migration.newcomers, economyNow),
+      migration0.price ?? 100,
+    ),
+  };
   const yearHousing = housingByBracket({
     population,
-    stock: migration.housing,
-    socialHousing: migration.socialHousing ?? 0,
-    newcomers: migration.newcomers,
-    homePrice: migration.price ?? 100,
+    stock: tieredMigration.housing,
+    socialHousing: tieredMigration.socialHousing ?? 0,
+    newcomers: tieredMigration.newcomers,
+    homePrice: tieredMigration.price ?? 100,
+    tiers: tieredMigration.housingTiers,
     unemployment: withCrews.unemployment,
     incomeReplacement: support,
     realWage: withCrews.realWage,
@@ -653,7 +680,7 @@ function settle(
   const housingShortYears = nextHousingShortYears(yearHousing, migration.housingShortYears);
   const cultureAfter = cultureLapsed ? { mode: "off" as const, years: 0 } : cultureNow;
   const finalMigration = {
-    ...migration,
+    ...tieredMigration,
     housingShortYears,
     retrainBuilt: retrainBuiltBefore || Boolean(policies.retrain),
     cultureMode: cultureAfter.mode,

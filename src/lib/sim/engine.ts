@@ -241,6 +241,10 @@ export {
   bracketHeadcount,
   affordableShare,
   housingByBracket,
+  deriveHousingTiers,
+  bracketDemand,
+  nextHousingTiers,
+  tierPriceTilt,
   emptyHousingShortYears,
   asHousingShortYears,
   nextHousingShortYears,
@@ -252,6 +256,7 @@ export {
   type BracketHousing,
   type HousingBrackets,
   type HousingInputs,
+  type HousingTiers,
   type HousingShortageImpact,
 } from "./engine/housing-brackets.ts";
 export {

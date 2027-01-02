@@ -37,10 +37,8 @@ test("availability rows cap the plotted value but keep the real figure", () => {
       assert.equal(plotted, Math.min(actual, HOUSING_AVAIL_CAP));
     }
   }
-  assert.ok(
-    rows.some((row) => row.richActual > HOUSING_AVAIL_CAP),
-    "wealthy availability should exceed the cap",
-  );
+  // Strictly per bracket, high-income homes are only the high-income tier, so the old ~1000% is gone.
+  assert.ok(rows.every((row) => row.richActual < HOUSING_AVAIL_CAP));
   assert.equal(capAvailability(1026), HOUSING_AVAIL_CAP);
   assert.equal(capAvailability(96.4), 96.4);
   assert.equal(capAvailability(Number.NaN), 0);

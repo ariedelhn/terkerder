@@ -644,15 +644,23 @@ function buildLever(ledger: Ledger, housing: HousingBrackets): string {
   const price = housing.homePrice;
   const poor = housing.brackets.poor;
   const middle = housing.brackets.middle;
-  const affordabilityBinds =
-    spare && price > 100 && (poor.affordableShare < 0.999 || middle.affordableShare < 0.999) &&
-    (poor.short > 0 || middle.short > 0 || poor.availability < 100 || middle.availability < 100);
+  // Strictly per bracket: a bracket can be short while other brackets' homes stand empty.
+  const shortBrackets = (["poor", "middle", "rich"] as const).filter((b) => housing.brackets[b].short > 0);
+  const emptyElsewhere = (["poor", "middle", "rich"] as const)
+    .filter((b) => housing.brackets[b].short <= 0)
+    .reduce((sum, b) => sum + housing.brackets[b].vacant, 0);
+  const affordabilityBinds = shortBrackets.length > 0 && emptyElsewhere > 0;
 
   if (affordabilityBinds) {
     const stipend = ledger.policies.stipend
       ? "The stipend is already on and lifts what low-income households can afford."
       : "Turning on the stipend lifts low-income purchasing power, and city home building reserves half its new homes for low-income households.";
-    return `Homes are not the shortage: the city has homes for ${people(housing.stock)} people and ${people(housing.population)} live here. Prices are: at a home price index of ${priceText(price)}, low-income households can afford ${avail(poor.affordableShare * 100)} of market homes. ${stipend}`;
+    const names = shortBrackets.map((b) => BRACKET_LABEL[b].toLowerCase()).join(" and ");
+    const lowShort = shortBrackets.includes("poor");
+    const help = lowShort
+      ? 'City home building reserves half its new homes for low-income households.'
+      : "Private builders follow demand, but they lean toward the higher tiers while prices are high.";
+    return `The shortage is in ${names} homes: other brackets have about ${people(emptyElsewhere)} empty homes of their own kind, but each bracket only lives in its own kind of home. ${help} Home price index ${priceText(price)}.`;
   }
 
   if (program === "off") {

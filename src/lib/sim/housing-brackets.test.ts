@@ -80,56 +80,29 @@ test("surplus: every bracket is above 100% when homes are plentiful and prices a
     assert.ok(h.brackets[b].availability > 100, b);
     assert.equal(h.brackets[b].short, 0);
   }
-  assert.equal(h.tightest, "poor");
 });
 
-test("rising prices squeeze the poor first, then the middle class, then the wealthy", () => {
+test("strictly per bracket: price alone never moves households into another bracket's homes", () => {
+  const tiers = { rich: 10_300, middle: 56_650, poor: 36_050 };
   const at = (price: number) =>
-    housingByBracket({ population: 100_000, stock: 103_000, newcomers: 0, homePrice: price });
-  const base = at(100);
-  const mid = at(175);
-  const high = at(200);
-  const dear = at(340);
-  // The poor can afford fewer homes as soon as prices rise above the census.
-  assert.ok(at(120).brackets.poor.affordableShare < base.brackets.poor.affordableShare);
-  close(at(120).brackets.middle.affordableShare, 1);
-  // Poor lose ground once prices push the homes they can afford below what is left for them.
-  assert.ok(mid.brackets.poor.availability < base.brackets.poor.availability);
-  assert.ok(mid.brackets.poor.availability < 100);
-  // Middle class still has no shortage at 175, and the wealthy are untouched.
-  assert.equal(mid.brackets.middle.short, 0);
-  assert.ok(mid.brackets.middle.availability >= 100);
-  close(mid.brackets.rich.affordableShare, 1);
-  // At 200 the middle class can afford fewer homes, and slide down into cheaper ones.
-  assert.ok(high.brackets.middle.affordableShare < 1);
-  assert.ok(high.brackets.poor.availability < mid.brackets.poor.availability);
-  // The wealthy can afford every home across the whole price range (50-400), so they are squeezed last.
-  close(high.brackets.rich.affordableShare, 1);
-  close(dear.brackets.rich.affordableShare, 1);
-  close(at(400).brackets.rich.affordableShare, 1);
-  assert.equal(dear.brackets.rich.short, 0);
-  // Ordering holds: poor availability <= middle <= wealthy once prices bite.
-  for (const h of [mid, high, dear]) {
-    assert.ok(
-      h.brackets.poor.availability <= h.brackets.middle.availability,
-      `price ${h.homePrice}`,
-    );
-    assert.ok(
-      h.brackets.middle.availability <= h.brackets.rich.availability,
-      `price ${h.homePrice}`,
-    );
-    assert.equal(h.tightest, "poor");
+    housingByBracket({ population: 100_000, stock: 103_000, newcomers: 0, homePrice: price, tiers });
+  for (const price of [100, 175, 260, 400]) {
+    const h = at(price);
+    for (const b of ["rich", "middle", "poor"] as const) {
+      assert.equal(h.brackets[b].available, tiers[b], b + " only has its own homes");
+      assert.equal(h.brackets[b].takenByRicher, 0);
+    }
   }
 });
 
-test("a tight stock squeezes the poor before the middle class", () => {
+test("a tight stock split by demand leaves every bracket short, with no spillover from richer brackets", () => {
   const h = housingByBracket({ population: 100_000, stock: 90_000, newcomers: 0, homePrice: 100 });
   assert.ok(h.pressure > 1);
-  assert.ok(h.brackets.rich.short === 0);
-  assert.ok(h.brackets.middle.short === 0);
-  assert.ok(h.brackets.poor.short > 0);
-  assert.ok(h.brackets.poor.availability < 90);
-  assert.equal(h.tightest, "poor");
+  for (const b of ["rich", "middle", "poor"] as const) {
+    assert.ok(h.brackets[b].short > 0, b);
+    assert.ok(h.brackets[b].availability < 100, b);
+  }
+  assert.equal(h.tiers.rich + h.tiers.middle + h.tiers.poor, h.stock);
 });
 
 test("newcomers still settling add to poor demand", () => {
@@ -281,11 +254,12 @@ test("city home building reserves 50% of new homes for low-income households and
     newcomers: 0,
     homePrice: 260,
   });
-  assert.ok(withoutSocial.brackets.poor.short > 0, "high prices create a low-income shortage without reserved units");
+  // Same stock, but reserved affordable homes are Low-income homes, so Low income gets more of it.
   assert.ok(
-    withSocial.brackets.poor.short < withoutSocial.brackets.poor.short,
-    "reserved socialHousing directly relieves low-income shortage even at high market prices",
+    withSocial.brackets.poor.homes > withoutSocial.brackets.poor.homes,
+    "reserved socialHousing adds low-income homes",
   );
+  assert.ok(withSocial.brackets.rich.homes < withoutSocial.brackets.rich.homes);
   close(
     withSocial.brackets.rich.housed +
       withSocial.brackets.middle.housed +
@@ -352,4 +326,70 @@ test("old saves without socialHousing or housingShortYears load and advance clea
   const next = advance(revived!);
   assert.ok(Number.isFinite(next.stability));
   assert.equal(next.migration.socialHousing, 0);
+});
+
+test("strict tiers: Housed % drops below 100% when a bracket's own homes are short, and stays 100% when supply is ample", () => {
+  const ample = housingByBracket({
+    population: 100_000,
+    stock: 110_000,
+    newcomers: 0,
+    homePrice: 100,
+    tiers: { rich: 11_000, middle: 60_500, poor: 38_500 },
+  });
+  for (const b of ["rich", "middle", "poor"] as const) {
+    assert.equal(ample.brackets[b].housed, ample.brackets[b].demand, b);
+    assert.equal(ample.brackets[b].short, 0, b);
+  }
+  // Low-income homes short while middle-income homes stand empty: no spillover either way.
+  const short = housingByBracket({
+    population: 100_000,
+    stock: 110_000,
+    newcomers: 0,
+    homePrice: 100,
+    tiers: { rich: 12_000, middle: 68_000, poor: 30_000 },
+  });
+  assert.ok(short.brackets.poor.housed / short.brackets.poor.demand < 0.9);
+  assert.ok(short.brackets.poor.short > 0);
+  assert.equal(short.brackets.middle.short, 0);
+  assert.ok(short.brackets.middle.vacant > 5_000, "middle-income homes stay empty");
+  assert.ok(short.brackets.rich.vacant > 0);
+});
+
+test("strict tiers: a played open-gates city shows Low income under 100% housed in the chart history", () => {
+  const s = run(12, { gates: "open" });
+  const lows = s.history.map((m) => housingBracketsOfMark(m)).filter((h) => h !== null);
+  assert.ok(
+    lows.some((h) => h!.brackets.poor.housed < h!.brackets.poor.demand * 0.99),
+    "low income dips below 100%",
+  );
+  for (const m of s.history) {
+    assert.ok(m.housingTiers, "year " + m.year + " records tiers");
+    const t = m.housingTiers!;
+    assert.equal(t.rich + t.middle + t.poor, m.housing);
+  }
+});
+
+test("strict tiers: old saves without tiers load, get tiers that add up to the stock, and advance", () => {
+  const s = run(8, { gates: "open" });
+  const old = JSON.parse(JSON.stringify(s));
+  delete old.migration.housingTiers;
+  for (const m of old.history) delete m.housingTiers;
+  const revived = reviveLedger(old);
+  assert.ok(revived);
+  const tiers = revived!.migration.housingTiers!;
+  assert.ok(tiers);
+  assert.equal(tiers.rich + tiers.middle + tiers.poor, revived!.migration.housing);
+  const next = advance(revived!);
+  const after = next.migration.housingTiers!;
+  assert.equal(after.rich + after.middle + after.poor, next.migration.housing);
+  // Old history years without tiers still chart, using tiers derived from that year's stock.
+  assert.equal(housingBracketSeries(revived!.history).length, revived!.history.filter((m) => typeof m.housing === "number").length);
+});
+
+test("strict tiers: reserved affordable homes from city building go to Low income", () => {
+  const plain = run(6);
+  const built = run(6, { homebuild: "big" });
+  const share = (s: Ledger) => s.migration.housingTiers!.poor / s.migration.housing;
+  assert.ok((built.migration.socialHousing ?? 0) > 0);
+  assert.ok(share(built) > share(plain), `${share(built)} vs ${share(plain)}`);
 });

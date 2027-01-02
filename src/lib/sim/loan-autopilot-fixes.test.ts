@@ -172,9 +172,10 @@ test("Alan's run: chronicle records loans, the cap, the debt warning and the aut
 });
 
 test("power autopilot builds one cheap solar below the floor only when cash covers it", () => {
-  // Seed 171 borrows in every low-reserve year, so cheap solar is skipped there; seed 70 has a year that does not borrow.
-  // (Before the cost of living in stage 2 step 2, seed 14 was the one with such a year; before Step 3, seed 27.)
-  const s = alanRun(70, 47);
+  // Seed 171 borrows in every low-reserve year, so cheap solar is skipped there; seed 75 has a year that does not borrow.
+  // (Before the cost of living in stage 2 step 2, seed 14 was the one with such a year; before Step 3, seed 27;
+  // before homes became strictly per bracket, seed 70.)
+  const s = alanRun(75, 47);
   assert.ok(
     s.events.some(
       (e) => e.label === "Power autopilot started 1 cheap solar farm below the reserve floor",

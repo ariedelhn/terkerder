@@ -224,6 +224,7 @@ export function snapshot(state: Ledger): YearMark {
     housing: state.migration?.housing,
     newcomers: state.migration?.newcomers,
     socialHousing: state.migration?.socialHousing,
+    housingTiers: state.migration?.housingTiers,
     // Hidden KPIs & yearly stability breakdown (roadmap #10).
     pollution: pollutionIndex({
       sectors: state.sectors,

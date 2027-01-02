@@ -215,16 +215,26 @@ test("urban planner lever: suggests home building when off, stepping up from som
   assert.match(big.tips[1]!, /public works/);
 });
 
-test("urban planner points at affordability, not supply, when homes are spare but prices are high", () => {
+test("urban planner points at the bracket that is short while other brackets have empty homes", () => {
   const city = closed();
-  const spare: Ledger = { ...city, migration: { ...city.migration, housing: Math.round(city.population * 1.02), price: 190 } };
+  const homes = Math.round(city.population * 1.1);
+  const spare: Ledger = {
+    ...city,
+    migration: {
+      ...city.migration,
+      housing: homes,
+      price: 190,
+      // Low-income homes are short; high- and middle-income homes have plenty empty.
+      housingTiers: { rich: Math.round(homes * 0.15), middle: Math.round(homes * 0.6), poor: homes - Math.round(homes * 0.15) - Math.round(homes * 0.6) - Math.round(city.population * 0.08) },
+    },
+  };
   const h = housingBracketsOf(spare);
   assert.ok(h.pressure < 1);
   assert.ok(h.brackets.poor.availability < 100, String(h.brackets.poor.availability));
   const elena = urbanPlannerAdvice(spare);
   assert.notEqual(elena.status, "calm");
-  assert.match(elena.tips[1]!, /Homes are not the shortage/);
-  assert.match(elena.tips[1]!, /stipend/i);
+  assert.match(elena.tips[1]!, /shortage is in low income homes/);
+  assert.match(elena.tips[1]!, /only lives in its own kind of home/);
 });
 
 test("urban planner tips never contain broken numbers, and reading them changes nothing", () => {

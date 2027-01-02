@@ -187,6 +187,12 @@ export type HousingHousedTableRow = {
   housed: number;
   housedPct: number;
   short: number;
+  /** Homes of this bracket's own kind. */
+  homes: number;
+  /** Empty homes of this bracket's own kind. */
+  vacant: number;
+  /** Empty homes of this bracket's own kind, % of that bracket's homes. */
+  vacantPct: number;
 };
 
 export type HousingVacancy = {
@@ -234,6 +240,9 @@ export function housingHousedTableRows(
       housed: row.housed,
       housedPct: housedPct(row),
       short: row.short,
+      homes: row.homes,
+      vacant: row.vacant,
+      vacantPct: pctOf(row.vacant, row.homes, 0),
     };
   });
 }

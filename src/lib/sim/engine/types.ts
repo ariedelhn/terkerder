@@ -103,6 +103,8 @@ export type MigrationState = {
   socialHousing?: number;
   /** Consecutive years each bracket has had a housing shortage (>1% of demand). Missing on older saves. */
   housingShortYears?: Record<Bracket, number>;
+  /** Homes of each bracket's own kind; they add up to `housing`. Missing on older saves (derived on load). */
+  housingTiers?: Record<Bracket, number>;
   /** Retraining centers have been set up (setup cost paid). Missing on older saves. */
   retrainBuilt?: boolean;
   /** Culture & Leisure program that has been running. Missing on older saves. */
@@ -582,6 +584,8 @@ export type YearMark = {
   newcomers?: number;
   /** Reserved affordable homes for low-income households. Missing on older saved years. */
   socialHousing?: number;
+  /** Homes of each bracket's own kind that year. Missing on years saved before tiers existed. */
+  housingTiers?: Record<Bracket, number>;
   /** Pollution index for this year (roadmap #10). Missing on older saved years. */
   pollution?: number;
   /** Oil plant firm output in MW for this year (roadmap #10). Missing on older saved years. */

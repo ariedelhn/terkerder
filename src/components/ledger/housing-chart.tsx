@@ -104,11 +104,12 @@ function HousingTable({ ledger }: { ledger: Ledger }) {
       </h3>
       <table className="mt-2 w-full table-fixed text-sm tabular-nums">
         <colgroup>
-          <col className="w-[28%]" />
-          <col className="w-[21%]" />
-          <col className="w-[21%]" />
-          <col className="w-[14%]" />
+          <col className="w-[24%]" />
+          <col className="w-[18%]" />
+          <col className="w-[18%]" />
+          <col className="w-[13%]" />
           <col className="w-[12%]" />
+          <col className="w-[15%]" />
         </colgroup>
         <thead>
           <tr className="text-xs text-subtle">
@@ -126,6 +127,9 @@ function HousingTable({ ledger }: { ledger: Ledger }) {
             </th>
             <th scope="col" className="pb-1 text-right font-medium">
               Short
+            </th>
+            <th scope="col" className="pb-1 text-right font-medium leading-tight">
+              Empty<br />homes
             </th>
           </tr>
         </thead>
@@ -152,6 +156,10 @@ function HousingTable({ ledger }: { ledger: Ledger }) {
               <td className={`py-1.5 text-right ${row.short > 0 ? "text-danger" : "text-subtle"}`}>
                 {row.short > 0 ? formatInt(row.short) : "–"}
               </td>
+              <td className="py-1.5 text-right text-muted-foreground">
+                {formatInt(row.vacant)}
+                <span className="block text-xs text-subtle">{formatVacancy(row.vacantPct)}</span>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -168,9 +176,10 @@ function HousingTable({ ledger }: { ledger: Ledger }) {
       </p>
       <p className="mt-2 text-xs text-subtle">
         &ldquo;Need a home&rdquo; counts households; newcomers still settling count with Low income.
-        Higher-income households pick market homes first, and city home building reserves half its new
-        homes for Low income. High-income households can afford any home, but they only live in one
-        each, so their row counts the homes they live in, not every home they could buy.
+        Each income bracket only lives in homes of its own kind: High income in high-income homes,
+        Middle income in middle-income homes, Low income in low-income (affordable) homes. Nobody moves
+        into another bracket&rsquo;s homes, so one bracket can be short while another has empty homes.
+        City home building reserves half its new homes for Low income.
       </p>
     </div>
   );
@@ -245,7 +254,7 @@ export function HousingBracketView({
       </p>
       <p className="mt-2 text-sm text-muted-foreground" data-testid="housing-bracket-note">
         {view === "housed"
-          ? "Share of households in each income bracket that have a home. 100% means everyone in that bracket is housed; below 100% means a shortage. Higher-income households pick market homes first, so Low income feels a shortage first. Empty homes are counted once for the whole city, because high-income households can afford any home but only live in one."
+          ? "Share of households in each income bracket that have a home of their own bracket’s kind. 100% means everyone in that bracket is housed; below 100% means a shortage. Each bracket only lives in its own kind of home, so one bracket can be short while another has empty homes. Low income feels a shortage first, because newcomers and people pushed down by unemployment add to Low income, and builders put up fewer low-income homes when prices are high."
           : `Households in ${housingBracketLabel(picked).toLowerCase()} with a home, against those who need one. When the colored line falls below the dashed line, that bracket is short.`}
         {tightest.housedPct < 99
           ? ` Right now ${tightest.label} households are the tightest, with ${Math.round(tightest.housedPct)}% housed.`
