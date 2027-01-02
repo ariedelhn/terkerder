@@ -171,6 +171,7 @@ export {
   crewsSummary,
   homebuildCrews,
   pendingTidalCount,
+  pendingWindCount,
   projectCapacity,
   projectSpec,
   rolloutCrews,

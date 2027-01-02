@@ -44,6 +44,8 @@ import {
   retireTarget,
   stageRoom,
   tidalCount,
+  windCount,
+  MAX_WIND,
   upkeepFactor,
   worksFactor,
   type PowerKind,
@@ -401,6 +403,7 @@ const KIND_TONE: Record<PowerKind, string> = {
   oil: "text-coral",
   solar: "text-water",
   tidal: "text-ok",
+  wind: "text-sky-300",
 };
 
 export function PowerCard({
@@ -447,7 +450,7 @@ export function PowerCard({
           <h3 className="font-sans text-lg font-semibold">Power</h3>
           <p className="text-sm text-muted-foreground">
             A shortfall cuts shifts. The city opens on imported oil. Research unlocks solar,
-            batteries, tidal, and bigger plants.
+            batteries, tidal, offshore wind, and bigger plants.
           </p>
           <p className="mt-3 text-base tabular-nums">
             Uses {formatService(look.demand, def.unit)} this year
@@ -491,7 +494,7 @@ export function PowerCard({
         <AutopilotBuildsNote id="power" />
       ) : (
       <>
-      <div className="mt-4 grid grid-cols-3 gap-2" role="tablist" aria-label="Plant type">
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist" aria-label="Plant type">
         {POWER_KINDS.map((kind) => {
           const open = kindUnlocked(energy, kind);
           const selected = pick === kind;
@@ -508,7 +511,8 @@ export function PowerCard({
               {POWER_TYPES[kind].name
                 .replace(" plant", "")
                 .replace(" farm", "")
-                .replace(" station", "")}
+                .replace(" station", "")
+                .replace("Offshore wind farm", "Offshore wind")}
               {open ? "" : " · locked"}
             </button>
           );
@@ -526,7 +530,9 @@ export function PowerCard({
         </button>
       ) : room <= 0 && !stagedHere ? (
         <p className="mt-3 text-sm text-warn">
-          The shore has room for {MAX_TIDAL} tidal stations. All are built.
+          {pick === "wind"
+            ? `The sea has room for ${MAX_WIND} offshore wind farms. All are built.`
+            : `The shore has room for ${MAX_TIDAL} tidal stations. All are built.`}
         </p>
       ) : (
         <div className="mt-3 flex flex-col gap-2">
@@ -585,6 +591,11 @@ export function PowerCard({
           {pick === "tidal" ? (
             <p className="text-sm text-subtle tabular-nums">
               {tidalCount(energy)} of {MAX_TIDAL} shore sites used.
+            </p>
+          ) : null}
+          {pick === "wind" ? (
+            <p className="text-sm text-subtle tabular-nums" data-testid="wind-sites">
+              {windCount(energy)} of {MAX_WIND} offshore sites used.
             </p>
           ) : null}
         </div>
@@ -727,7 +738,7 @@ export function ResearchList({
                     : "Fund this"}
               </button>
             ) : null}
-            {status === "done" && (item.id === "solar" || item.id === "tidal") ? (
+            {status === "done" && (item.id === "solar" || item.id === "tidal" || item.id === "wind") ? (
               <button
                 type="button"
                 className="mt-3 min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base font-semibold"

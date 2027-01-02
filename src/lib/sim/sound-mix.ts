@@ -106,7 +106,7 @@ export function zoomLevelFromShare(share: number): number {
   return 1 - smoothstep(0.045, 0.45, share);
 }
 
-const HARBOR_KINDS = new Set<StructureKind>(["ship", "containers", "warehouse", "tidal"]);
+const HARBOR_KINDS = new Set<StructureKind>(["ship", "containers", "warehouse", "tidal", "wind"]);
 const INDUSTRY_KINDS = new Set<StructureKind>([
   "factory",
   "data",

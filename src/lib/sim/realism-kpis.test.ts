@@ -42,6 +42,7 @@ test("pollution scales with oil MW per resident at constant 100% oil share and d
         oil: { crew: 0, auto: 12 },
         solar: { crew: 0, auto: 0 },
         tidal: { crew: 0, auto: 0 },
+        wind: { crew: 0, auto: 0 },
       },
     },
   };
@@ -58,6 +59,7 @@ test("pollution scales with oil MW per resident at constant 100% oil share and d
         oil: { crew: 0, auto: 0 },
         solar: { crew: 0, auto: 8 },
         tidal: { crew: 0, auto: 4 },
+        wind: { crew: 0, auto: 0 },
       },
     },
   };

@@ -1162,6 +1162,17 @@ export function drawStructure(ctx: Ctx, s: Structure, tile: MapTile, decor: Deco
       }
       break;
     }
+    case "wind": {
+      // Old offshore wind turbine art (the tidal look before the marine tidal redesign):
+      // a pale mast on a small platform; the three blades are drawn live.
+      const px = s.wx + WIND_AT[0];
+      const py = s.wy + WIND_AT[1];
+      box(ctx, px - 0.22, py - 0.22, px + 0.22, py + 0.22, 4, boxColors("#c9ced2"));
+      ctx.fillStyle = s.staged ? "#b9bfc4" : "#e9ecee";
+      const p = project(px, py);
+      ctx.fillRect(p.x - 0.9, p.y - 24, 1.8, 20);
+      break;
+    }
   }
 
   // Robots at work: a teal beacon on the roof.
@@ -1461,6 +1472,36 @@ export function drawSmoke(
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+}
+
+/** Where the single wind turbine stands inside its tile (world cells from the tile corner). */
+export const WIND_AT: readonly [number, number] = [1.5, 1.5];
+
+/** Offshore wind turbines: the old three-blade rotor, turning slowly. */
+export function drawWind(ctx: Ctx, world: IsoWorld, t: number, view: Rect | null) {
+  for (const s of world.structures) {
+    if (s.kind !== "wind" || s.staged) continue;
+    const p = project(s.wx + WIND_AT[0], s.wy + WIND_AT[1]);
+    if (
+      view &&
+      (p.x < view.x0 - 20 || p.x > view.x1 + 20 || p.y < view.y0 - 36 || p.y > view.y1 + 10)
+    )
+      continue;
+    const hub = { x: p.x + 1.2, y: p.y - 23 };
+    ctx.strokeStyle = "#f8fafa";
+    ctx.lineWidth = 1.6;
+    for (let k = 0; k < 3; k += 1) {
+      const a = t * 1.1 + (k * Math.PI * 2) / 3 + s.variant;
+      ctx.beginPath();
+      ctx.moveTo(hub.x, hub.y);
+      ctx.lineTo(hub.x + Math.cos(a) * 4.2, hub.y + Math.sin(a) * 11);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#16a085";
+    ctx.beginPath();
+    ctx.arc(hub.x, hub.y, 1.4, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 

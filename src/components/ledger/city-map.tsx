@@ -37,6 +37,7 @@ const KIND_FILL: Partial<Record<BuildingKind, string>> = {
   solar: "#27457a",
   battery: "#4f9a5c",
   tidal: "#169c94",
+  wind: "#5aa9d6",
   water: "#3a8ec0",
   waste: "#a07540",
   data: "#6a6d78",
@@ -200,6 +201,21 @@ function Icon({ tile }: { tile: MapTile }) {
       </g>
     );
   }
+  if (k === "wind") {
+    // Offshore wind turbine: mast with three blades, standing out at sea.
+    return (
+      <g>
+        <path d="M1.8 8.4 Q3.4 7.7 5 8.4 Q6.6 9.1 8.2 8.4" stroke="#d8f4f1" strokeWidth="0.45" fill="none" opacity="0.8" />
+        <rect x="4.7" y="4.2" width="0.6" height="4" fill="#eafaf8" opacity="0.95" />
+        <g fill="#eafaf8" opacity="0.95">
+          <path d="M5 4.2 L4.6 1.2 L5.4 1.2Z" />
+          <path d="M5 4.2 L7.6 5.5 L7.2 6.2Z" />
+          <path d="M5 4.2 L2.8 6.2 L2.4 5.5Z" />
+          <circle cx="5" cy="4.2" r="0.7" />
+        </g>
+      </g>
+    );
+  }
   if (k === "water") {
     return (
       <path
@@ -321,6 +337,7 @@ function summaryText(ledger: Ledger, map: ReturnType<typeof buildCityMap>): stri
     counts.oil ? `${formatInt(counts.oil)} oil` : "",
     counts.solar ? `${formatInt(counts.solar)} solar` : "",
     counts.tidal ? `${formatInt(counts.tidal)} tidal` : "",
+    counts.wind ? `${formatInt(counts.wind)} offshore wind` : "",
   ].filter(Boolean);
   const parts = [
     `Year ${ledger.year} city map`,
@@ -406,6 +423,7 @@ export function MapSummary({ ledger }: { ledger: Ledger }) {
         {map.counts.solar > 0 ? `· ${formatInt(map.counts.solar)} solar` : ""}
         {map.counts.batteries > 0 ? `· ${formatInt(map.counts.batteries)} battery banks` : ""}
         {map.counts.tidal > 0 ? `· ${formatInt(map.counts.tidal)} tidal` : ""}
+        {map.counts.wind > 0 ? ` · ${formatInt(map.counts.wind)} offshore wind` : ""}
       </p>
     </div>
   );

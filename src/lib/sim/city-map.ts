@@ -44,6 +44,7 @@ export type BuildingKind =
   | "solar"
   | "battery"
   | "tidal"
+  | "wind"
   | "water"
   | "waste"
   | "data"
@@ -103,6 +104,7 @@ export type CityMapModel = {
     oil: number;
     solar: number;
     tidal: number;
+    wind: number;
     batteries: number;
     /** True when land power units exceeded fixed yard slots and were proportionally scaled. */
     powerScaled: boolean;
@@ -261,6 +263,30 @@ const TIDAL_SLOTS: readonly Point[] = [
   [13, 15],
 ];
 
+/**
+ * Offshore wind farms stand further out to sea, past the tidal stations (x = 13),
+ * on the outer columns x = 14 and 15, clear of the pier at [14, 10]. Twice as many
+ * sites as tidal (MAX_WIND = 16). The map stays 16x16.
+ */
+const WIND_SLOTS: readonly Point[] = [
+  [15, 0],
+  [15, 2],
+  [15, 4],
+  [15, 6],
+  [15, 8],
+  [15, 10],
+  [15, 12],
+  [15, 14],
+  [14, 1],
+  [14, 3],
+  [14, 5],
+  [14, 7],
+  [14, 13],
+  [14, 15],
+  [15, 1],
+  [15, 15],
+];
+
 const PLANT_SLOTS: Record<ServiceId, readonly Point[]> = {
   power: POWER_SLOTS,
   water: WATER_SLOTS,
@@ -385,12 +411,14 @@ const POWER_LABEL: Record<PowerKind, string> = {
   oil: "Oil plant",
   solar: "Solar farm",
   tidal: "Tidal station",
+  wind: "Offshore wind farm",
 };
 
 const POWER_TILE: Record<PowerKind, BuildingKind> = {
   oil: "power",
   solar: "solar",
   tidal: "tidal",
+  wind: "wind",
 };
 
 export function machineCount(ledger: Ledger): number {
@@ -796,6 +824,7 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
     if (flags.automated && !flags.staged && kind !== "battery") automatedPlants += 1;
   };
   const putTidal = putter(TIDAL_SLOTS, "tidal");
+  const putWind = putter(WIND_SLOTS, "wind");
   const closing = energy.retire > 0 ? (energy.fleet.oil.crew > 0 ? "crew" : "auto") : null;
   const batteries = batteryTiles(energy);
   const power = works.power;
@@ -803,15 +832,18 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
 
   const stagedLandItems: { kind: PowerKind; auto: boolean }[] = [];
   const stagedTidalItems: { auto: boolean }[] = [];
+  const stagedWindItems: { auto: boolean }[] = [];
   if (power.staged > 0) {
     for (let i = 0; i < power.staged; i += 1) {
       if (energy.stagedKind === "tidal") stagedTidalItems.push({ auto: power.stagedAuto });
+      else if (energy.stagedKind === "wind") stagedWindItems.push({ auto: power.stagedAuto });
       else stagedLandItems.push({ kind: energy.stagedKind, auto: power.stagedAuto });
     }
   }
   for (const p of inFlightPower) {
     const kind = p.powerKind ?? "oil";
     if (kind === "tidal") stagedTidalItems.push({ auto: p.auto });
+    else if (kind === "wind") stagedWindItems.push({ auto: p.auto });
     else stagedLandItems.push({ kind, auto: p.auto });
   }
 
@@ -916,6 +948,29 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
         `Tidal station · under construction${item.auto ? " · automated" : ""}`,
       );
     }
+  }
+
+  const windFleet = energy.fleet.wind ?? { crew: 0, auto: 0 };
+  const windTotal = windFleet.crew + windFleet.auto + stagedWindItems.length;
+  const windScaled = windTotal > WIND_SLOTS.length;
+  const [wCrew, wAuto, wStaged] = windScaled
+    ? (allocateProportional(
+        [windFleet.crew, windFleet.auto, stagedWindItems.length],
+        WIND_SLOTS.length,
+        true,
+      ) as [number, number, number])
+    : [windFleet.crew, windFleet.auto, stagedWindItems.length];
+  const windNote = (n: number) => (windScaled ? ` (${n} city-wide)` : "");
+  for (let i = 0; i < wCrew; i += 1)
+    putWind({ automated: false, staged: false }, `Offshore wind farm · staffed${windNote(windFleet.crew)}`);
+  for (let i = 0; i < wAuto; i += 1)
+    putWind({ automated: true, staged: false }, `Offshore wind farm · automated${windNote(windFleet.auto)}`);
+  for (let i = 0; i < wStaged; i += 1) {
+    const item = stagedWindItems[i % stagedWindItems.length]!;
+    putWind(
+      { automated: item.auto, staged: true },
+      `Offshore wind farm · under construction${item.auto ? " · automated" : ""}`,
+    );
   }
 
   for (const id of ["water", "waste"] as const) {
@@ -1095,6 +1150,7 @@ export function buildCityMap(ledger: Ledger): CityMapModel {
       oil: energy.fleet.oil.crew + energy.fleet.oil.auto,
       solar: energy.fleet.solar.crew + energy.fleet.solar.auto,
       tidal: energy.fleet.tidal.crew + energy.fleet.tidal.auto,
+      wind: windFleet.crew + windFleet.auto,
       batteries,
       powerScaled,
     },
@@ -1106,6 +1162,7 @@ export const MAP_LAYOUT = {
   shopLots: SHOP_LOTS.length,
   powerSlots: POWER_SLOTS.length,
   tidalSlots: TIDAL_SLOTS.length,
+  windSlots: WIND_SLOTS.length,
   waterSlots: WATER_SLOTS.length,
   wasteSlots: WASTE_SLOTS.length,
   dataSlots: DATA_SLOTS.length,

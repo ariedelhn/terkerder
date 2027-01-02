@@ -194,6 +194,7 @@ test("energy yard scales proportionally once land power units exceed the 25 fixe
         oil: { crew: 12, auto: 4 },
         solar: { crew: 8, auto: 16 },
         tidal: { crew: 3, auto: 5 },
+        wind: { crew: 0, auto: 0 },
       },
     },
     works: {

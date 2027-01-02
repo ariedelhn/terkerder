@@ -10,6 +10,7 @@
 
 import {
   MAX_TIDAL,
+  MAX_WIND,
   POWER_TYPES,
   kindUnlocked,
   oilCount,
@@ -19,6 +20,7 @@ import {
   retireTarget,
   solarCount,
   tidalCount,
+  windCount,
   worksFactor,
   type EnergyState,
   type PowerKind,
@@ -266,7 +268,7 @@ export type AutopilotPlan = {
 };
 
 /** Clean-power research path funded by power autopilot when no research is active. */
-const AUTOPILOT_RESEARCH_ORDER: readonly ResearchId[] = ["solar", "upkeep", "tidal", "batteries"];
+const AUTOPILOT_RESEARCH_ORDER: readonly ResearchId[] = ["solar", "upkeep", "tidal", "batteries", "wind"];
 
 /**
  * Pick the next clean-energy research project for live power autopilot.
@@ -379,6 +381,13 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
             tidalCount(e) + tidalPending < MAX_TIDAL
           ) {
             kind = "tidal";
+          } else if (
+            kindUnlocked(e, "wind") &&
+            startedThisYear("wind") < yearlyLimit("power", "wind") &&
+            windCount(e) + projects.filter((p) => p.kind === "power" && p.powerKind === "wind").length < MAX_WIND
+          ) {
+            // Once the shore is full of tidal stations, offshore wind comes before solar.
+            kind = "wind";
           } else if (kindUnlocked(e, "solar")) {
             if (startedThisYear("solar") >= yearlyLimit("power", "solar")) break;
             kind = "solar";
@@ -417,7 +426,7 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
     // without ever dropping built power cover below 100%.
     if (id === "power" && oilCount(input.energy) > 0) {
       const e = input.energy;
-      const cleanBuilt = solarCount(e) + tidalCount(e) > 0;
+      const cleanBuilt = solarCount(e) + tidalCount(e) + windCount(e) > 0;
       if (cleanBuilt && e.retire === 0) {
         const target = retireTarget(e);
         const retireMw = target ? plantMw(e, "oil", target.auto) : 0;
@@ -433,7 +442,9 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
         // Clean plants must be able to stand in for the oil plant they replace: one small solar
         // farm (18 MW firm) must not trigger closing a ~96 MW oil plant.
         const cleanMw =
-          solarCount(e) * plantMw(e, "solar", true) + tidalCount(e) * plantMw(e, "tidal", true);
+          solarCount(e) * plantMw(e, "solar", true) +
+          tidalCount(e) * plantMw(e, "tidal", true) +
+          windCount(e) * plantMw(e, "wind", true);
         if (
           retireMw > 0 &&
           peakDemand > 0 &&
@@ -458,6 +469,12 @@ export function planAutopilotBuilds(input: AutopilotPlanInput): AutopilotPlan {
             tidalCount(e) + tidalPending < MAX_TIDAL
           ) {
             cleanKind = "tidal";
+          } else if (
+            kindUnlocked(e, "wind") &&
+            startedThisYear("wind") < yearlyLimit("power", "wind") &&
+            windCount(e) + projects.filter((p) => p.kind === "power" && p.powerKind === "wind").length < MAX_WIND
+          ) {
+            cleanKind = "wind";
           } else if (
             kindUnlocked(e, "solar") &&
             startedThisYear("solar") < yearlyLimit("power", "solar")

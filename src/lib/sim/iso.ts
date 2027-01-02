@@ -46,6 +46,7 @@ export type StructureKind =
   | "solar"
   | "battery"
   | "tidal"
+  | "wind"
   | "waterworks"
   | "wasteplant"
   | "data"
@@ -444,6 +445,9 @@ export function planStructures(map: CityMapModel): Structure[] {
         break;
       case "tidal":
         out.push(make("tidal", whole, tile, index, 0, { size: 2, height: 8 }));
+        break;
+      case "wind":
+        out.push(make("wind", whole, tile, index, 0, { size: 2, height: 24 }));
         break;
       case "water":
         out.push(make("waterworks", whole, tile, index, 2, { size: 2 }));

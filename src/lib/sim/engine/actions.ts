@@ -11,6 +11,7 @@ import {
   canStageCrews,
   makeProjectId,
   pendingTidalCount,
+  pendingWindCount,
   projectSpec,
   syncWorksStaged,
 } from "./projects.ts";
@@ -85,7 +86,8 @@ export function stagePower(state: Ledger, kind: PowerKind, mode: "crew" | "auto"
   const projects = asProjects(state.projects, state.works, energy, state.techs, state.year);
   const queued = projects.filter((p) => p.kind === "power" && p.progress === 0);
   const inFlight = projects.filter((p) => !(p.kind === "power" && p.progress === 0));
-  const tidalInFlight = kind === "tidal" ? pendingTidalCount(inFlight) : 0;
+  const tidalInFlight =
+    kind === "tidal" ? pendingTidalCount(inFlight) : kind === "wind" ? pendingWindCount(inFlight) : 0;
   const room = Math.max(0, stageRoom(energy, kind) - tidalInFlight);
   const wantAuto = mode === "auto";
   const same =

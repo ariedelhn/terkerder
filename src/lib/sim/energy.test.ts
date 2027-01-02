@@ -48,7 +48,7 @@ function finite(state: Ledger): void {
 
 function withResearch(state: Ledger, done: ResearchId[]): Ledger {
   const research = { ...state.energy.research };
-  const years: Record<ResearchId, number> = { solar: 3, upkeep: 2, batteries: 3, large: 3, tidal: 4, works: 3 };
+  const years: Record<ResearchId, number> = { solar: 3, upkeep: 2, batteries: 3, large: 3, tidal: 4, wind: 0, works: 3 };
   for (const id of done) research[id] = years[id];
   return { ...state, energy: { ...state.energy, research } };
 }
@@ -112,7 +112,7 @@ test("oil fuel follows the oil price, drifts up over decades, and pushes inflati
   assert.ok(oilInflation(energy, 0.9) < 0);
   const solarOnly: EnergyState = {
     ...energy,
-    fleet: { oil: { crew: 0, auto: 0 }, solar: { crew: 6, auto: 0 }, tidal: { crew: 0, auto: 0 } },
+    fleet: { oil: { crew: 0, auto: 0 }, solar: { crew: 6, auto: 0 }, tidal: { crew: 0, auto: 0 }, wind: { crew: 0, auto: 0 } },
   };
   assert.equal(oilInflation(solarOnly, 1.5), 0, "a grid without oil ignores oil prices");
   assert.equal(fuelBill(solarOnly, 2), 0);

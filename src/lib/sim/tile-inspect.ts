@@ -216,6 +216,7 @@ export function inspectTile(tile: MapTile, map: CityMapModel, ledger: Ledger): T
     tile.kind === "solar" ||
     tile.kind === "battery" ||
     tile.kind === "tidal" ||
+    tile.kind === "wind" ||
     tile.kind === "water" ||
     tile.kind === "waste"
   ) {
@@ -233,7 +234,8 @@ export function inspectTile(tile: MapTile, map: CityMapModel, ledger: Ledger): T
       tile.kind === "power" ||
       tile.kind === "solar" ||
       tile.kind === "battery" ||
-      tile.kind === "tidal";
+      tile.kind === "tidal" ||
+      tile.kind === "wind";
 
     if (isPower) {
       const totalMw = capacityOf("power", ledger.works, energy, ledger.mega);
@@ -244,14 +246,14 @@ export function inspectTile(tile: MapTile, map: CityMapModel, ledger: Ledger): T
             ? "Solar farm"
             : tile.kind === "tidal"
               ? "Marine tidal station"
+              : tile.kind === "wind"
+                ? "Offshore wind farm"
               : "Grid battery bank";
       return {
         title: kindTitle,
-        subtitle: tile.staged
-          ? "Power yard · under construction"
-          : tile.automated
-            ? "Power yard · automated"
-            : "Power yard · staffed",
+        subtitle: `${tile.kind === "tidal" || tile.kind === "wind" ? "Offshore" : "Power yard"} · ${
+          tile.staged ? "under construction" : tile.automated ? "automated" : "staffed"
+        }`,
         badge: tile.staged ? "Building" : `Grid ${formatPct(covers.power)}`,
         tone: covers.power < 0.98 ? "danger" : tile.staged ? "warn" : "ok",
         stats: [
@@ -445,7 +447,7 @@ export function inspectTile(tile: MapTile, map: CityMapModel, ledger: Ledger): T
       tile.terrain === "river"
         ? "Freshwater channel feeding the city; traffic crosses at the bridges."
         : tile.terrain === "sea"
-          ? "Offshore zone for harbor piers and marine tidal power."
+          ? "Offshore zone for harbor piers, marine tidal power, and offshore wind farms further out."
           : "Reserved city land inside the fixed 16×16 footprint.",
   };
 }

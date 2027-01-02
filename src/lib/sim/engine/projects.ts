@@ -59,6 +59,7 @@ function baseSpec(
     const pk: PowerKind = powerKind ?? "oil";
     const cost = POWER_TYPES[pk].buildCost;
     if (pk === "solar") return { years: 1, crews: 1, cost };
+    if (pk === "wind") return { years: 2, crews: 2, cost };
     return { years: 3, crews: 3, cost };
   }
   const def = SERVICES.find((item) => item.id === kind)!;
@@ -323,6 +324,11 @@ export function constructionJobs(
 /** In-flight tidal stations currently under construction (counts toward MAX_TIDAL). */
 export function pendingTidalCount(projects: readonly BuildProject[]): number {
   return projects.filter((p) => p.kind === "power" && p.powerKind === "tidal").length;
+}
+
+/** In-flight offshore wind farms under construction (counts toward MAX_WIND). */
+export function pendingWindCount(projects: readonly BuildProject[]): number {
+  return projects.filter((p) => p.kind === "power" && p.powerKind === "wind").length;
 }
 
 /** Capacity of in-flight projects for a utility service. Pass `withinYears` to count only projects finishing within that window. */

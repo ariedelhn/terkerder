@@ -309,6 +309,7 @@ test("proportional map structures carry income brackets, render civic buildings,
         oil: { crew: 10, auto: 10 },
         solar: { crew: 10, auto: 30 },
         tidal: { crew: 4, auto: 4 },
+        wind: { crew: 0, auto: 0 },
       },
     },
   };

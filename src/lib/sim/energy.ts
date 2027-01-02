@@ -6,11 +6,11 @@
  * upkeep. Money here is in census coins; the engine scales it by the price index.
  */
 
-export type PowerKind = "oil" | "solar" | "tidal";
-export const POWER_KINDS: readonly PowerKind[] = ["oil", "solar", "tidal"];
+export type PowerKind = "oil" | "solar" | "tidal" | "wind";
+export const POWER_KINDS: readonly PowerKind[] = ["oil", "solar", "tidal", "wind"];
 
-export type ResearchId = "solar" | "upkeep" | "batteries" | "tidal" | "large" | "works";
-export const RESEARCH_IDS: readonly ResearchId[] = ["solar", "upkeep", "batteries", "tidal", "large", "works"];
+export type ResearchId = "solar" | "upkeep" | "batteries" | "tidal" | "wind" | "large" | "works";
+export const RESEARCH_IDS: readonly ResearchId[] = ["solar", "upkeep", "batteries", "tidal", "large", "works", "wind"];
 
 export type FleetCount = { crew: number; auto: number };
 export type Fleet = Record<PowerKind, FleetCount>;
@@ -43,6 +43,13 @@ export const SOLAR_FIRM_BATTERY = 0.85;
 export const BATTERY_UPKEEP = 300_000;
 export const SOLAR_PER_BATTERY_TILE = 3;
 export const MAX_TIDAL = 8;
+/** Offshore wind sits further out to sea than the tidal stations: twice as many sites. */
+export const MAX_WIND = 16;
+/** Wind counts for this share of its nameplate (wind comes and goes), and more with grid batteries. */
+export const WIND_FIRM = 0.7;
+export const WIND_FIRM_BATTERY = 0.9;
+/** Extra battery upkeep per offshore wind farm once batteries are researched (less than solar needs). */
+export const WIND_BATTERY_UPKEEP = 150_000;
 /** Large plants: oil and tidal output up, oil fuel up by less. */
 export const LARGE_OUTPUT = 1.45;
 export const LARGE_FUEL = 1.15;
@@ -129,6 +136,20 @@ export const POWER_TYPES: Record<PowerKind, PowerType> = {
     needs: "tidal",
     detail: "Turbines in the harbor current. Expensive to build, steady, and no fuel. The shore has room for eight.",
   },
+  wind: {
+    id: "wind",
+    name: "Offshore wind farm",
+    plural: "offshore wind farms",
+    mw: 72,
+    buildCost: 84_000_000,
+    upkeep: 1_600_000,
+    fuel: 0,
+    crew: 14,
+    maxStage: 2,
+    needs: "wind",
+    detail:
+      "Tall turbines out at sea, past the tidal stations. No fuel. Wind comes and goes, so a farm counts for 70% of its turbines, or 90% with grid batteries. Up to two a year; the sea has room for sixteen.",
+  },
 };
 
 export type ResearchDef = {
@@ -165,7 +186,16 @@ export const RESEARCH: readonly ResearchDef[] = [
     years: 3,
     cost: 8_000_000,
     needs: "solar",
-    unlocks: "Battery banks store solar. Each farm counts for 85% of its panels instead of 50%.",
+    unlocks: "Battery banks store solar and wind. Each solar farm counts for 85% of its panels instead of 50%, and each offshore wind farm for 90% instead of 70%.",
+  },
+  {
+    id: "wind",
+    name: "Offshore wind",
+    years: 3,
+    cost: 8_000_000,
+    needs: "tidal",
+    unlocks:
+      "Build offshore wind farms past the tidal stations: no fuel, up to two a year, sixteen sites. Each counts for 70% of its turbines, or 90% with grid batteries.",
   },
   {
     id: "large",
@@ -173,7 +203,7 @@ export const RESEARCH: readonly ResearchDef[] = [
     years: 3,
     cost: 9_000_000,
     needs: "upkeep",
-    unlocks: "Bigger turbines. Oil and tidal plants make 45% more power, so you build less often.",
+    unlocks: "Bigger turbines. Oil, tidal, and offshore wind plants make 45% more power, so you build less often.",
   },
   {
     id: "tidal",
@@ -210,7 +240,7 @@ function count(value: unknown): number {
 }
 
 export function blankResearch(): Record<ResearchId, number> {
-  return { solar: 0, upkeep: 0, batteries: 0, tidal: 0, large: 0, works: 0 };
+  return { solar: 0, upkeep: 0, batteries: 0, tidal: 0, wind: 0, large: 0, works: 0 };
 }
 
 export function freshEnergy(oilCrew = 4, oilAuto = 0, oilSeed = DEFAULT_OIL_SEED): EnergyState {
@@ -219,6 +249,7 @@ export function freshEnergy(oilCrew = 4, oilAuto = 0, oilSeed = DEFAULT_OIL_SEED
       oil: { crew: oilCrew, auto: oilAuto },
       solar: { crew: 0, auto: 0 },
       tidal: { crew: 0, auto: 0 },
+      wind: { crew: 0, auto: 0 },
     },
     stagedKind: "oil",
     research: blankResearch(),
@@ -267,7 +298,7 @@ export function asEnergy(raw: unknown, power: { plants: number; auto: number }):
       fleet.oil = { ...fleet.oil, [key]: fleet.oil[key] + (want - have) };
       have = want;
     }
-    for (const kind of ["oil", "solar", "tidal"] as const) {
+    for (const kind of ["oil", "solar", "tidal", "wind"] as const) {
       if (have <= want) break;
       const take = Math.min(fleet[kind][key], have - want);
       fleet[kind] = { ...fleet[kind], [key]: fleet[kind][key] - take };
@@ -313,7 +344,8 @@ export function kindUnlocked(energy: EnergyState, kind: PowerKind): boolean {
 export function plantMw(energy: EnergyState, kind: PowerKind, auto: boolean): number {
   let mw = POWER_TYPES[kind].mw;
   if (kind === "solar") mw *= researchDone(energy, "batteries") ? SOLAR_FIRM_BATTERY : SOLAR_FIRM;
-  if ((kind === "oil" || kind === "tidal") && researchDone(energy, "large")) mw *= LARGE_OUTPUT;
+  if (kind === "wind") mw *= researchDone(energy, "batteries") ? WIND_FIRM_BATTERY : WIND_FIRM;
+  if ((kind === "oil" || kind === "tidal" || kind === "wind") && researchDone(energy, "large")) mw *= LARGE_OUTPUT;
   if (auto) mw *= AUTO_POWER_BOOST;
   return mw;
 }
@@ -353,6 +385,7 @@ export function worksFactor(energy: EnergyState | null | undefined): number {
 export function plantUpkeep(energy: EnergyState, kind: PowerKind, auto: boolean): number {
   let cost = POWER_TYPES[kind].upkeep * (auto ? AUTO_UPKEEP_SHARE : 1);
   if (kind === "solar" && researchDone(energy, "batteries")) cost += BATTERY_UPKEEP;
+  if (kind === "wind" && researchDone(energy, "batteries")) cost += WIND_BATTERY_UPKEEP;
   return cost * upkeepFactor(energy);
 }
 
@@ -465,6 +498,10 @@ export function tidalCount(energy: EnergyState): number {
   return energy.fleet.tidal.crew + energy.fleet.tidal.auto;
 }
 
+export function windCount(energy: EnergyState): number {
+  return energy.fleet.wind.crew + energy.fleet.wind.auto;
+}
+
 export function solarCount(energy: EnergyState): number {
   return energy.fleet.solar.crew + energy.fleet.solar.auto;
 }
@@ -473,6 +510,7 @@ export function solarCount(energy: EnergyState): number {
 export function stageRoom(energy: EnergyState, kind: PowerKind): number {
   if (!kindUnlocked(energy, kind)) return 0;
   if (kind === "tidal") return Math.max(0, Math.min(POWER_TYPES.tidal.maxStage, MAX_TIDAL - tidalCount(energy)));
+  if (kind === "wind") return Math.max(0, Math.min(POWER_TYPES.wind.maxStage, MAX_WIND - windCount(energy)));
   return POWER_TYPES[kind].maxStage;
 }
 

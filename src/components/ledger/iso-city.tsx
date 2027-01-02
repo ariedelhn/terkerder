@@ -40,6 +40,7 @@ import {
   drawSmoke,
   drawStructures,
   drawTidal,
+  drawWind,
   drawWalkers,
   drawWater,
   streetlights,
@@ -67,6 +68,7 @@ const MINI_FILL: Partial<Record<MapTile["kind"], string>> = {
   solar: "#27457a",
   battery: "#4f9a5c",
   tidal: "#169c94",
+  wind: "#5aa9d6",
   water: "#3a8ec0",
   waste: "#a07540",
   data: "#8a8f96",
@@ -384,6 +386,7 @@ export function IsoCity({
         applyView(ctx!, view);
       }
       drawTidal(ctx!, s.world, tm, rect);
+      drawWind(ctx!, s.world, tm, rect);
       drawFountains(ctx!, s.world, tm, rect, s.state.waterShort);
       drawBoats(ctx!, s.world, tm, rect);
       drawSmoke(ctx!, wc.decor.emitters, tm, s.state.pollution, rect);
