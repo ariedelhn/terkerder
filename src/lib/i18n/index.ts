@@ -123,21 +123,83 @@ export function windowTitle(id: string, fallback: string, lang: Lang = current):
 
 import { PHRASES_ES } from "./phrases.ts";
 
-/**
- * Translate a panel phrase given as English text (labels from option tables,
- * shared controls). Tries the whole text, then each " · "-separated part.
- * Unknown text is returned unchanged, so numbers and dynamic text stay as is.
- */
-export function tr(text: string, lang: Lang = current): string {
-  if (lang !== "es" || typeof text !== "string") return text;
+type PhraseTemplate = { re: RegExp; out: string; names: string[]; literals: number };
+let templates: PhraseTemplate[] | null = null;
+
+function escapeRe(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function phraseTemplates(): PhraseTemplate[] {
+  if (templates) return templates;
+  templates = [];
+  for (const [key, out] of Object.entries(PHRASES_ES)) {
+    if (!/\{\w+\}/.test(key)) continue;
+    const names: string[] = [];
+    let re = "";
+    let literals = 0;
+    for (const part of key.split(/(\{\w+\})/)) {
+      const m = /^\{(\w+)\}$/.exec(part);
+      if (m) {
+        names.push(m[1]!);
+        re += "(.+?)";
+      } else {
+        re += escapeRe(part);
+        literals += part.length;
+      }
+    }
+    templates.push({ re: new RegExp("^" + re + "$", "s"), out, names, literals });
+  }
+  // Prefer the most specific template (most literal text) when several match.
+  templates.sort((a, b) => b.literals - a.literals);
+  return templates;
+}
+
+const NUMERIC = /^[\s+\-−]?[\d.,]+\s*[%×x]?$/;
+
+/** Translate one English phrase: exact match, then {placeholder} templates. */
+function trOne(text: string, depth: number): string | null {
   const hit = PHRASES_ES[text];
+  if (hit) return hit;
+  if (depth > 3) return null;
+  for (const tpl of phraseTemplates()) {
+    const m = tpl.re.exec(text);
+    if (!m) continue;
+    // A placeholder never swallows a " · " separator; those strings are split below.
+    if (tpl.names.some((_, i) => m[i + 1]!.includes(" · "))) continue;
+    const vals: Record<string, string> = {};
+    tpl.names.forEach((name, i) => {
+      const raw = m[i + 1]!;
+      vals[name] = NUMERIC.test(raw) ? raw : (trEs(raw, depth + 1) ?? raw);
+    });
+    return tpl.out.replace(/\{(\w+)\}/g, (all, name: string) =>
+      Object.prototype.hasOwnProperty.call(vals, name) ? vals[name]! : all,
+    );
+  }
+  return null;
+}
+
+function trEs(text: string, depth = 0): string | null {
+  const hit = trOne(text, depth);
   if (hit) return hit;
   if (text.includes(" · ")) {
     const parts = text.split(" · ");
-    const mapped = parts.map((p) => PHRASES_ES[p] ?? p);
+    const mapped = parts.map((p) => trOne(p, depth) ?? p);
     if (mapped.some((p, i) => p !== parts[i])) return mapped.join(" · ");
   }
-  return text;
+  return null;
+}
+
+/**
+ * Translate a panel phrase given as English text (labels from option tables,
+ * shared controls). Tries the whole text, {placeholder} templates, then each
+ * " · "-separated part. Unknown text is returned unchanged, so numbers and
+ * dynamic text stay as is. Captured placeholders are translated too when they
+ * are known phrases.
+ */
+export function tr(text: string, lang: Lang = current): string {
+  if (lang !== "es" || typeof text !== "string") return text;
+  return trEs(text) ?? text;
 }
 
 /** Hook version of tr, re-renders on language switch. */

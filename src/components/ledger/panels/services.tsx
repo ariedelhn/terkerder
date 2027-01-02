@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTr } from "@/lib/i18n";
 import { getNavTarget, type NavRequest } from "@/lib/sim/nav-targets";
 import { Zap } from "lucide-react";
 import {
@@ -93,6 +94,7 @@ export function CityList({
   onAutopilot?: (id: ServiceId, choice: UtilityAutoChoice) => void;
   navRequest?: NavRequest | null;
 }) {
+  const tr = useTr();
   const loans = ledger.loans ?? [];
   const nextRate = nextLoanRate(loans.length);
   const crews = crewsSummary(ledger);
@@ -104,10 +106,12 @@ export function CityList({
       {onAutopilot ? <UtilitiesAutopilotCard ledger={ledger} onChoice={onAutopilot} /> : null}
       <ProjectsList ledger={ledger} onCancel={onCancelProject} />
       <p className="text-sm text-muted-foreground" data-testid="crime">
-        Crime is {ledger.crime}.
-        {ledger.protest
-          ? " A protest is on. Firms are leaving."
-          : " It climbs when people are out of work or a service runs short."}
+        {tr(`Crime is ${ledger.crime}.`)}{" "}
+        {tr(
+          ledger.protest
+            ? "A protest is on. Firms are leaving."
+            : "It climbs when people are out of work or a service runs short.",
+        )}
       </p>
       {SERVICES.map((def) => {
         if (def.id === "power") {
@@ -140,31 +144,30 @@ export function CityList({
                 aria-hidden="true"
               />
               <div className="min-w-0 flex-1">
-                <h3 className="font-sans text-lg font-semibold">{def.name}</h3>
-                <p className="text-sm text-muted-foreground">{def.detail}</p>
+                <h3 className="font-sans text-lg font-semibold">{tr(def.name)}</h3>
+                <p className="text-sm text-muted-foreground">{tr(def.detail)}</p>
                 <p className="mt-3 text-base tabular-nums">
-                  Uses {formatService(look.demand, def.unit)} this year
+                  {tr(`Uses ${formatService(look.demand, def.unit)} this year`)}
                 </p>
                 <p className="text-sm text-muted-foreground tabular-nums">
-                  {Math.round(used * 100)}% of {formatService(look.capacity, def.unit)} built
+                  {tr(`${Math.round(used * 100)}% of ${formatService(look.capacity, def.unit)} built`)}
                 </p>
                 <p
                   className={`mt-2 text-base font-semibold tabular-nums ${nextPct < 100 ? "text-warn" : "text-foreground"}`}
                 >
-                  Next year {formatService(look.nextDemand, def.unit)} · {nextPct}% covered
+                  {tr(`Next year ${formatService(look.nextDemand, def.unit)} · ${nextPct}% covered`)}
                 </p>
                 {incoming ? (
                   <p className="mt-1 text-sm font-medium text-accent" data-testid={`incoming-${def.id}`}>
-                    {incoming}
+                    {tr(incoming)}
                   </p>
                 ) : null}
                 <p className="text-sm text-subtle tabular-nums">
-                  {plantJobs(def.id, plant)} government jobs · {plant.plants} staffed ·{" "}
-                  {plant.auto ?? 0} automated
-                  {plant.staged > 0 ? " · one plant staged" : ""}
+                  {tr(`${plantJobs(def.id, plant)} government jobs`)} · {tr(`${plant.plants} staffed`)} ·{" "}
+                  {tr(`${plant.auto ?? 0} automated`)}
+                  {plant.staged > 0 ? " · " + tr("one plant staged") : ""}
                   {" · "}
-                  {formatMarks(serviceBill(ledger.works, ledger.energy)[def.id])} crypto coins a
-                  year
+                  {tr(`${formatMarks(serviceBill(ledger.works, ledger.energy)[def.id])} crypto coins a year`)}
                 </p>
               </div>
             </div>
@@ -198,22 +201,22 @@ export function CityList({
                   >
                     <span className="text-base font-semibold">
                       {active
-                        ? `${auto ? "Automated" : "Staffed"} plant queued · tap to cancel`
-                        : `${auto ? "Automated" : "Staffed"} · ${auto ? Math.round(PLANT_CREW[def.id] * 0.1) : PLANT_CREW[def.id]} jobs`}
+                        ? tr(`${auto ? "Automated" : "Staffed"} plant queued · tap to cancel`)
+                        : tr(`${auto ? "Automated" : "Staffed"} · ${auto ? Math.round(PLANT_CREW[def.id] * 0.1) : PLANT_CREW[def.id]} jobs`)}
                     </span>
                     {active ? null : (
                       <>
                         <span className="text-sm tabular-nums">
-                          {formatYears(spec.years)} · {spec.crews} crew{spec.crews === 1 ? "" : "s"}/yr ·{" "}
-                          {formatMarks(yearlyBuild)}/yr{machines ? " (½ cost)" : ""} · +
+                          {tr(formatYears(spec.years))} · {tr(`${spec.crews} crew${spec.crews === 1 ? "" : "s"}/yr`)} ·{" "}
+                          {tr(`${formatMarks(yearlyBuild)}/yr` + (machines ? " (½ cost)" : ""))} · +
                           {formatService(def.plant * worksFactor(ledger.energy), def.unit)}
                         </span>
                         <span className="text-xs text-muted-foreground tabular-nums">
-                          Upkeep {formatMarks(upkeep)}/yr
+                          {tr(`Upkeep ${formatMarks(upkeep)}/yr`)}
                           {!canFit
-                            ? " · Crews at 2× limit"
+                            ? " · " + tr("Crews at 2× limit")
                             : nextOver > 0
-                              ? ` · Pushes crews over (+${Math.min(90, Math.round(nextOver * OVERLOAD_COST_STEP * 100))}% cost)`
+                              ? " · " + tr(`Pushes crews over (+${Math.min(90, Math.round(nextOver * OVERLOAD_COST_STEP * 100))}% cost)`)
                               : ""}
                         </span>
                       </>
@@ -234,14 +237,13 @@ export function CityList({
         data-nav-target="city.megabuildings"
       >
         <div className="flex items-baseline justify-between gap-2">
-          <h3 className="font-sans text-lg font-semibold">Mega-buildings</h3>
+          <h3 className="font-sans text-lg font-semibold">{tr("Mega-buildings")}</h3>
           <span className="text-xs text-muted-foreground">
-            {megaSpec("arcology", ledger.techs).years < MEGA_DEFS.arcology.years ? "Site machines: ½ cost & time" : "Fixed map slots"}
+            {tr(megaSpec("arcology", ledger.techs).years < MEGA_DEFS.arcology.years ? "Site machines: ½ cost & time" : "Fixed map slots")}
           </span>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Late-game landmarks built on existing city slots. Heavy on Build crews and yearly upkeep,
-          with real trade-offs.
+          {tr("Late-game landmarks built on existing city slots. Heavy on Build crews and yearly upkeep, with real trade-offs.")}
         </p>
         <div className="mt-4 flex flex-col gap-3">
           {MEGA_IDS.map((id) => {
@@ -264,23 +266,23 @@ export function CityList({
                 data-nav-target={`city.mega.${id}`}
               >
                 <div className="flex items-baseline justify-between gap-2">
-                  <p className="text-base font-semibold">{def.name}</p>
+                  <p className="text-base font-semibold">{tr(def.name)}</p>
                   <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                    {built}/{def.cap} built · {def.footprint}
+                    {tr(`${built}/${def.cap} built`)} · {tr(def.footprint)}
                   </span>
                 </div>
-                <p className="mt-1 text-sm text-foreground">{def.benefit}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{def.tradeOff}</p>
+                <p className="mt-1 text-sm text-foreground">{tr(def.benefit)}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{tr(def.tradeOff)}</p>
                 <p className="mt-2 text-xs text-muted-foreground tabular-nums">
-                  {formatMarks(spec.totalCost)} · {spec.years} yr{spec.years === 1 ? "" : "s"} ·{" "}
-                  {spec.crews} crews/yr · Upkeep {formatMarks(def.upkeep)}/yr
-                  {def.powerDrawMw > 0 ? ` · ${def.powerDrawMw} MW draw` : ""}
+                  {formatMarks(spec.totalCost)} · {tr(`${spec.years} yr${spec.years === 1 ? "" : "s"}`)} ·{" "}
+                  {tr(`${spec.crews} crews/yr`)} · {tr(`Upkeep ${formatMarks(def.upkeep)}/yr`)}
+                  {def.powerDrawMw > 0 ? " · " + tr(`${def.powerDrawMw} MW draw`) : ""}
                 </p>
                 {inFlight ? (
                   <div className="mt-3">
                     <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
                       <span>
-                        Under construction · {inFlight.progress.toFixed(1)} / {inFlight.years} yrs
+                        {tr(`Under construction · ${inFlight.progress.toFixed(1)} / ${inFlight.years} yrs`)}
                       </span>
                       {onCancelMega ? (
                         <button
@@ -289,7 +291,7 @@ export function CityList({
                           data-testid={"mega-cancel-" + id}
                           onClick={() => onCancelMega(id)}
                         >
-                          Cancel
+                          {tr("Cancel")}
                         </button>
                       ) : null}
                     </div>
@@ -316,14 +318,14 @@ export function CityList({
                     }
                   >
                     {atCap
-                      ? "Built (max reached)"
+                      ? tr("Built (max reached)")
                       : !unlock.unlocked
-                        ? `Locked · ${unlock.reason}`
+                        ? tr(`Locked · ${unlock.reason}`)
                         : paused
-                          ? "Paused during austerity"
+                          ? tr("Paused during austerity")
                           : !canFit
-                            ? "Crews at 2× limit"
-                            : `Build ${def.name} · ${formatMarks(spec.totalCost)}`}
+                            ? tr("Crews at 2× limit")
+                            : tr(`Build ${def.name} · ${formatMarks(spec.totalCost)}`)}
                   </button>
                 )}
               </div>
@@ -333,26 +335,24 @@ export function CityList({
       </article>
 
       <article className="rounded-xl border border-border bg-card px-4 py-4" data-nav-target="city.loans">
-        <h3 className="font-sans text-lg font-semibold">Loans</h3>
+        <h3 className="font-sans text-lg font-semibold">{tr("Loans")}</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          Each loan is {formatMarks(LOAN_SIZE)} crypto coins for {LOAN_TERM} years. The yearly bill
-          pays interest and principal, so the balance falls. Early years are heavier on interest. A
-          lump payment cuts the interest left.
+          {tr(`Each loan is ${formatMarks(LOAN_SIZE)} crypto coins for ${LOAN_TERM} years. The yearly bill pays interest and principal, so the balance falls. Early years are heavier on interest. A lump payment cuts the interest left.`)}
         </p>
         <p className="mt-3 font-sans text-2xl font-semibold tabular-nums">
           {formatMarks(ledger.debt)}
         </p>
         <p className="text-sm text-subtle">
-          {loans.length === 0 ? "No loans" : `${loans.length} open`}
-          {" · next loan "}
-          {(nextRate * 100).toFixed(1)}%
+          {loans.length === 0 ? tr("No loans") : tr(`${loans.length} open`)}
+          {" · "}
+          {tr(`next loan ${(nextRate * 100).toFixed(1)}%`)}
         </p>
         <button
           type="button"
           className="mt-4 min-h-14 w-full rounded-xl bg-accent px-3 text-base font-semibold text-accent-foreground"
           onClick={onBorrow}
         >
-          Borrow {formatMarks(LOAN_SIZE)} · {(nextRate * 100).toFixed(1)}%
+          {tr(`Borrow ${formatMarks(LOAN_SIZE)} · ${(nextRate * 100).toFixed(1)}%`)}
         </button>
         <div className="mt-4 flex flex-col gap-3">
           {loans.map((loan) => {
@@ -363,17 +363,16 @@ export function CityList({
             return (
               <article key={loan.id} className="rounded-xl border border-border px-3 py-3">
                 <p className="text-lg font-semibold">
-                  Loan {loan.name} · {(loan.rate * 100).toFixed(1)}%
+                  {tr(`Loan ${loan.name} · ${(loan.rate * 100).toFixed(1)}%`)}
                 </p>
                 <p className="text-sm text-muted-foreground tabular-nums">
-                  Year {loan.paid + 1} of {loan.term} · balance {formatMarks(loan.balance)}
+                  {tr(`Year ${loan.paid + 1} of ${loan.term}`)} · {tr(`balance ${formatMarks(loan.balance)}`)}
                 </p>
                 <p className="mt-2 text-base tabular-nums">
-                  This year {formatMarks(due.interest)} interest · {formatMarks(due.principal)}{" "}
-                  principal
+                  {tr(`This year ${formatMarks(due.interest)} interest`)} · {tr(`${formatMarks(due.principal)} principal`)}
                 </p>
                 <p className="text-sm text-subtle tabular-nums">
-                  Interest left on the schedule {formatMarks(left)}
+                  {tr(`Interest left on the schedule ${formatMarks(left)}`)}
                 </p>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   {chips.map((amount) => (
@@ -384,7 +383,7 @@ export function CityList({
                       disabled={cash < amount || loan.balance < amount}
                       onClick={() => onPrepay(loan.id, amount)}
                     >
-                      Pay {formatMarks(amount)}
+                      {tr(`Pay ${formatMarks(amount)}`)}
                     </button>
                   ))}
                   <button
@@ -393,7 +392,7 @@ export function CityList({
                     disabled={cash < loan.balance}
                     onClick={() => onPrepay(loan.id, loan.balance)}
                   >
-                    Pay off
+                    {tr("Pay off")}
                   </button>
                 </div>
               </article>
@@ -425,6 +424,7 @@ export function PowerCard({
   onOpenResearch: () => void;
   navRequest?: NavRequest | null;
 }) {
+  const tr = useTr();
   const energy = ledger.energy;
   const plant = ledger.works.power;
   const def = SERVICES.find((item) => item.id === "power")!;
@@ -462,25 +462,24 @@ export function PowerCard({
       <div className="flex items-start gap-3">
         <Zap className="mt-1 size-6 shrink-0 text-gold" strokeWidth={1.75} aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <h3 className="font-sans text-lg font-semibold">Power</h3>
+          <h3 className="font-sans text-lg font-semibold">{tr("Power")}</h3>
           <p className="text-sm text-muted-foreground">
-            A shortfall cuts shifts. The city opens on imported oil. Research unlocks solar,
-            batteries, tidal, offshore wind, and bigger plants.
+            {tr("A shortfall cuts shifts. The city opens on imported oil. Research unlocks solar, batteries, tidal, offshore wind, and bigger plants.")}
           </p>
           <p className="mt-3 text-base tabular-nums">
-            Uses {formatService(look.demand, def.unit)} this year
+            {tr(`Uses ${formatService(look.demand, def.unit)} this year`)}
           </p>
           <p className="text-sm text-muted-foreground tabular-nums">
-            {Math.round(used * 100)}% of {formatService(look.capacity, def.unit)} built
+            {tr(`${Math.round(used * 100)}% of ${formatService(look.capacity, def.unit)} built`)}
           </p>
           <p
             className={`mt-2 text-base font-semibold tabular-nums ${nextPct < 100 ? "text-warn" : "text-foreground"}`}
           >
-            Next year {formatService(look.nextDemand, def.unit)} · {nextPct}% covered
+            {tr(`Next year ${formatService(look.nextDemand, def.unit)} · ${nextPct}% covered`)}
           </p>
           {incoming ? (
             <p className="mt-1 text-sm font-medium text-accent" data-testid="incoming-power">
-              {incoming}
+              {tr(incoming)}
             </p>
           ) : null}
           <p className="mt-2 text-sm tabular-nums" data-testid="power-mix">
@@ -488,19 +487,18 @@ export function PowerCard({
               .filter((row) => row.total > 0 || row.kind === "oil")
               .map((row) => (
                 <span key={row.kind} className={`mr-3 inline-block ${KIND_TONE[row.kind]}`}>
-                  {POWER_TYPES[row.kind].name} ×{row.total}
-                  {row.auto > 0 ? ` (${row.auto} automated)` : ""}
+                  {tr(POWER_TYPES[row.kind].name)} ×{row.total}
+                  {row.auto > 0 ? ` (${tr(`${row.auto} automated`)})` : ""}
                 </span>
               ))}
           </p>
           <p className="text-sm text-subtle tabular-nums">
-            {plantJobs("power", plant, energy)} Energy jobs ·{" "}
-            {formatMarks(serviceBill(ledger.works, energy).power * cola)} a year
-            {fuel > 0 ? `, ${formatMarks(fuel * cola)} of it imported oil` : ""}
+            {tr(`${plantJobs("power", plant, energy)} Energy jobs`)} ·{" "}
+            {tr(`${formatMarks(serviceBill(ledger.works, energy).power * cola)} a year`)}
+            {fuel > 0 ? ", " + tr(`${formatMarks(fuel * cola)} of it imported oil`) : ""}
           </p>
           <p className="text-sm text-subtle tabular-nums" data-testid="oil-price">
-            Oil price {energy.oilPrice.toFixed(2)}× the census · oil makes {Math.round(share * 100)}
-            % of the power
+            {tr(`Oil price ${energy.oilPrice.toFixed(2)}× the census`)} · {tr(`oil makes ${Math.round(share * 100)}% of the power`)}
           </p>
         </div>
       </div>
@@ -509,7 +507,7 @@ export function PowerCard({
         <AutopilotBuildsNote id="power" />
       ) : (
       <>
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist" aria-label="Plant type">
+      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist" aria-label={tr("Plant type")}>
         {POWER_KINDS.map((kind) => {
           const open = kindUnlocked(energy, kind);
           const selected = pick === kind;
@@ -524,17 +522,17 @@ export function PowerCard({
               className={`min-h-12 rounded-lg px-1 text-sm font-semibold ${selected ? "bg-accent text-accent-foreground" : "border border-border bg-background text-foreground"} ${open ? "" : "opacity-60"}`}
               onClick={() => setPick(kind)}
             >
-              {POWER_TYPES[kind].name
+              {tr(POWER_TYPES[kind].name
                 .replace(" plant", "")
                 .replace(" farm", "")
                 .replace(" station", "")
-                .replace("Offshore wind farm", "Offshore wind")}
-              {open ? "" : " · locked"}
+                .replace("Offshore wind farm", "Offshore wind"))}
+              {open ? "" : " · " + tr("locked")}
             </button>
           );
         })}
       </div>
-      <p className="mt-2 text-sm text-muted-foreground">{type.detail}</p>
+      <p className="mt-2 text-sm text-muted-foreground">{tr(type.detail)}</p>
 
       {!unlocked ? (
         <button
@@ -542,13 +540,13 @@ export function PowerCard({
           className="mt-3 min-h-14 w-full rounded-xl border border-border bg-background px-3 text-base font-semibold"
           onClick={onOpenResearch}
         >
-          Needs {researchDef(type.needs!).name} research · open Research
+          {tr(`Needs ${researchDef(type.needs!).name} research · open Research`)}
         </button>
       ) : room <= 0 && !stagedHere ? (
         <p className="mt-3 text-sm text-warn">
           {pick === "wind"
-            ? `The sea has room for ${MAX_WIND} offshore wind farms. All are built.`
-            : `The shore has room for ${MAX_TIDAL} tidal stations. All are built.`}
+            ? tr(`The sea has room for ${MAX_WIND} offshore wind farms. All are built.`)
+            : tr(`The shore has room for ${MAX_TIDAL} tidal stations. All are built.`)}
         </p>
       ) : (
         <div className="mt-3 flex flex-col gap-2">
@@ -583,21 +581,21 @@ export function PowerCard({
               >
                 <span className="text-base font-semibold">
                   {active
-                    ? `${count > 1 ? `${count} ${type.plural}` : type.name} queued${auto ? " · automated" : ""} · ${more ? "tap to add one" : "tap to cancel"}`
-                    : `${auto ? "Automated" : "Staffed"} ${type.name.toLowerCase()} · ${Math.round(plantCrew(pick, auto))} jobs`}
+                    ? tr(`${count > 1 ? `${count} ${type.plural}` : type.name} queued`) + (auto ? " · " + tr("automated") : "") + " · " + tr(more ? "tap to add one" : "tap to cancel")
+                    : tr(`${auto ? "Automated" : "Staffed"} ${type.name.toLowerCase()} · ${Math.round(plantCrew(pick, auto))} jobs`)}
                 </span>
                 <span className="text-sm tabular-nums">
-                  {formatYears(spec.years)} · {spec.crews} crew{spec.crews === 1 ? "" : "s"}/yr ·{" "}
-                  {formatMarks(yearlyBuild)}/yr{machines ? " (½ cost)" : ""} · +
+                  {tr(formatYears(spec.years))} · {tr(`${spec.crews} crew${spec.crews === 1 ? "" : "s"}/yr`)} ·{" "}
+                  {tr(`${formatMarks(yearlyBuild)}/yr` + (machines ? " (½ cost)" : ""))} · +
                   {formatService(plantMw(energy, pick, auto), def.unit)}
                 </span>
                 {!active ? (
                   <span className="text-xs text-muted-foreground tabular-nums">
-                    Upkeep {formatMarks(upkeep * cola)}/yr
+                    {tr(`Upkeep ${formatMarks(upkeep * cola)}/yr`)}
                     {!canAdd
-                      ? " · Crews at 2× limit"
+                      ? " · " + tr("Crews at 2× limit")
                       : nextOver > 0
-                        ? ` · Pushes crews over (+${Math.min(90, Math.round(nextOver * OVERLOAD_COST_STEP * 100))}% cost)`
+                        ? " · " + tr(`Pushes crews over (+${Math.min(90, Math.round(nextOver * OVERLOAD_COST_STEP * 100))}% cost)`)
                         : ""}
                   </span>
                 ) : null}
@@ -606,12 +604,12 @@ export function PowerCard({
           })}
           {pick === "tidal" ? (
             <p className="text-sm text-subtle tabular-nums">
-              {tidalCount(energy)} of {MAX_TIDAL} shore sites used.
+              {tr(`${tidalCount(energy)} of ${MAX_TIDAL} shore sites used.`)}
             </p>
           ) : null}
           {pick === "wind" ? (
             <p className="text-sm text-subtle tabular-nums" data-testid="wind-sites">
-              {windCount(energy)} of {MAX_WIND} offshore sites used.
+              {tr(`${windCount(energy)} of ${MAX_WIND} offshore sites used.`)}
             </p>
           ) : null}
         </div>
@@ -628,16 +626,18 @@ export function PowerCard({
           onClick={onRetire}
         >
           <span className="text-base font-semibold">
-            {retiring ? "Oil plant closes at year end · tap to keep it" : "Close an oil plant"}
+            {tr(retiring ? "Oil plant closes at year end · tap to keep it" : "Close an oil plant")}
           </span>
           {!retiring && target ? (
             <span className="text-sm">
-              −{formatService(plantMw(energy, "oil", target.auto), def.unit)} · saves{" "}
-              {formatMarks(
-                (plantUpkeep(energy, "oil", target.auto) + plantFuel(energy, "oil", target.auto)) *
-                  cola,
+              −{formatService(plantMw(energy, "oil", target.auto), def.unit)} ·{" "}
+              {tr(
+                `saves ${formatMarks(
+                  (plantUpkeep(energy, "oil", target.auto) + plantFuel(energy, "oil", target.auto)) *
+                    cola,
+                )} a year`,
               )}{" "}
-              a year · {Math.round(plantCrew("oil", target.auto))} jobs lost
+              · {tr(`${Math.round(plantCrew("oil", target.auto))} jobs lost`)}
             </span>
           ) : null}
         </button>
@@ -655,6 +655,7 @@ export function ResearchList({
   onPick: (id: ResearchId | null) => void;
   onOpenCity: () => void;
 }) {
+  const tr = useTr();
   const energy = ledger.energy;
   const cola = ledger.priceIndex / 100;
   const fuel = fuelBill(energy);
@@ -663,31 +664,28 @@ export function ResearchList({
   return (
     <section
       className="flex flex-col gap-3"
-      aria-label="Energy research"
+      aria-label={tr("Energy research")}
       data-testid="research-panel"
       data-nav-target="research"
     >
       <article className="rounded-xl border border-border bg-card px-4 py-4">
-        <h2 className="font-sans text-lg font-semibold">Energy research</h2>
+        <h2 className="font-sans text-lg font-semibold">{tr("Energy research")}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Fund one project at a time. It is paid when the year closes and takes a few years.
-          Finished research unlocks new plants or upgrades every plant you already have.
+          {tr("Fund one project at a time. It is paid when the year closes and takes a few years. Finished research unlocks new plants or upgrades every plant you already have.")}
         </p>
         <p className="mt-3 text-base tabular-nums">
-          Oil price {energy.oilPrice.toFixed(2)}× the census · oil makes {Math.round(share * 100)}%
-          of the power
+          {tr(`Oil price ${energy.oilPrice.toFixed(2)}× the census`)} · {tr(`oil makes ${Math.round(share * 100)}% of the power`)}
         </p>
         <p className="text-sm text-subtle tabular-nums">
-          Power costs {formatMarks((upkeep + fuel) * cola)} a year
-          {fuel > 0 ? `, ${formatMarks(fuel * cola)} of it imported oil` : ""}.
+          {tr(`Power costs ${formatMarks((upkeep + fuel) * cola)} a year`)}
+          {fuel > 0 ? ", " + tr(`${formatMarks(fuel * cola)} of it imported oil`) : ""}.
         </p>
         {energy.active ? (
           <p className="mt-2 text-sm font-semibold text-accent" data-testid="research-active">
-            Funding {researchDef(energy.active).name}: {energy.research[energy.active]} of{" "}
-            {researchDef(energy.active).years} years done.
+            {tr(`Funding ${researchDef(energy.active).name}: ${energy.research[energy.active]} of ${researchDef(energy.active).years} years done.`)}
           </p>
         ) : (
-          <p className="mt-2 text-sm text-subtle">Nothing is being researched.</p>
+          <p className="mt-2 text-sm text-subtle">{tr("Nothing is being researched.")}</p>
         )}
       </article>
       {RESEARCH.map((item) => {
@@ -710,28 +708,28 @@ export function ResearchList({
             data-status={status}
           >
             <div className="flex items-baseline justify-between gap-3">
-              <h3 className="font-sans text-lg font-semibold">{item.name}</h3>
+              <h3 className="font-sans text-lg font-semibold">{tr(item.name)}</h3>
               <span className={`text-sm font-semibold ${tone}`}>
                 {status === "done"
-                  ? "Done"
+                  ? tr("Done")
                   : status === "active"
-                    ? `Year ${done + 1} of ${item.years}`
+                    ? tr(`Year ${done + 1} of ${item.years}`)
                     : status === "open"
                       ? done > 0
-                        ? `${done} of ${item.years} years, paused`
-                        : "Ready"
-                      : "Locked"}
+                        ? tr(`${done} of ${item.years} years, paused`)
+                        : tr("Ready")
+                      : tr("Locked")}
               </span>
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">{item.unlocks}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{tr(item.unlocks)}</p>
             {status === "done" ? null : (
               <p className="mt-2 text-sm tabular-nums">
-                {formatMarks(item.cost * cola)} a year · {item.years} years ·{" "}
-                {formatMarks(item.cost * item.years * cola)} in all
+                {tr(`${formatMarks(item.cost * cola)} a year`)} · {tr(`${item.years} years`)} ·{" "}
+                {tr(`${formatMarks(item.cost * item.years * cola)} in all`)}
               </p>
             )}
             {item.needs && status === "locked" ? (
-              <p className="text-sm text-subtle">Needs {researchDef(item.needs).name} first.</p>
+              <p className="text-sm text-subtle">{tr(`Needs ${researchDef(item.needs).name} first.`)}</p>
             ) : null}
             <div
               className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-border"
@@ -750,10 +748,10 @@ export function ResearchList({
                 onClick={() => onPick(status === "active" ? null : item.id)}
               >
                 {status === "active"
-                  ? "Stop funding"
+                  ? tr("Stop funding")
                   : energy.active
-                    ? "Fund this instead"
-                    : "Fund this"}
+                    ? tr("Fund this instead")
+                    : tr("Fund this")}
               </button>
             ) : null}
             {status === "done" && (item.id === "solar" || item.id === "tidal" || item.id === "wind") ? (
@@ -762,7 +760,7 @@ export function ResearchList({
                 className="mt-3 min-h-12 w-full rounded-xl border border-border bg-background px-3 text-base font-semibold"
                 onClick={onOpenCity}
               >
-                Build in City
+                {tr("Build in City")}
               </button>
             ) : null}
           </article>

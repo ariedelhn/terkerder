@@ -1,4 +1,4 @@
-import { useTr } from "@/lib/i18n";
+import { useTr, useLang } from "@/lib/i18n";
 import { worksJobCount, type FirmDeal } from "@/lib/sim/engine";
 import {
   asHomebuild,
@@ -61,6 +61,7 @@ export function PolicyList({
   onPolicy: <K extends keyof Policies>(key: K, value: Policies[K]) => void;
 }) {
   const tr = useTr();
+  const lang = useLang();
   const bands = taxBrackets(ledger.policies);
   const taxAnger = ledger.unrest.taxAnger ?? 0;
   const pollution = pollutionIndex(ledger);
@@ -98,13 +99,11 @@ export function PolicyList({
           />
         ))}
         <p className="text-sm text-muted-foreground" data-testid="tax-note">
-          Middle-income residents pay most of the income tax and are angriest when it rises.
-          Taxing low-income households brings in little but hurts stability most and pushes more
-          people to look for work. High-income earners pay a lot and protest little, but kept high
-          for years, top earners and investors slowly leave. Any raise costs stability the year it lands; the anger fades over
-          two or three years. Cuts win only a small bump.
+          {tr(
+            "Middle-income residents pay most of the income tax and are angriest when it rises. Taxing low-income households brings in little but hurts stability most and pushes more people to look for work. High-income earners pay a lot and protest little, but kept high for years, top earners and investors slowly leave. Any raise costs stability the year it lands; the anger fades over two or three years. Cuts win only a small bump.",
+          )}
           {taxAnger >= 1
-            ? ` Anger from the last raise still costs about ${taxAnger.toFixed(1)} points a year.`
+            ? " " + tr(`Anger from the last raise still costs about ${taxAnger.toFixed(1)} points a year.`)
             : ""}
         </p>
       </section>
@@ -133,15 +132,16 @@ export function PolicyList({
           onPick={(band) => onPolicy("taxTech", band)}
         />
         <p className="text-sm text-muted-foreground" data-testid="industry-note">
-          A high polluter tax cleans the air (pollution {Math.round(pollution)}), which lifts health
-          and stability and brings in green revenue, but some factories close or leave. Commerce
-          taxed high closes shops. Tech taxed high slows AI investment and automation; it stacks
-          with the firm deal
-          {dealOf(ledger.policies) === "levy"
-            ? ", and the AI levy is on"
-            : dealOf(ledger.policies) === "offramp"
-              ? ". Firms are funding the off-ramp, so adoption is not slowed"
-              : ", and the AI levy is off"}
+          {tr(
+            `A high polluter tax cleans the air (pollution ${Math.round(pollution)}), which lifts health and stability and brings in green revenue, but some factories close or leave. Commerce taxed high closes shops. Tech taxed high slows AI investment and automation; it stacks with the firm deal`,
+          )}
+          {tr(
+            dealOf(ledger.policies) === "levy"
+              ? ", and the AI levy is on"
+              : dealOf(ledger.policies) === "offramp"
+                ? ". Firms are funding the off-ramp, so adoption is not slowed"
+                : ", and the AI levy is off",
+          )}
           .
         </p>
       </section>
@@ -164,12 +164,14 @@ export function PolicyList({
         ))}
       </ChoiceGroup>
       <p className="-mt-2 text-sm text-muted-foreground" data-testid="housing-note">
-        Opening the gates strains the city first: newcomers look for work right away, so
-        unemployment rises and stability dips for the first two years. The hiring they bring arrives
-        from the third year. Homes are {Math.round(housingPressure(ledger) * 100)}% full
-        {housingPressure(ledger) > 1
-          ? ". The city is crowded: rents climb and stability suffers until builders catch up."
-          : ". Above 100%, crowding and rents hurt stability."}
+        {tr(
+          `Opening the gates strains the city first: newcomers look for work right away, so unemployment rises and stability dips for the first two years. The hiring they bring arrives from the third year. Homes are ${Math.round(housingPressure(ledger) * 100)}% full`,
+        )}
+        {tr(
+          housingPressure(ledger) > 1
+            ? ". The city is crowded: rents climb and stability suffers until builders catch up."
+            : ". Above 100%, crowding and rents hurt stability.",
+        )}
       </p>
 
       <ChoiceGroup label="Home building" navTarget="policy.homebuild">
@@ -181,20 +183,25 @@ export function PolicyList({
             detail={
               id === "off"
                 ? "Builders only · 0 crews"
-                : `${formatMarks(homebuildCost({ homebuild: id }, ledger.population, ledger.techs) * cola)}/yr · ${homebuildCrews({ homebuild: id })} crew${homebuildCrews({ homebuild: id }) === 1 ? "" : "s"}`
+                : lang === "es"
+                  ? `${formatMarks(homebuildCost({ homebuild: id }, ledger.population, ledger.techs) * cola)}/año · ${homebuildCrews({ homebuild: id })} cuadrilla${homebuildCrews({ homebuild: id }) === 1 ? "" : "s"}`
+                  : `${formatMarks(homebuildCost({ homebuild: id }, ledger.population, ledger.techs) * cola)}/yr · ${homebuildCrews({ homebuild: id })} crew${homebuildCrews({ homebuild: id }) === 1 ? "" : "s"}`
             }
             onClick={() => onPolicy("homebuild", id)}
           />
         ))}
       </ChoiceGroup>
       <p className="-mt-2 text-sm text-muted-foreground" data-testid="home-price-note">
-        Home prices stand at {Math.round(price)} (census year 100). They climb when arrivals outrun
-        new homes; above about 106, rent pain costs stability and makes protests likelier
-        {rentPain(price) > 0 ? ` (now about ${rentPain(price).toFixed(1)} points a year)` : ""}.
-        City home building adds homes every year.{" "}
-        {machineBuilders
-          ? "Site machines are on: prefab and robot builders make it about half the cost and half again as fast."
-          : "Automating Housing (prefab and robot builders) makes it cheaper and faster."}
+        {tr(
+          `Home prices stand at ${Math.round(price)} (census year 100). They climb when arrivals outrun new homes; above about 106, rent pain costs stability and makes protests likelier`,
+        )}
+        {rentPain(price) > 0 ? tr(` (now about ${rentPain(price).toFixed(1)} points a year)`) : ""}.{" "}
+        {tr("City home building adds homes every year.")}{" "}
+        {tr(
+          machineBuilders
+            ? "Site machines are on: prefab and robot builders make it about half the cost and half again as fast."
+            : "Automating Housing (prefab and robot builders) makes it cheaper and faster.",
+        )}
       </p>
 
       <ChoiceGroup label="Culture & Leisure" navTarget="policy.culture">
@@ -216,14 +223,14 @@ export function PolicyList({
         })}
       </ChoiceGroup>
       <p className="-mt-2 text-sm text-muted-foreground" data-testid="culture-note">
-        Parks, arts, tourism, and events are paid for by the city and staffed by city workers. A Build
-        crew is only needed to get a program started: Parks &amp; Arts takes 1 crew in its first year,
-        the Cultural Hub 1 crew in each of its first 2 years. After that, upkeep is money only. The
-        benefit grows while the program is being set up. Parks &amp; Arts draws up to 0.25% more
-        people a year and the Cultural Hub up to 0.50%, while stability is at least 65. If the city
-        cannot pay the upkeep, the program lapses.
+        {tr(
+          "Parks, arts, tourism, and events are paid for by the city and staffed by city workers. A Build crew is only needed to get a program started: Parks & Arts takes 1 crew in its first year, the Cultural Hub 1 crew in each of its first 2 years. After that, upkeep is money only. The benefit grows while the program is being set up. Parks & Arts draws up to 0.25% more people a year and the Cultural Hub up to 0.50%, while stability is at least 65. If the city cannot pay the upkeep, the program lapses.",
+        )}
         {culture !== "off"
-          ? ` Now: ${CULTURE[culture].name}, ${Math.round(cultureNow.ramp * 100)}% of its full effect${cultureNow.crews > 0 ? ", being set up (1 Build crew this year)" : ", upkeep only"}.`
+          ? " " +
+            tr(`Now: ${CULTURE[culture].name}, ${Math.round(cultureNow.ramp * 100)}% of its full effect`) +
+            tr(cultureNow.crews > 0 ? ", being set up (1 Build crew this year)" : ", upkeep only") +
+            "."
           : ""}
       </p>
 
@@ -247,8 +254,9 @@ export function PolicyList({
         })}
       </ChoiceGroup>
       <p className="-mt-2 text-sm text-muted-foreground" data-testid="works-office-note">
-        Hires more engineers and project teams so your city can build several plants at once without
-        overruns or delays. You have {crewsNow.available} Build crews now ({crewsNow.used} in use).
+        {tr(
+          `Hires more engineers and project teams so your city can build several plants at once without overruns or delays. You have ${crewsNow.available} Build crews now (${crewsNow.used} in use).`,
+        )}
       </p>
 
       <ChoiceGroup label="Police" navTarget="policy.police">
@@ -263,9 +271,9 @@ export function PolicyList({
         ))}
       </ChoiceGroup>
       <p className="-mt-2 text-sm text-muted-foreground" data-testid="police-note">
-        Each time stability falls past another 5-point line below 70, a protest wave breaks out:
-        road blockades and looting. Strong police end waves sooner and do less damage, but cost more
-        and people resent a heavy hand. A thin force saves money and lets waves run longer.
+        {tr(
+          "Each time stability falls past another 5-point line below 70, a protest wave breaks out: road blockades and looting. Strong police end waves sooner and do less damage, but cost more and people resent a heavy hand. A thin force saves money and lets waves run longer.",
+        )}
       </p>
       <p className="-mt-2 text-sm text-muted-foreground" data-testid="police-jobs-note">
         {(() => {
@@ -275,14 +283,14 @@ export function PolicyList({
           const word = level === "strong" ? "Strong" : level === "low" ? "Low" : "Normal";
           return (
             <>
-              Police are paid jobs: Law &amp; police employs about {formatInt(law)} people now.{" "}
-              {word} staffing is {Math.round(factor * 100)}% of the normal force
+              {tr(`Police are paid jobs: Law & police employs about ${formatInt(law)} people now.`)}{" "}
+              {tr(`${tr(word)} staffing is ${Math.round(factor * 100)}% of the normal force`)}
               {level === "strong"
-                ? ", so more officers earn wages and fewer people need the stipend."
+                ? tr(", so more officers earn wages and fewer people need the stipend.")
                 : level === "low"
-                  ? ", so fewer officers are on the payroll and more people may need the stipend."
+                  ? tr(", so fewer officers are on the payroll and more people may need the stipend.")
                   : "."}{" "}
-              Their wages are spent in town.
+              {tr("Their wages are spent in town.")}
             </>
           );
         })()}
@@ -294,7 +302,7 @@ export function PolicyList({
         <ToggleRow
           title="Public works"
           navTarget="policy.works"
-          detail={`Adds about ${formatInt(worksJobCount(ledger.population))} construction and care jobs and +2 Build crews. Costs about ${formatMarks(costs.works)} crypto coins.`}
+          detail={tr(`Adds about ${formatInt(worksJobCount(ledger.population))} construction and care jobs and +2 Build crews. Costs about ${formatMarks(costs.works)} crypto coins.`)}
           on={ledger.policies.works}
           onToggle={() => onPolicy("works", !ledger.policies.works)}
         />
@@ -302,20 +310,25 @@ export function PolicyList({
           title="Retraining"
           navTarget="policy.retrain"
           detail={
-            "Does not stop the first layoffs. Over several years it opens jobs in services, health, and education, and it brings people back into the workforce when the stipend or dividend keeps them out. Upkeep about " +
-            formatMarks(costs.retrain) +
-            " a year. " +
+            tr(
+              "Does not stop the first layoffs. Over several years it opens jobs in services, health, and education, and it brings people back into the workforce when the stipend or dividend keeps them out. Upkeep about " +
+                formatMarks(costs.retrain) +
+                " a year.",
+            ) +
+            " " +
             (ledger.policies.retrain
               ? (ledger.spend.retrainSetup ?? 0) > 0
-                ? "Setup paid last year: " + formatMarks(ledger.spend.retrainSetup ?? 0) + "."
-                : "Already set up."
-              : (retrainWasBuilt(ledger.migration, ledger.enacted) ? "Restarting costs " : "Setting it up costs ") +
-                formatMarks(
-                  retrainWasBuilt(ledger.migration, ledger.enacted)
-                    ? retrainRestartCost(ledger.population)
-                    : retrainSetupCost(ledger.population),
-                ) +
-                " once.")
+                ? tr("Setup paid last year: " + formatMarks(ledger.spend.retrainSetup ?? 0) + ".")
+                : tr("Already set up.")
+              : tr(
+                  (retrainWasBuilt(ledger.migration, ledger.enacted) ? "Restarting costs " : "Setting it up costs ") +
+                    formatMarks(
+                      retrainWasBuilt(ledger.migration, ledger.enacted)
+                        ? retrainRestartCost(ledger.population)
+                        : retrainSetupCost(ledger.population),
+                    ) +
+                    " once.",
+                ))
           }
           on={ledger.policies.retrain}
           onToggle={() => onPolicy("retrain", !ledger.policies.retrain)}
@@ -345,11 +358,12 @@ export function PolicyList({
         ))}
       </ChoiceGroup>
       <p className="-mt-2 text-sm text-muted-foreground">
-        Health, schools, and city hall hire people AI pushed out. Unemployment looks lower, but the
-        city pays every one of those wages, every year.
+        {tr(
+          "Health, schools, and city hall hire people AI pushed out. Unemployment looks lower, but the city pays every one of those wages, every year.",
+        )}{" "}
         {asHiring(ledger.policies.publicHiring) !== "off"
-          ? ` About ${formatMarks(hiringCost)} a year at today's pay.`
-          : ` Some would cost about ${formatMarks(someCost)} a year.`}
+          ? tr(`About ${formatMarks(hiringCost)} a year at today's pay.`)
+          : tr(`Some would cost about ${formatMarks(someCost)} a year.`)}
       </p>
       <ChoiceGroup label="What firms do about the jobs their AI takes" navTarget="policy.firm-deal">
         {(
@@ -358,12 +372,12 @@ export function PolicyList({
             [
               "levy",
               "Levy",
-              `Half pace. They pay ${Math.round(LEVY_TAKE * 100)}% more tax on machine profit.`,
+              tr(`Half pace. They pay ${Math.round(LEVY_TAKE * 100)}% more tax on machine profit.`),
             ],
             [
               "offramp",
               "They pay the off-ramp",
-              `${Math.round(OFFRAMP_TAKE * 100)}% of machine profit goes to retraining and a dividend. Pace stays full. Not from the reserve.`,
+              tr(`${Math.round(OFFRAMP_TAKE * 100)}% of machine profit goes to retraining and a dividend. Pace stays full. Not from the reserve.`),
             ],
           ] as const
         ).map(([id, title, detail]) => (

@@ -58,7 +58,7 @@ function AmountControl({
         <p className="text-lg font-semibold">{tr(title)}</p>
         <p className="text-sm text-muted-foreground">{tr(who)}</p>
       </div>
-      <div className="mt-2 grid grid-cols-5 gap-1.5" role="group" aria-label={title + " presets"}>
+      <div className="mt-2 grid grid-cols-5 gap-1.5" role="group" aria-label={tr(title + " presets")}>
         {presets.map((preset) => {
           const pressed = preset.amount === amount;
           return (
@@ -70,7 +70,7 @@ function AmountControl({
               className={"min-h-14 rounded-lg px-1 py-1.5 " + (pressed ? "bg-accent text-accent-foreground" : "border border-border bg-card text-foreground")}
               onClick={() => set(preset.amount)}
             >
-              <span className="block text-sm font-semibold">{preset.label}</span>
+              <span className="block text-sm font-semibold">{tr(preset.label)}</span>
               <span className={"block text-xs " + (pressed ? "text-accent-foreground" : "text-muted-foreground")}>
                 {preset.amount === 0 ? "0" : pct(preset.amount, basket)}
               </span>
@@ -81,7 +81,7 @@ function AmountControl({
       <div className="mt-2 flex items-center gap-2">
         <button
           type="button"
-          aria-label={"Lower " + title.toLowerCase() + " by " + formatInt(step)}
+          aria-label={tr("Lower " + tr(title).toLowerCase() + " by " + formatInt(step))}
           data-testid={testId + "-minus"}
           className="min-h-11 min-w-14 rounded-lg border border-border bg-card text-xl font-semibold disabled:opacity-40"
           disabled={amount <= 0}
@@ -92,12 +92,12 @@ function AmountControl({
         <p className="flex-1 text-center text-base font-semibold tabular-nums" data-testid={testId + "-amount"}>
           {formatInt(amount)}
           <span className="block text-xs font-normal text-muted-foreground">
-            coins a year · {pct(amount, basket)} of cost of living
+            {tr("coins a year")} · {tr(pct(amount, basket) + " of cost of living")}
           </span>
         </p>
         <button
           type="button"
-          aria-label={"Raise " + title.toLowerCase() + " by " + formatInt(step)}
+          aria-label={tr("Raise " + tr(title).toLowerCase() + " by " + formatInt(step))}
           data-testid={testId + "-plus"}
           className="min-h-11 min-w-14 rounded-lg border border-border bg-card text-xl font-semibold disabled:opacity-40"
           disabled={amount >= max}
@@ -108,9 +108,9 @@ function AmountControl({
       </div>
       <p className="mt-2 text-sm text-muted-foreground" data-testid={testId + "-preview"}>
         {amount > 0
-          ? formatInt(amount) + " a year (" + pct(amount, basket) + " of the " + formatInt(basket) + " cost of living) · about " + formatMarks(estimate) + " a year at today's count."
-          : "Off. Nothing is paid."}
-        {note ? " " + note : ""}
+          ? tr(formatInt(amount) + " a year (" + pct(amount, basket) + " of the " + formatInt(basket) + " cost of living)") + " · " + tr("about " + formatMarks(estimate) + " a year at today's count.")
+          : tr("Off. Nothing is paid.")}
+        {note ? " " + tr(note) : ""}
       </p>
     </div>
   );
@@ -145,23 +145,23 @@ export function SupportControls({
           <p className="text-lg font-semibold">{tr("Cost of living")}</p>
           <p className="text-lg font-semibold tabular-nums" data-testid="cost-of-living-total">
             {formatInt(basket)}
-            <span className="text-xs font-normal text-muted-foreground"> /person/yr</span>
+            <span className="text-xs font-normal text-muted-foreground"> {tr("/person/yr")}</span>
           </p>
         </div>
         <ul className="mt-2 grid grid-cols-1 gap-0.5 text-sm" data-testid="cost-of-living-parts">
           {view.basket.parts.map((part) => (
             <li key={part.key} className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">
-                {part.label}
-                {part.key === "healthcare" && view.pollution > 105 ? " (raised by pollution)" : ""}
+                {tr(part.label)}
+                {part.key === "healthcare" && view.pollution > 105 ? " " + tr("(raised by pollution)") : ""}
               </span>
               <span className="tabular-nums">{formatInt(part.amount)}</span>
             </li>
           ))}
         </ul>
         <p className="mt-2 text-sm" data-testid="support-coverage">
-          A jobless person gets {formatInt(view.stipend)} stipend + {formatInt(view.dividend)} dividend ={" "}
-          <span className="font-semibold">{formatInt(view.joblessSupport)}</span>, which {coverage}.
+          {tr(`A jobless person gets ${formatInt(view.stipend)} stipend + ${formatInt(view.dividend)} dividend =`)}{" "}
+          <span className="font-semibold">{formatInt(view.joblessSupport)}</span>{tr(", which")} {tr(coverage)}.
         </p>
         {(() => {
           const trap = welfareTrap({
@@ -180,24 +180,23 @@ export function SupportControls({
           const pp = (n: number) => (n * 100).toFixed(1);
           return (
             <p className="mt-1 text-sm text-muted-foreground" data-testid="workforce-drag">
-              Workforce drag: about {pp(trap.totalDrag)}% of working-age people step back from work
-              {trap.quitDrag > 0 ? " (including some who quit)" : ""}.
+              {tr(`Workforce drag: about ${pp(trap.totalDrag)}% of working-age people step back from work`)}
+              {trap.quitDrag > 0 ? tr(" (including some who quit)") : ""}.
+              {" "}
               {ledger.policies.retrain
-                ? " Retraining cuts this to about " + pp(trained.totalDrag) + "% once fully running."
-                : " Retraining would cut this to about " + pp(trained.totalDrag) + "%."}
+                ? tr("Retraining cuts this to about " + pp(trained.totalDrag) + "% once fully running.")
+                : tr("Retraining would cut this to about " + pp(trained.totalDrag) + "%.")}
             </p>
           );
         })()}
         {view.overpayInflation > 0 ? (
           <p className="mt-1 text-sm text-warn" data-testid="support-overpay">
-            Paying above the cost of living adds about {(view.overpayInflation * 100).toFixed(1)}% inflation a
-            year and buys no extra stability.
+            {tr(`Paying above the cost of living adds about ${(view.overpayInflation * 100).toFixed(1)}% inflation a year and buys no extra stability.`)}
           </p>
         ) : null}
         {view.healthSurcharge > 0 ? (
           <p className="mt-1 text-sm text-muted-foreground" data-testid="health-surcharge">
-            Pollution (index {Math.round(view.pollution)}) adds {pct(view.healthSurcharge, 1)} to city clinic and
-            public health costs.
+            {tr(`Pollution (index ${Math.round(view.pollution)}) adds ${pct(view.healthSurcharge, 1)} to city clinic and public health costs.`)}
           </p>
         ) : null}
       </div>

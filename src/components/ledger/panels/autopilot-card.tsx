@@ -9,6 +9,7 @@ import {
   type ServiceId,
   type UtilityAutoChoice,
 } from "@/lib/sim/engine";
+import { useTr } from "@/lib/i18n";
 import { formatMarks } from "@/lib/sim/format";
 
 const NAMES: Record<ServiceId, string> = { power: "Power", water: "Water", waste: "Waste" };
@@ -73,18 +74,18 @@ export function UtilitiesAutopilotCard({
   ledger: Ledger;
   onChoice: (id: ServiceId, choice: UtilityAutoChoice) => void;
 }) {
+  const tr = useTr();
   const book = asUtilitiesAuto(ledger.utilitiesAuto);
   return (
     <section
-      aria-label="Utilities autopilot"
+      aria-label={tr("Utilities autopilot")}
       data-testid="utilities-autopilot"
       data-nav-target="city.autopilot"
       className="rounded-xl border border-border bg-card px-4 py-4"
     >
-      <h3 className="font-sans text-lg font-semibold">Utilities autopilot</h3>
+      <h3 className="font-sans text-lg font-semibold">{tr("Utilities autopilot")}</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        A city program for each utility. Turning it on starts a 1-year rollout; it goes live the year
-        after. Once live it runs the plants automated and builds new ones to keep supply ahead of demand.
+        {tr("A city program for each utility. Turning it on starts a 1-year rollout; it goes live the year after. Once live it runs the plants automated and builds new ones to keep supply ahead of demand.")}
       </p>
       <div className="mt-3 flex flex-col gap-3">
         {UTILITY_IDS.map((id) => {
@@ -97,19 +98,19 @@ export function UtilitiesAutopilotCard({
               className="rounded-lg border border-border bg-background/60 px-3 py-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-base font-semibold">{NAMES[id]}</p>
+                <p className="text-base font-semibold">{tr(NAMES[id])}</p>
                 <span
                   className={`text-xs font-medium ${
                     row.phase === "on" ? "text-ok" : row.phase === "rolling" ? "text-warn" : "text-subtle"
                   }`}
                   data-testid={`autopilot-phase-${id}`}
                 >
-                  {row.phase === "on" ? "Live" : row.phase === "rolling" ? "Rolling out" : "Manual"}
+                  {tr(row.phase === "on" ? "Live" : row.phase === "rolling" ? "Rolling out" : "Manual")}
                 </span>
               </div>
               <div
                 role="radiogroup"
-                aria-label={`${NAMES[id]} autopilot`}
+                aria-label={tr(`${NAMES[id]} autopilot`)}
                 data-testid={`autopilot-${id}`}
                 className="mt-2 grid grid-cols-2 gap-1 rounded-xl border border-border bg-background/60 p-1"
               >
@@ -127,7 +128,7 @@ export function UtilitiesAutopilotCard({
                       }`}
                       onClick={() => onChoice(id, option.id)}
                     >
-                      {option.label}
+                      {tr(option.label)}
                     </button>
                   );
                 })}
@@ -138,11 +139,11 @@ export function UtilitiesAutopilotCard({
                 }`}
                 data-testid={`autopilot-status-${id}`}
               >
-                {text.status}
+                {tr(text.status)}
               </p>
               {text.pending ? (
                 <p className="mt-1 text-xs font-medium text-warn" data-testid={`autopilot-pending-${id}`}>
-                  {text.pending}
+                  {tr(text.pending)}
                 </p>
               ) : null}
             </div>
@@ -155,13 +156,13 @@ export function UtilitiesAutopilotCard({
 
 /** Shown in place of the manual build buttons while a utility's autopilot is live. */
 export function AutopilotBuildsNote({ id }: { id: ServiceId }) {
+  const tr = useTr();
   return (
     <p
       className="mt-4 rounded-xl border border-border bg-background/60 px-3 py-3 text-sm text-muted-foreground"
       data-testid={`autopilot-builds-${id}`}
     >
-      Autopilot manages {NAMES[id].toLowerCase()} builds: it queues automated plants when spare capacity
-      falls below 15%. Switch {NAMES[id]} back to Manual above to build by hand again.
+      {tr(`Autopilot manages ${NAMES[id].toLowerCase()} builds: it queues automated plants when spare capacity falls below 15%. Switch ${NAMES[id]} back to Manual above to build by hand again.`)}
     </p>
   );
 }

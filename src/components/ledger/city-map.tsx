@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTr } from "@/lib/i18n";
 import { Building2, Grid2x2 } from "lucide-react";
 import { IsoCity } from "./iso-city";
 import { PhoneTileReadout } from "./tile-readout";
@@ -446,6 +447,7 @@ export function CityMap({
   onPickTile?: (tile: { x: number; y: number } | null) => void;
   hideReadout?: boolean;
 }) {
+  const tr = useTr();
   const map = useMemo(() => buildCityMap(ledger), [ledger]);
   const [internalPicked, setInternalPicked] = useState<{ x: number; y: number } | null>(null);
   const picked = onPickTile ? (controlledPicked ?? null) : internalPicked;
@@ -558,8 +560,8 @@ export function CityMap({
               className={"inline-block rounded-md bg-black/45 px-2 py-1 text-xs text-white/80 transition-opacity " + (covered ? "opacity-0" : "")}
             >
               {view === "city"
-                ? "Drag to explore · pinch to zoom · tap a block"
-                : "Tap a square to see what it is."}
+                ? tr("Drag to explore · pinch to zoom · tap a block")
+                : tr("Tap a square to see what it is.")}
             </p>
           )}
         </div>

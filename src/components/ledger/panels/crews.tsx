@@ -1,4 +1,5 @@
 import { Hammer, PauseCircle, Sparkles, X } from "lucide-react";
+import { tr, useTr } from "@/lib/i18n";
 import {
   crewsSummary,
   homebuildCrews,
@@ -77,6 +78,7 @@ export function incomingNotice(ledger: Ledger, id: ServiceId): string | null {
 
 /** Compact Build crews bar shown at the top of the City and Technology panels. */
 export function CrewsBar({ ledger }: { ledger: Ledger }) {
+  const tr = useTr();
   const crews = crewsSummary(ledger);
   const overloaded = crews.over > 0;
   const paused = buildsPaused(ledger);
@@ -85,22 +87,22 @@ export function CrewsBar({ ledger }: { ledger: Ledger }) {
   const extraPct = Math.round((crews.costMultiplier - 1) * 100);
   const speedPct = Math.round(crews.speed * 100);
 
-  const sources: string[] = [`Base ${crews.breakdown.base}`];
-  if (crews.breakdown.population > 0) sources.push(`Pop +${crews.breakdown.population}`);
-  if (crews.breakdown.works > 0) sources.push(`Public works +${crews.breakdown.works}`);
-  if (crews.breakdown.retrain > 0) sources.push(`Retraining +${crews.breakdown.retrain}`);
-  if (crews.breakdown.office > 0) sources.push(`Office +${crews.breakdown.office}`);
-  if (crews.breakdown.techs > 0) sources.push(`Tech +${crews.breakdown.techs}`);
+  const sources: string[] = [tr(`Base ${crews.breakdown.base}`)];
+  if (crews.breakdown.population > 0) sources.push(tr(`Pop +${crews.breakdown.population}`));
+  if (crews.breakdown.works > 0) sources.push(tr(`Public works +${crews.breakdown.works}`));
+  if (crews.breakdown.retrain > 0) sources.push(tr(`Retraining +${crews.breakdown.retrain}`));
+  if (crews.breakdown.office > 0) sources.push(tr(`Office +${crews.breakdown.office}`));
+  if (crews.breakdown.techs > 0) sources.push(tr(`Tech +${crews.breakdown.techs}`));
 
   const uses: string[] = [];
-  if (crews.bySource.plants > 0) uses.push(`Plants ${crews.bySource.plants}`);
-  if (crews.bySource.rollouts > 0) uses.push(`Rollouts ${crews.bySource.rollouts}`);
-  if (crews.bySource.homebuild > 0) uses.push(`Homes ${crews.bySource.homebuild}`);
-  if ((crews.bySource.culture ?? 0) > 0) uses.push(`Culture setup ${crews.bySource.culture}`);
+  if (crews.bySource.plants > 0) uses.push(tr(`Plants ${crews.bySource.plants}`));
+  if (crews.bySource.rollouts > 0) uses.push(tr(`Rollouts ${crews.bySource.rollouts}`));
+  if (crews.bySource.homebuild > 0) uses.push(tr(`Homes ${crews.bySource.homebuild}`));
+  if ((crews.bySource.culture ?? 0) > 0) uses.push(tr(`Culture setup ${crews.bySource.culture}`));
 
   return (
     <section
-      aria-label="Build crews"
+      aria-label={tr("Build crews")}
       data-testid="crews-bar"
       className={`rounded-xl border px-4 py-3 ${
         overloaded
@@ -117,7 +119,7 @@ export function CrewsBar({ ledger }: { ledger: Ledger }) {
             strokeWidth={1.75}
             aria-hidden="true"
           />
-          <h3 className="font-sans text-base font-semibold">Build crews</h3>
+          <h3 className="font-sans text-base font-semibold">{tr("Build crews")}</h3>
         </div>
         <span
           data-testid="crews-count"
@@ -125,7 +127,7 @@ export function CrewsBar({ ledger }: { ledger: Ledger }) {
             overloaded ? "text-warn" : "text-foreground"
           }`}
         >
-          {crews.used} / {crews.available} used
+          {crews.used} / {tr(`${crews.available} used`)}
         </span>
       </div>
 
@@ -135,7 +137,7 @@ export function CrewsBar({ ledger }: { ledger: Ledger }) {
         aria-valuenow={crews.used}
         aria-valuemin={0}
         aria-valuemax={crews.available}
-        aria-label="Build crews used"
+        aria-label={tr("Build crews used")}
       >
         <div
           className={`h-full rounded-full transition-all ${overloaded ? "bg-warn" : "bg-accent"}`}
@@ -148,16 +150,16 @@ export function CrewsBar({ ledger }: { ledger: Ledger }) {
         data-testid="crews-status"
       >
         {overloaded
-          ? `Overloaded by ${crews.over} crew${crews.over === 1 ? "" : "s"} · +${extraPct}% build cost and ${speedPct}% build speed.`
+          ? tr(`Overloaded by ${crews.over} crew${crews.over === 1 ? "" : "s"}`) + " · " + tr(`+${extraPct}% build cost and ${speedPct}% build speed.`)
           : paused
-            ? "Builds paused last year — short on cash. Progress is saved."
+            ? tr("Builds paused last year — short on cash. Progress is saved.")
             : crews.protestSlowdown > 0
-              ? `Protests slowed construction by ${Math.round(crews.protestSlowdown * 100)}% this year.`
-              : "Public works teams on schedule · normal build cost."}
+              ? tr(`Protests slowed construction by ${Math.round(crews.protestSlowdown * 100)}% this year.`)
+              : tr("Public works teams on schedule · normal build cost.")}
       </p>
       {overloaded && crews.protestSlowdown > 0 ? (
         <p className="mt-1 text-xs font-medium text-warn" data-testid="crews-protest-slowdown">
-          Protests slowed construction by {Math.round(crews.protestSlowdown * 100)}% this year.
+          {tr(`Protests slowed construction by ${Math.round(crews.protestSlowdown * 100)}% this year.`)}
         </p>
       ) : null}
 
@@ -167,13 +169,13 @@ export function CrewsBar({ ledger }: { ledger: Ledger }) {
           data-testid="site-machines-badge"
         >
           <Sparkles className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          Site machines active · half time &amp; half cost on new utility builds
+          {tr("Site machines active · half time & half cost on new utility builds")}
         </p>
       ) : null}
 
       <p className="mt-2 text-xs text-subtle tabular-nums">
         {sources.join(" · ")}
-        {uses.length > 0 ? ` — Using: ${uses.join(" · ")}` : ""}
+        {uses.length > 0 ? ` — ${tr("Using:")} ${uses.join(" · ")}` : ""}
       </p>
     </section>
   );
@@ -187,6 +189,7 @@ export function ProjectsList({
   ledger: Ledger;
   onCancel?: (projectId: string) => void;
 }) {
+  const tr = useTr();
   const projects = ledger.projects ?? [];
   const book = ledger.industry;
   const rollouts = book
@@ -200,12 +203,12 @@ export function ProjectsList({
     for (const id of PRIVATE_INDUSTRY_IDS) {
       const a = book.adoption[id] ?? 0;
       if (book.stance[id] === "subsidize" && a < INDUSTRY_MODEL[id].deep - 0.005)
-        industryRollouts.push({ id, label: `${sectorDef(id).name} · subsidized automation`, pct: a / INDUSTRY_MODEL[id].deep });
+        industryRollouts.push({ id, label: tr(`${sectorDef(id).name} · subsidized automation`), pct: a / INDUSTRY_MODEL[id].deep });
     }
     for (const id of PUBLIC_INDUSTRY_IDS) {
       const a = book.adoption[id] ?? 0;
       if (book.civic[id] === "modernize" && a < INDUSTRY_MODEL[id].deep - 0.005)
-        industryRollouts.push({ id, label: `${sectorDef(id).name} · city modernization`, pct: a / INDUSTRY_MODEL[id].deep });
+        industryRollouts.push({ id, label: tr(`${sectorDef(id).name} · city modernization`), pct: a / INDUSTRY_MODEL[id].deep });
     }
   }
   const homesCrews = homebuildCrews(ledger.policies);
@@ -227,14 +230,14 @@ export function ProjectsList({
 
   return (
     <section
-      aria-label="Projects in progress"
+      aria-label={tr("Projects in progress")}
       data-testid="projects-list"
       className="rounded-xl border border-border bg-card px-4 py-3"
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-sans text-base font-semibold">Projects in progress</h3>
+        <h3 className="font-sans text-base font-semibold">{tr("Projects in progress")}</h3>
         <span className="text-xs text-subtle tabular-nums">
-          {projects.length + rollouts.length + industryRollouts.length + pilotRollouts.length} active
+          {tr(`${projects.length + rollouts.length + industryRollouts.length + pilotRollouts.length} active`)}
         </span>
       </div>
 
@@ -254,17 +257,17 @@ export function ProjectsList({
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground">{projectLabel(p)}</p>
+                  <p className="text-sm font-semibold text-foreground">{tr(projectLabel(p))}</p>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5">
                     {isPaused ? (
                       <span className="inline-flex items-center gap-1 rounded bg-warn/15 px-1.5 py-0.5 text-xs font-medium text-warn">
                         <PauseCircle className="size-3 shrink-0" aria-hidden="true" />
-                        Paused · short on cash
+                        {tr("Paused · short on cash")}
                       </span>
                     ) : null}
                     {machines ? (
                       <span className="rounded bg-ok/15 px-1.5 py-0.5 text-xs font-medium text-ok">
-                        Site machines · ½ time &amp; cost
+                        {tr("Site machines · ½ time & cost")}
                       </span>
                     ) : null}
                   </div>
@@ -272,12 +275,12 @@ export function ProjectsList({
                 {onCancel ? (
                   <button
                     type="button"
-                    aria-label={`Cancel ${projectLabel(p)}`}
+                    aria-label={tr(`Cancel ${projectLabel(p)}`)}
                     className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-border px-2 text-xs text-muted-foreground hover:text-foreground"
                     onClick={() => onCancel(p.id)}
                   >
                     <X className="size-3.5" aria-hidden="true" />
-                    Cancel
+                    {tr("Cancel")}
                   </button>
                 ) : null}
               </div>
@@ -290,9 +293,9 @@ export function ProjectsList({
               </div>
 
               <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-                {isNew ? "Starts next year" : `${pct}% done`} ·{" "}
-                {left <= 1 ? "ready next year" : `${formatYears(left)} left`} ·{" "}
-                {p.crews} crew{p.crews === 1 ? "" : "s"}/yr · {formatMarks(yearlyCost)}/yr
+                {isNew ? tr("Starts next year") : tr(`${pct}% done`)} ·{" "}
+                {left <= 1 ? tr("ready next year") : tr(`${formatYears(left)} left`)} ·{" "}
+                {tr(`${p.crews} crew${p.crews === 1 ? "" : "s"}/yr`)} · {tr(`${formatMarks(yearlyCost)}/yr`)}
               </p>
             </div>
           );
@@ -309,7 +312,7 @@ export function ProjectsList({
               data-testid={`rollout-${t.id}`}
               className="rounded-lg border border-border bg-background/60 px-3 py-2.5"
             >
-              <p className="text-sm font-semibold text-foreground">{t.name} · private rollout</p>
+              <p className="text-sm font-semibold text-foreground">{tr(`${t.name} · private rollout`)}</p>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                 <div
                   className="h-full rounded-full bg-gold"
@@ -317,8 +320,8 @@ export function ProjectsList({
                 />
               </div>
               <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-                {done === 0 ? "Starts next year" : `Year ${done} of ${ROLLOUT_YEARS}`} ·{" "}
-                {formatYears(left)} left · 1 crew · no city cost
+                {done === 0 ? tr("Starts next year") : tr(`Year ${done} of ${ROLLOUT_YEARS}`)} ·{" "}
+                {tr(`${formatYears(left)} left`)} · {tr("1 crew")} · {tr("no city cost")}
               </p>
             </div>
           );
@@ -332,12 +335,12 @@ export function ProjectsList({
               data-testid={`industry-rollout-${r.id}`}
               className="rounded-lg border border-border bg-background/60 px-3 py-2.5"
             >
-              <p className="text-sm font-semibold text-foreground">{r.label}</p>
+              <p className="text-sm font-semibold text-foreground">{tr(r.label)}</p>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                 <div className="h-full rounded-full bg-gold" style={{ width: `${Math.max(pct, 8)}%` }} />
               </div>
               <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-                {pct}% of full rollout · 1 crew
+                {tr(`${pct}% of full rollout`)} · {tr("1 crew")}
               </p>
             </div>
           );
@@ -349,19 +352,19 @@ export function ProjectsList({
             data-testid={"autopilot-rollout-" + r.id}
             className="rounded-lg border border-border bg-background/60 px-3 py-2.5"
           >
-            <p className="text-sm font-semibold text-foreground">{r.label}</p>
+            <p className="text-sm font-semibold text-foreground">{tr(r.label)}</p>
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
               <div className="h-full rounded-full bg-gold" style={{ width: "50%" }} />
             </div>
             <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-              Year 1 of 1 · goes live next year · 1 crew
+              {tr("Year 1 of 1 · goes live next year · 1 crew")}
             </p>
           </div>
         ))}
 
         {homesCrews > 0 ? (
           <p className="text-xs text-muted-foreground tabular-nums">
-            City home building is using {homesCrews} crew{homesCrews === 1 ? "" : "s"}/yr.
+            {tr(`City home building is using ${homesCrews} crew${homesCrews === 1 ? "" : "s"}/yr.`)}
           </p>
         ) : null}
       </div>

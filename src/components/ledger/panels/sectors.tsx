@@ -1,12 +1,14 @@
+import { useTr } from "@/lib/i18n";
 import { SECTORS, utilityJobs } from "@/lib/sim/engine";
 import { automationLabel, type Ledger } from "@/lib/sim/engine";
 import { formatInt, formatSignedInt } from "@/lib/sim/format";
 import { SECTOR_BAR, SECTOR_ICON, SECTOR_TEXT } from "./styles";
 export function SectorList({ ledger }: { ledger: Ledger }) {
+  const tr = useTr();
   return (
     <section data-nav-target="jobs"
       className="overflow-hidden rounded-xl border border-border bg-card"
-      aria-label="Job sectors"
+      aria-label={tr("Job sectors")}
     >
       {SECTORS.map((sector, index) => {
         const snap = ledger.sectors.find((item) => item.id === sector.id);
@@ -27,25 +29,25 @@ export function SectorList({ ledger }: { ledger: Ledger }) {
                 aria-hidden="true"
               />
               <div className="min-w-0 flex-1">
-                <h3 className="font-sans text-lg font-semibold">{sector.name}</h3>
-                <p className="text-sm text-muted-foreground">{sector.detail}</p>
+                <h3 className="font-sans text-lg font-semibold">{tr(sector.name)}</h3>
+                <p className="text-sm text-muted-foreground">{tr(sector.detail)}</p>
                 <p className="mt-3 font-sans text-2xl font-semibold tabular-nums">
                   {formatInt(employed)}
                 </p>
                 <p className="text-sm text-subtle">
-                  employed · {formatInt(wage)} crypto coins
+                  {tr("employed")} · {formatInt(wage)} {tr("crypto coins")}
                   {(snap?.automatons ?? 0) > 0
-                    ? ` · ${formatInt(snap?.automatons ?? 0)} machines`
+                    ? ` · ${tr(`${formatInt(snap?.automatons ?? 0)} machines`)}`
                     : ""}
                   {delta != null && Math.abs(delta) >= 1 ? (
                     <span className="text-muted-foreground">
                       {" "}
-                      · {formatSignedInt(delta)} this year
+                      · {tr(`${formatSignedInt(delta)} this year`)}
                     </span>
                   ) : null}
                 </p>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  {automationLabel(sector.id, ledger.techs, ledger.ai.adoption)}
+                  {tr(automationLabel(sector.id, ledger.techs, ledger.ai.adoption))}
                 </p>
                 <div
                   className="meter mt-3 h-1.5 overflow-hidden rounded-full bg-border"
@@ -62,15 +64,15 @@ export function SectorList({ ledger }: { ledger: Ledger }) {
         );
       })}
       <article className="border-t border-border px-4 py-4">
-        <h3 className="font-sans text-lg font-semibold">City plants</h3>
+        <h3 className="font-sans text-lg font-semibold">{tr("City plants")}</h3>
         <p className="text-sm text-muted-foreground">
-          Government jobs at the power, water, and waste plants.
+          {tr("Government jobs at the power, water, and waste plants.")}
         </p>
         <p className="mt-3 font-sans text-2xl font-semibold tabular-nums">
           {formatInt(utilityJobs(ledger.works))}
         </p>
         <p className="text-sm text-subtle">
-          employed · a staffed plant hires a full crew, an automated plant about a tenth
+          {tr("employed")} · {tr("a staffed plant hires a full crew, an automated plant about a tenth")}
         </p>
       </article>
     </section>
