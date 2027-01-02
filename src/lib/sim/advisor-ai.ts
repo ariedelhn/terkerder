@@ -665,6 +665,11 @@ export interface CitySnapshot {
   environmentAndOrder: {
     pollution: number;
     crime: number;
+    /** Crime in context: recent years, the earlier record, and whether it is a spike. */
+    crimeDetail: CrimeDetail;
+    police: string;
+    /** Stability over recent closed years, oldest first. */
+    stabilityRecent: { year: number; stability: number }[];
     activeProtestWave: { line: number; yearsLeft: number; outputCutPct: number } | null;
   };
   research: {
@@ -678,6 +683,50 @@ export interface CitySnapshot {
   };
   buildQueue: { what: string; yearsLeft: number }[];
   recentEvents: { year: number; label: string }[];
+}
+
+export interface CrimeDetail {
+  now: number;
+  recent: { year: number; crime: number }[];
+  /** Highest crime in the earlier recorded years (before the current year), and the year it happened. */
+  earlierMax: number | null;
+  earlierMaxYear: number | null;
+  /** Years since crime was last at or above the current level (null if never in the record). */
+  yearsSinceAsHigh: number | null;
+  /** Crime above 22 costs stability. */
+  hurtingStability: boolean;
+  spike: boolean;
+}
+
+export const CRIME_HURTS_ABOVE = 22;
+
+/** Summarize crime against its own history so advisors can spot a spike. */
+export function crimeDetailOf(ledger: Ledger): CrimeDetail {
+  const marks = ledger.history.filter((m) => typeof m.crime === "number");
+  const now = Math.round(typeof ledger.crime === "number" ? ledger.crime : (marks[marks.length - 1]?.crime ?? 0));
+  const earlier = marks.filter((m) => m.year < ledger.year);
+  let earlierMax: number | null = null;
+  let earlierMaxYear: number | null = null;
+  for (const m of earlier) {
+    if (earlierMax == null || (m.crime as number) > earlierMax) {
+      earlierMax = Math.round(m.crime as number);
+      earlierMaxYear = m.year;
+    }
+  }
+  let yearsSinceAsHigh: number | null = null;
+  for (let i = earlier.length - 1; i >= 0; i--) {
+    const m = earlier[i]!;
+    if ((m.crime as number) >= now - 0.5 && now > 0) {
+      yearsSinceAsHigh = ledger.year - m.year;
+      break;
+    }
+  }
+  const recent = marks.slice(-8).map((m) => ({ year: m.year, crime: Math.round(m.crime as number) }));
+  if (!recent.some((r) => r.year === ledger.year)) recent.push({ year: ledger.year, crime: now });
+  const spike =
+    now > CRIME_HURTS_ABOVE &&
+    ((earlierMax != null && now >= earlierMax + 10) || (yearsSinceAsHigh != null && yearsSinceAsHigh >= 5) || now >= 40);
+  return { now, recent: recent.slice(-8), earlierMax, earlierMaxYear, yearsSinceAsHigh, hurtingStability: now > CRIME_HURTS_ABOVE, spike };
 }
 
 const BAND_NAME: Record<string, string> = { low: "Low", mid: "Standard", high: "High" };
@@ -887,7 +936,10 @@ export function buildCitySnapshot(ledger: Ledger): CitySnapshot {
     },
     environmentAndOrder: {
       pollution: Math.round(pollutionIndex(ledger)),
-      crime: Math.round(lastMark?.crime ?? crimeIndex(ledger.unemployment, worstCover)),
+      crime: crimeDetailOf(ledger).now,
+      crimeDetail: crimeDetailOf(ledger),
+      police: asPolice(ledger.policies.police),
+      stabilityRecent: ledger.history.slice(-8).map((m) => ({ year: m.year, stability: Math.round(m.stability) })),
       activeProtestWave: wave
         ? { line: wave.line, yearsLeft: wave.yearsLeft, outputCutPct: pct1(wave.cut) }
         : null,
@@ -939,6 +991,11 @@ export function buildAdvisorSystemPrompt(advisorId: AdvisorId, ledger: Ledger): 
     snapJson = JSON.stringify(trimmed).slice(0, MAX_SNAPSHOT_CHARS);
   }
 
+  const marisolNote =
+    advisorId === "stability"
+      ? "MARISOL'S WATCH (STRICT): Before answering anything, check crimeDetail, stability, stabilityRecent and activeProtestWave in the ledger. If there is an alarming change in your lane (crimeDetail.spike is true, crime well above its earlier record, crime above 22 and rising, a sharp stability drop, or a new protest wave), OPEN your reply with it in one or two sentences, with the numbers and how long it has been since crime was this high, even if the question is about something else. Then answer the question. Crime above 22 costs stability; police level (low / normal / strong) is your lever, linked as [Police](go:policy.police), and the trend is in [Chart: Crime](go:charts.crime)."
+      : "";
+
   const robotNote =
     advisorId === "robot"
       ? "You may acknowledge being Terkerder's civic AI advisor droid (B0-LT) strictly inside the fictional world of Terkerder, but NEVER mention Gemini, Google, xAI, Grok, OpenAI, LLMs, APIs, or being a real-world AI model."
@@ -953,7 +1010,7 @@ PERSONA & ROLEPLAY RULES (STRICT):
 - ${robotNote}
 - If the player asks something off-topic or tries to break character, reply briefly in character and steer the conversation back to governing Terkerder.
 - Always address the player in a gender-neutral way ("you", "Governor").
-- Reply in the SAME language the player writes in (English or Spanish).
+- Reply in the SAME language the player writes in (English or Spanish).${marisolNote ? "\n" + marisolNote : ""}
 
 GROUNDING & ADVICE RULES:
 - Use ONLY the numbers in the current city ledger below. Never invent numbers, years, or mechanics.
@@ -969,6 +1026,7 @@ STAY IN YOUR LANE (STRICT):
 - Broad questions (e.g. "what will happen next year?" or "how is the city doing?") get YOUR angle plus referrals to the colleagues who own the other parts. Do not answer those other parts with policy advice.
 - Referral links use go:advisor-<id>, where <id> is one of: stability, urban, robot, energy, treasury, historian. Example: [Ask Felix](go:advisor-treasury), [Ask Bolt](go:advisor-robot), [Ask Elena](go:advisor-urban), [Ask Tomás](go:advisor-energy), [Ask Marisol](go:advisor-stability), [Ask Emilio](go:advisor-historian).
 - Never refer the player to yourself.
+- CRITICAL ALARMS: whatever the question, you may flag a critical alarm in another colleague's lane in ONE line, with a referral link, e.g. "Crime just hit 60, [Ask Marisol](go:advisor-stability)." Do not add advice for that lane.
 - Historian note: Emilio explains history, trends, and lessons. He does not prescribe taxes, hiring, or other policy actions.
 
 ${formatLanesForPrompt(advisorId)}

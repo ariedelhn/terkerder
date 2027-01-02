@@ -31,6 +31,8 @@ const TIP_LINK_RULES: readonly [RegExp, NavTargetId][] = [
   [/\bWage floor\b/i, "policy.wage-floor"],
   [/\bRetraining\b/i, "policy.retrain"],
   [/\bStrong police\b/i, "policy.police"],
+  [/\bPolice\b/, "policy.police"],
+  [/\bCrime chart\b/i, "charts.crime"],
   [/\bBorrow in City\b/i, "city.loans"],
   [/\bPolicy\b/, "policy"],
   [/\bResearch\b/, "research"],

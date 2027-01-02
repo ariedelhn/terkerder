@@ -91,6 +91,44 @@ const STABLE_ABOVE = 75;
 const WATCH_GAP = 5;
 const ALERT_GAP = 3;
 
+/** Warn when crime is high in absolute terms or high compared with its own earlier record. */
+export function crimeWarningTip(ledger: Ledger): { text: string; status: AdvisorStatus } | null {
+  const marks = ledger.history.filter((m) => typeof m.crime === "number" && m.year < ledger.year);
+  const now = Math.round(typeof ledger.crime === "number" ? ledger.crime : 0);
+  if (marks.length === 0 && now <= 22) return null;
+  let earlierMax = 0;
+  for (const m of marks) earlierMax = Math.max(earlierMax, m.crime as number);
+  let since: number | null = null;
+  for (let i = marks.length - 1; i >= 0; i--) {
+    if ((marks[i]!.crime as number) >= now) {
+      since = ledger.year - marks[i]!.year;
+      break;
+    }
+  }
+  const police = asPolice(ledger.policies.police);
+  const record =
+    since != null && since >= 5
+      ? ` It has not been this high in ${since} years${earlierMax > 0 ? ` (earlier peak ${Math.round(earlierMax)})` : ""}.`
+      : "";
+  const lever =
+    police === "strong"
+      ? "Police are already Strong, so look at jobs, housing shortages, and utility shortfalls, which feed crime."
+      : `Consider Strong police in Policy, and jobs, housing shortages, and utility shortfalls, which feed crime.`;
+  if (now >= 40 || (now > 22 && record)) {
+    return {
+      text: `Crime is at ${now}, and above 22 it costs stability.${record} ${lever} See the Crime chart in Charts.`,
+      status: now >= 40 ? "alert" : "watch",
+    };
+  }
+  if (now > 22) {
+    return {
+      text: `Crime is at ${now}, above the 22 line where it starts costing stability.${record} ${lever} See the Crime chart in Charts.`,
+      status: "watch",
+    };
+  }
+  return null;
+}
+
 export function stabilityAdvice(ledger: Ledger): Advisor {
   const s = Math.round(ledger.stability);
   const unrest = ledger.unrest ?? { fired: [], cooldown: 0, wave: null, calmed: [] };
@@ -215,6 +253,11 @@ export function stabilityAdvice(ledger: Ledger): Advisor {
     } else {
       tips.unshift("Civic Commons Spire is dark (Culture & Leisure off or austerity): no stability boost, still paying half upkeep.");
     }
+  }
+  const crimeTip = crimeWarningTip(ledger);
+  if (crimeTip) {
+    tips.unshift(crimeTip.text);
+    status = worst(status, crimeTip.status);
   }
   if (tips.length === 0) {
     tips.push(`Stability ${s}. No protest line is close and homes have room. Keep it that way.`);
