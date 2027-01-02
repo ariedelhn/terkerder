@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LocateFixed, Minus, Plus, Sun } from "lucide-react";
+import { useT, type MessageKey } from "@/lib/i18n";
 import type { CityMapModel, MapTile } from "@/lib/sim/city-map";
 import type { Ledger } from "@/lib/sim/engine";
 import { sampleCityMix } from "@/lib/sim/sound-mix";
@@ -54,7 +55,6 @@ import {
 import { drawMirrorReflections } from "./iso-water";
 import {
   LIGHTING_PROFILES,
-  MAP_STYLE_LABEL,
   MAP_STYLE_STORAGE_KEY,
   TIME_OF_DAY_CHOICES,
   parseTimeOfDayChoice,
@@ -198,6 +198,8 @@ export function IsoCity({
     }
     return "auto";
   });
+  const { t } = useT();
+  const timeLabel = (opt: TimeOfDayChoice) => t(("time." + opt) as MessageKey);
   const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
   const [tiltOn, setTiltOn] = useState(() => {
     if (typeof window === "undefined") return true;
@@ -894,15 +896,15 @@ export function IsoCity({
         }
         style={{ bottom: "calc(var(--hud-bottom, 0px) + 10px)" }}
         role="group"
-        aria-label="Map time of day"
+        aria-label={t("time.group")}
         data-testid="iso-time-selector"
       >
         {TIME_OF_DAY_CHOICES.map((opt) => {
           const active = choice === opt;
           const label =
             opt === "auto" && active
-              ? `Auto · ${MAP_STYLE_LABEL[resolvedStyle]}`
-              : MAP_STYLE_LABEL[opt];
+              ? t("time.auto") + " · " + timeLabel(resolvedStyle)
+              : timeLabel(opt);
           return (
             <button
               key={opt}
@@ -918,8 +920,8 @@ export function IsoCity({
               }
               title={
                 opt === "auto"
-                  ? "Cycles Morning -> Day -> Evening -> Night each time you advance a year"
-                  : `Set map lighting to ${MAP_STYLE_LABEL[opt]}`
+                  ? t("time.autoTitle")
+                  : t("time.setTitle", { name: timeLabel(opt) })
               }
             >
               {label}
@@ -949,9 +951,9 @@ export function IsoCity({
               ? "bg-amber-300/20 text-amber-100 ring-1 ring-amber-200/35"
               : "text-white/65 hover:bg-white/10 hover:text-white")
           }
-          title="Tilt-shift blur at the top and bottom edges"
+          title={t("time.tiltTitle")}
         >
-          Tilt
+          {t("time.tilt")}
         </button>
 </div>
       <div
@@ -966,7 +968,7 @@ export function IsoCity({
           <div
             className="mb-1.5 flex flex-wrap gap-1 rounded-lg border border-white/15 bg-[#10141c]/92 p-1.5 shadow-lg backdrop-blur"
             role="group"
-            aria-label="Choose map time of day"
+            aria-label={t("time.choose")}
           >
             {TIME_OF_DAY_CHOICES.map((opt) => {
               const active = choice === opt;
@@ -984,7 +986,7 @@ export function IsoCity({
                       : "text-white/75 active:bg-white/15")
                   }
                 >
-                  {MAP_STYLE_LABEL[opt]}
+                  {timeLabel(opt)}
                 </button>
               );
             })}
@@ -1003,8 +1005,8 @@ export function IsoCity({
           <Sun className="size-3.5 text-amber-200/90" aria-hidden="true" />
           <span>
             {choice === "auto"
-              ? `Auto · ${MAP_STYLE_LABEL[resolvedStyle]}`
-              : MAP_STYLE_LABEL[choice]}
+              ? t("time.auto") + " · " + timeLabel(resolvedStyle)
+              : timeLabel(choice)}
           </span>
         </button>
       </div>
@@ -1020,7 +1022,7 @@ export function IsoCity({
           touchAction: "none",
           bottom: "calc(var(--hud-bottom, 0px) + 8px)",
         }}
-        aria-label="Minimap: tap to jump there"
+        aria-label={t("time.minimap")}
         data-testid="iso-minimap"
       />
     </div>

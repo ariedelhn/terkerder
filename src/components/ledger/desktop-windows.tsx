@@ -6,6 +6,7 @@ import {
 } from "react";
 import { GripVertical, Minus, PanelLeft, PanelRight, SquareArrowOutUpLeft, X } from "lucide-react";
 import { playClick } from "@/lib/sim/sound";
+import { useT, windowTitle } from "@/lib/i18n";
 import {
   clampWindowRect,
   getWindowSpec,
@@ -44,6 +45,7 @@ export function DesktopWindowLayer({
   onCommitRect,
   onSetDock,
 }: DesktopWindowLayerProps) {
+  const { t, lang } = useT();
   const openWindows = WINDOW_IDS.map((id) => layout.windows[id]).filter((w) => w.open);
   const floatingWindows = openWindows.filter((w) => !w.minimized && w.dock === null);
   const leftDocked = openWindows
@@ -131,11 +133,12 @@ export function DesktopWindowLayer({
         <div
           className="pointer-events-auto absolute bottom-10 left-2 z-[900] flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1.5"
           role="region"
-          aria-label="Minimized windows"
+          aria-label={t("win.minimized")}
           data-testid="minimized-dock"
         >
           {minimizedWindows.map((win) => {
             const spec = getWindowSpec(win.id);
+            const title = windowTitle(win.id, spec.title, lang);
             return (
               <div
                 key={win.id}
@@ -145,7 +148,7 @@ export function DesktopWindowLayer({
                 <button
                   type="button"
                   className="flex min-h-9 items-center gap-1.5 px-3 text-sm font-semibold text-foreground transition-colors hover:bg-white/10"
-                  aria-label={"Restore " + spec.title}
+                  aria-label={t("win.restore", { name: title })}
                   data-testid={"window-restore-" + win.id}
                   onClick={() => {
                     playClick();
@@ -153,12 +156,12 @@ export function DesktopWindowLayer({
                   }}
                 >
                   <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
-                  <span>{spec.title}</span>
+                  <span>{title}</span>
                 </button>
                 <button
                   type="button"
                   className="flex size-9 items-center justify-center border-l border-white/10 text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
-                  aria-label={"Close " + spec.title}
+                  aria-label={t("win.close", { name: title })}
                   onClick={() => {
                     playClick();
                     onClose(win.id);
@@ -201,6 +204,8 @@ function FloatingWindow({
   onSetDock,
 }: FloatingWindowProps) {
   const spec = getWindowSpec(win.id);
+  const { t, lang } = useT();
+  const title = windowTitle(win.id, spec.title, lang);
   const elRef = useRef<HTMLElement>(null);
   const dragRef = useRef<{
     pointerId: number;
@@ -366,7 +371,7 @@ function FloatingWindow({
     <section
       ref={elRef}
       role="region"
-      aria-label={spec.title}
+      aria-label={title}
       data-testid={"window-" + win.id}
       data-window-id={win.id}
       data-focused={focused ? "true" : undefined}
@@ -400,17 +405,17 @@ function FloatingWindow({
       >
         <GripVertical className="size-3.5 shrink-0 text-subtle" aria-hidden="true" />
         <h2 className="min-w-0 flex-1 truncate font-display text-base font-semibold text-foreground">
-          {spec.title}
+          {title}
         </h2>
         <button
           type="button"
           className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
           aria-label={
             preferredDock === "left"
-              ? "Dock " + spec.title + " to left column"
-              : "Dock " + spec.title + " to right column"
+              ? t("win.dockLeft", { name: title })
+              : t("win.dockRight", { name: title })
           }
-          title={preferredDock === "left" ? "Dock left" : "Dock right"}
+          title={preferredDock === "left" ? t("win.dockLeftTitle") : t("win.dockRightTitle")}
           data-testid={"window-dock-" + win.id}
           onClick={() => {
             playClick();
@@ -426,8 +431,8 @@ function FloatingWindow({
         <button
           type="button"
           className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
-          aria-label={"Minimize " + spec.title}
-          title="Minimize"
+          aria-label={t("win.minimize", { name: title })}
+          title={t("win.minimizeTitle")}
           data-testid={"window-minimize-" + win.id}
           onClick={() => {
             playClick();
@@ -439,8 +444,8 @@ function FloatingWindow({
         <button
           type="button"
           className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
-          aria-label={"Close " + spec.title}
-          title="Close"
+          aria-label={t("win.close", { name: title })}
+          title={t("win.closeTitle")}
           data-testid={"window-close-" + win.id}
           onClick={() => {
             playClick();
@@ -554,6 +559,8 @@ function DockedWindow({
   onToggleDock,
 }: DockedWindowProps) {
   const spec = getWindowSpec(win.id);
+  const { t, lang } = useT();
+  const title = windowTitle(win.id, spec.title, lang);
   const cardRef = useRef<HTMLElement>(null);
   const dragOutRef = useRef<{ pointerId: number; startX: number; startY: number } | null>(null);
 
@@ -596,7 +603,7 @@ function DockedWindow({
     <section
       ref={cardRef}
       role="region"
-      aria-label={spec.title}
+      aria-label={title}
       data-testid={"window-" + win.id}
       data-window-id={win.id}
       data-docked={win.dock ?? undefined}
@@ -623,13 +630,13 @@ function DockedWindow({
       >
         <GripVertical className="size-3.5 shrink-0 text-subtle" aria-hidden="true" />
         <h2 className="min-w-0 flex-1 truncate font-display text-base font-semibold text-foreground">
-          {spec.title}
+          {title}
         </h2>
         <button
           type="button"
           className="flex size-7 items-center justify-center rounded-lg text-accent transition-colors hover:bg-white/10"
-          aria-label={"Undock " + spec.title}
-          title="Float window"
+          aria-label={t("win.undock", { name: title })}
+          title={t("win.float")}
           data-testid={"window-undock-" + win.id}
           onClick={() => {
             playClick();
@@ -641,8 +648,8 @@ function DockedWindow({
         <button
           type="button"
           className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
-          aria-label={"Minimize " + spec.title}
-          title="Minimize"
+          aria-label={t("win.minimize", { name: title })}
+          title={t("win.minimizeTitle")}
           data-testid={"window-minimize-" + win.id}
           onClick={() => {
             playClick();
@@ -654,8 +661,8 @@ function DockedWindow({
         <button
           type="button"
           className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
-          aria-label={"Close " + spec.title}
-          title="Close"
+          aria-label={t("win.close", { name: title })}
+          title={t("win.closeTitle")}
           data-testid={"window-close-" + win.id}
           onClick={() => {
             playClick();

@@ -40,6 +40,7 @@ import {
   type ChatMessage,
 } from "@/lib/sim/advisor-ai";
 import { playClick } from "@/lib/sim/sound";
+import { useT } from "@/lib/i18n";
 import { MarkdownText } from "@/lib/sim/chat-markdown";
 import type { NavTargetId } from "@/lib/sim/nav-targets";
 import { enforceAdvisorLane } from "@/lib/sim/advisor-lanes";
@@ -71,6 +72,7 @@ export function BoltKeyGuideModal({
   onClose: () => void;
   onKeyChanged: () => void;
 }) {
+  const { t } = useT();
   const initialConfig = loadAiConfig();
   const [mode, setMode] = useState<"gemini" | "other">(
     initialConfig.provider === "gemini" ? "gemini" : "other",
@@ -109,19 +111,19 @@ export function BoltKeyGuideModal({
     playClick();
     const candidateKey = keyInput.trim() || savedKeyForProvider;
     if (!candidateKey) {
-      setStatus({ ok: false, text: "Paste your API key in the box first." });
+      setStatus({ ok: false, text: t("key.errEmpty") });
       return;
     }
     if (activeProvider === "openai-compatible") {
       if (!validateCustomBaseUrl(customBaseUrl)) {
         setStatus({
           ok: false,
-          text: "Enter a valid HTTPS base URL (or http://localhost for a local model).",
+          text: t("key.errUrl"),
         });
         return;
       }
       if (!customModel.trim()) {
-        setStatus({ ok: false, text: "Enter the model name for your endpoint." });
+        setStatus({ ok: false, text: t("key.errModel") });
         return;
       }
     }
@@ -135,7 +137,7 @@ export function BoltKeyGuideModal({
       saveAiConfig(currentConfig);
       saveApiKey(candidateKey, activeProvider);
       setKeyInput("");
-      setSavedTick((t) => t + 1);
+      setSavedTick((v) => v + 1);
       setStatus({ ok: true, text: result.message });
       onKeyChanged();
     } else {
@@ -147,7 +149,7 @@ export function BoltKeyGuideModal({
     playClick();
     forgetApiKey(activeProvider);
     setKeyInput("");
-    setSavedTick((t) => t + 1);
+    setSavedTick((v) => v + 1);
     setStatus({
       ok: true,
       text: `Forgot your ${providerDisplayName(activeProvider)} key from this browser.`,
@@ -177,7 +179,7 @@ export function BoltKeyGuideModal({
           />
           <div className="min-w-0 flex-1">
             <h2 id="bolt-key-guide-title" className="text-lg font-semibold">
-              Upgrade your cabinet with AI chat
+              {t("key.title")}
             </h2>
             <p className="text-xs text-muted-foreground">
               B0-LT &ldquo;Bolt&rdquo; · Bring your own key (stays in this browser only)
@@ -186,7 +188,7 @@ export function BoltKeyGuideModal({
           <button
             type="button"
             className="flex size-10 items-center justify-center rounded-xl border border-white/15 bg-white/5"
-            aria-label="Close key setup"
+            aria-label={t("key.close")}
             data-testid="bolt-key-guide-close"
             onClick={onClose}
           >
@@ -195,7 +197,7 @@ export function BoltKeyGuideModal({
         </div>
 
         <div className="flex flex-col gap-4 overflow-y-auto px-4 py-4">
-          <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="AI provider choice">
+          <div className="grid grid-cols-2 gap-2" role="tablist" aria-label={t("key.providerChoice")}>
             <button
               type="button"
               role="tab"
@@ -213,9 +215,9 @@ export function BoltKeyGuideModal({
                 setStatus(null);
               }}
             >
-              Free: Gemini
+              {t("key.freeGemini")}
               <span className="block text-xs font-normal text-muted-foreground">
-                Recommended · Free tier
+                {t("key.freeGeminiSub")}
               </span>
             </button>
             <button
@@ -235,9 +237,9 @@ export function BoltKeyGuideModal({
                 setStatus(null);
               }}
             >
-              I have another key
+              {t("key.other")}
               <span className="block text-xs font-normal text-muted-foreground">
-                xAI Grok or OpenAI-compatible
+                {t("key.otherSub")}
               </span>
             </button>
           </div>
@@ -245,11 +247,11 @@ export function BoltKeyGuideModal({
           {mode === "gemini" ? (
             <div className="rounded-xl border border-white/10 bg-[#10141c]/70 p-3.5">
               <p className="text-sm font-semibold text-foreground">
-                4 quick steps to get a free Gemini key:
+                {t("key.steps")}
               </p>
               <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-sm text-muted-foreground">
                 <li>
-                  Open{" "}
+                  {t("key.step1")}{" "}
                   <a
                     href="https://aistudio.google.com/apikey"
                     target="_blank"
@@ -260,21 +262,21 @@ export function BoltKeyGuideModal({
                     <ExternalLink className="size-3.5" aria-hidden="true" />
                   </a>
                 </li>
-                <li>Sign in with any Google account.</li>
+                <li>{t("key.step2")}</li>
                 <li>
-                  Click <strong className="text-foreground">Create API key</strong> and copy it.
+                  {t("key.step3a")} <strong className="text-foreground">Create API key</strong> {t("key.step3b")}
                 </li>
-                <li>Paste it below and press Test &amp; Save.</li>
+                <li>{t("key.step4")}</li>
               </ol>
               <p className="mt-2.5 text-xs text-muted-foreground">
-                Uses <span className="font-mono text-foreground">{GEMINI_MODEL}</span> on Google&rsquo;s
+                {t("key.freeNote1")} <span className="font-mono text-foreground">{GEMINI_MODEL}</span> on Google&rsquo;s
                 free tier. Free within Google&rsquo;s daily limits.
               </p>
             </div>
           ) : (
             <div className="flex flex-col gap-3 rounded-xl border border-white/10 bg-[#10141c]/70 p-3.5">
               <label className="flex flex-col gap-1 text-sm">
-                <span className="font-semibold">Provider</span>
+                <span className="font-semibold">{t("key.provider")}</span>
                 <select
                   value={otherProvider}
                   data-testid="other-provider-select"
@@ -285,7 +287,7 @@ export function BoltKeyGuideModal({
                   className="min-h-11 rounded-xl border border-white/15 bg-[#151b25] px-3 text-sm text-foreground"
                 >
                   <option value="xai">xAI Grok (api.x.ai)</option>
-                  <option value="openai-compatible">OpenAI-compatible (custom URL)</option>
+                  <option value="openai-compatible">{t("key.openaiCompat")}</option>
                 </select>
               </label>
 
@@ -306,7 +308,7 @@ export function BoltKeyGuideModal({
                     directly from your browser.
                   </p>
                   <label className="flex flex-col gap-1 text-xs">
-                    <span className="text-muted-foreground">Model</span>
+                    <span className="text-muted-foreground">{t("key.model")}</span>
                     <input
                       type="text"
                       value={xaiModel}
@@ -333,7 +335,7 @@ export function BoltKeyGuideModal({
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs">
-                    <span className="text-muted-foreground">Model name</span>
+                    <span className="text-muted-foreground">{t("key.modelName")}</span>
                     <input
                       type="text"
                       value={customModel}
@@ -370,7 +372,7 @@ export function BoltKeyGuideModal({
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="ai-key-input" className="text-sm font-semibold">
-              {savedKeyForProvider ? "Replace API key (optional)" : "Paste your API key"}
+              {savedKeyForProvider ? t("key.replace") : t("key.paste")}
             </label>
             <div className="flex gap-2">
               <input
@@ -383,7 +385,7 @@ export function BoltKeyGuideModal({
                     ? "AIza..."
                     : activeProvider === "xai"
                       ? "xai-..."
-                      : "Paste API key..."
+                      : t("key.pastePlaceholder")
                 }
                 autoComplete="off"
                 spellCheck={false}
@@ -393,7 +395,7 @@ export function BoltKeyGuideModal({
               <button
                 type="button"
                 className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#10141c] text-muted-foreground hover:text-foreground"
-                aria-label={showKey ? "Hide key" : "Show key"}
+                aria-label={showKey ? t("key.hide") : t("key.show")}
                 onClick={() => setShowKey((s) => !s)}
               >
                 {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -429,7 +431,7 @@ export function BoltKeyGuideModal({
               onClick={handleTestAndSave}
             >
               <KeyRound className="size-4" aria-hidden="true" />
-              {testing ? "Testing..." : "Test & Save"}
+              {testing ? t("key.testing") : t("key.testSave")}
             </button>
           </div>
         </div>
@@ -451,9 +453,10 @@ export function BoltClippyPopup({
   onSnooze: () => void;
   onDismissForever: () => void;
 }) {
+  const { t } = useT();
   return (
     <aside
-      aria-label="Bolt tip"
+      aria-label={t("bolt.tip")}
       data-testid="bolt-clippy"
       className="rise pointer-events-auto fixed right-3 bottom-[84px] z-[650] flex max-w-[330px] items-end gap-2.5 sm:right-4 sm:bottom-[156px]"
     >
@@ -464,7 +467,7 @@ export function BoltClippyPopup({
           </p>
           <button
             type="button"
-            aria-label="Hide Bolt for now"
+            aria-label={t("bolt.hide")}
             data-testid="bolt-clippy-close"
             className="flex size-6 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/10 hover:text-foreground"
             onClick={onSnooze}
@@ -473,7 +476,7 @@ export function BoltClippyPopup({
           </button>
         </div>
         <p className="mt-1 text-sm leading-snug text-foreground">
-          {hasKey ? tipText || "Need a second opinion on the books or automation? Ask me anything!" : BOLT_ONBOARDING_LINE}
+          {hasKey ? tipText || t("bolt.tipDefault") : t("bolt.onboarding")}
         </p>
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <button
@@ -482,7 +485,7 @@ export function BoltClippyPopup({
             className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground"
             onClick={onPrimary}
           >
-            {hasKey ? "Ask Bolt" : "Show me"}
+            {hasKey ? t("bolt.askBolt") : t("bolt.showMe")}
           </button>
           <button
             type="button"
@@ -533,6 +536,7 @@ export function AdvisorChatPanel({
   /** Question carried over from a colleague referral, pre-filled once. */
   referralDraft?: { advisorId: AdvisorId; text: string; nonce: number } | null;
 }) {
+  const { t } = useT();
   void aiVersion;
   const persona = ADVISOR_PERSONAS[advisorId];
   const config = loadAiConfig();
@@ -675,7 +679,7 @@ export function AdvisorChatPanel({
           saveAdvisorChat(advisorId, updated);
         }
       } else {
-        setError(err instanceof Error ? err.message : "Could not get a reply right now.");
+        setError(err instanceof Error ? err.message : t("chat.noReply"));
       }
     } finally {
       abortRef.current = null;
@@ -695,7 +699,7 @@ export function AdvisorChatPanel({
       <div
         className="flex shrink-0 flex-wrap items-center gap-1 pb-0.5"
         role="tablist"
-        aria-label="Choose an advisor"
+        aria-label={t("chat.chooseAdvisor")}
       >
         {ADVISOR_ORDER.map((id) => {
           const p = ADVISOR_PERSONAS[id];
@@ -745,14 +749,14 @@ export function AdvisorChatPanel({
             {persona.name}
           </p>
           <p className="truncate text-xs text-muted-foreground">
-            {persona.role} · Year {ledger.year}
+            {persona.role} · {t("chat.year", { n: ledger.year })}
             {keyReady ? ` · ${providerDisplayName(config.provider)} (${activeModelName(config)})` : ""}
           </p>
         </div>
         <button
           type="button"
-          title="API key settings"
-          aria-label="API key settings"
+          title={t("chat.keySettings")}
+          aria-label={t("chat.keySettings")}
           data-testid="chat-key-settings"
           className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-muted-foreground hover:text-foreground"
           onClick={() => {
@@ -765,8 +769,8 @@ export function AdvisorChatPanel({
         {messages.length > 0 ? (
           <button
             type="button"
-            title="Clear chat"
-            aria-label="Clear chat"
+            title={t("chat.clear")}
+            aria-label={t("chat.clear")}
             data-testid="chat-clear"
             className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-muted-foreground hover:text-danger"
             onClick={handleClear}
@@ -790,7 +794,7 @@ export function AdvisorChatPanel({
             height={64}
             className="size-16 rounded-2xl border border-accent/50 object-cover"
           />
-          <p className="max-w-xs text-sm text-foreground">{BOLT_ONBOARDING_LINE}</p>
+          <p className="max-w-xs text-sm text-foreground">{t("bolt.onboarding")}</p>
           <button
             type="button"
             data-testid="chat-setup-key-btn"
@@ -801,7 +805,7 @@ export function AdvisorChatPanel({
             }}
           >
             <Sparkles className="size-4" aria-hidden="true" />
-            Show me how to get a free key
+            {t("chat.showKeyGuide")}
           </button>
         </div>
       ) : (
@@ -879,7 +883,7 @@ export function AdvisorChatPanel({
                 {streamText ? (
                   <MarkdownText text={enforceAdvisorLane(advisorId, streamText)} onNavigate={onNavigate} advisorFaces={ADVISOR_FACE} />
                 ) : (
-                  `${persona.shortName} is reading the ledger…`
+                  t("chat.reading", { name: persona.shortName })
                 )}
               </div>
             ) : null}
@@ -914,7 +918,7 @@ export function AdvisorChatPanel({
                   void sendQuestion(input);
                 }
               }}
-              placeholder={`Ask ${persona.shortName}...`}
+              placeholder={t("chat.placeholder", { name: persona.shortName })}
               disabled={streaming}
               data-testid="chat-input"
               className="max-h-28 min-h-11 min-w-0 flex-1 resize-none rounded-xl border border-white/15 bg-[#10141c] px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground"
@@ -927,7 +931,7 @@ export function AdvisorChatPanel({
                 onClick={handleStop}
               >
                 <Square className="size-3.5 fill-current" aria-hidden="true" />
-                Stop
+                {t("chat.stop")}
               </button>
             ) : (
               <button
@@ -937,7 +941,7 @@ export function AdvisorChatPanel({
                 className="flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-accent px-3.5 text-sm font-semibold text-accent-foreground disabled:opacity-50"
               >
                 <Send className="size-4" aria-hidden="true" />
-                Ask
+                {t("chat.ask")}
               </button>
             )}
           </form>
@@ -956,6 +960,7 @@ export function AskAdvisorButton({
   hasKey: boolean;
   onClick: () => void;
 }) {
+  const { t } = useT();
   const persona = ADVISOR_PERSONAS[advisorId];
   return (
     <button
@@ -973,7 +978,7 @@ export function AskAdvisorButton({
       }}
     >
       <MessageSquare className="size-4" strokeWidth={1.75} aria-hidden="true" />
-      Ask {persona.shortName}
+      {t("chat.askName", { name: persona.shortName })}
     </button>
   );
 }

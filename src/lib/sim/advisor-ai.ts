@@ -14,6 +14,7 @@
  * - Advisors only advise; they never mutate the game ledger.
  */
 
+import { getLang } from "../i18n/index.ts";
 import type { AdvisorId } from "./advisors.ts";
 import { nextProtestLine } from "./advisors.ts";
 import { incomeBreakdown, expenseBreakdown } from "./books-view.ts";
@@ -1288,6 +1289,11 @@ export async function streamAdvisorReply(input: StreamAdvisorInput): Promise<str
   }
 
   const systemPrompt = buildAdvisorSystemPrompt(advisorId, ledger);
+  const systemPromptWithLang =
+    getLang() === "es"
+      ? systemPrompt +
+        "\n\nPLAYER LANGUAGE: The player has set the game to Spanish. Reply in Spanish unless the player writes in another language."
+      : systemPrompt;
   const recentHistory = history.slice(-12);
 
   try {
@@ -1307,7 +1313,7 @@ export async function streamAdvisorReply(input: StreamAdvisorInput): Promise<str
           "x-goog-api-key": key,
         },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
+          systemInstruction: { parts: [{ text: systemPromptWithLang }] },
           contents,
           generationConfig: {
             temperature: 0.65,
@@ -1341,7 +1347,7 @@ export async function streamAdvisorReply(input: StreamAdvisorInput): Promise<str
     }
 
     const messages = [
-      { role: "system", content: systemPrompt },
+      { role: "system", content: systemPromptWithLang },
       ...recentHistory.map((m) => ({ role: m.role, content: m.text })),
       { role: "user", content: userMessage },
     ];

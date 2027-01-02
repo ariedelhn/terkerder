@@ -1,4 +1,5 @@
 import type { Tab } from "./tabs";
+import { useTr } from "@/lib/i18n";
 export function Metric({
   label,
   value,
@@ -16,6 +17,7 @@ export function Metric({
   tone?: "default" | "danger" | "ok" | "gold" | "water" | "coral";
   meter?: number;
 }) {
+  const tr = useTr();
   const color =
     tone === "danger"
       ? "text-danger"
@@ -31,7 +33,7 @@ export function Metric({
   const showDelta = delta != null && delta !== "0" && delta !== "0.0 pp";
   return (
     <article className="rounded-xl border border-border bg-card px-4 py-4">
-      <h2 className="font-sans text-sm font-medium text-muted-foreground">{label}</h2>
+      <h2 className="font-sans text-sm font-medium text-muted-foreground">{tr(label)}</h2>
       <p
         className={`mt-2 font-sans text-metric font-semibold tabular-nums ${color}`}
         data-testid={testId}
@@ -39,9 +41,9 @@ export function Metric({
         {value}
       </p>
       {unit ? (
-        <p className="mt-1 text-sm text-subtle">{unit}</p>
+        <p className="mt-1 text-sm text-subtle">{tr(unit)}</p>
       ) : (
-        <p className="mt-1 text-sm text-subtle">of the labor force</p>
+        <p className="mt-1 text-sm text-subtle">{tr("of the labor force")}</p>
       )}
       {showDelta ? (
         <p className="mt-2 text-sm tabular-nums text-muted-foreground">{delta}</p>

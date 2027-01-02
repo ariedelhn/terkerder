@@ -1,3 +1,4 @@
+import { useTr } from "@/lib/i18n";
 import { worksJobCount, type FirmDeal } from "@/lib/sim/engine";
 import {
   asHomebuild,
@@ -59,6 +60,7 @@ export function PolicyList({
   costs: ReturnType<typeof programCosts>;
   onPolicy: <K extends keyof Policies>(key: K, value: Policies[K]) => void;
 }) {
+  const tr = useTr();
   const bands = taxBrackets(ledger.policies);
   const taxAnger = ledger.unrest.taxAnger ?? 0;
   const pollution = pollutionIndex(ledger);
@@ -84,7 +86,7 @@ export function PolicyList({
   return (
     <div className="flex flex-col gap-4" data-nav-target="policy">
       <section className="flex flex-col gap-3" data-testid="income-tax" data-nav-target="policy.income-tax">
-        <h3 className="text-base font-semibold">Income tax</h3>
+        <h3 className="text-base font-semibold">{tr("Income tax")}</h3>
         {BRACKET_CHOICES.map(([key, label]) => (
           <BandGroup
             key={key}
@@ -108,7 +110,7 @@ export function PolicyList({
       </section>
 
       <section className="flex flex-col gap-3" data-testid="industry-tax" data-nav-target="policy.industry-tax">
-        <h3 className="text-base font-semibold">Industry taxes</h3>
+        <h3 className="text-base font-semibold">{tr("Industry taxes")}</h3>
         <BandGroup
           label="Heavy industry and polluters"
           navTarget="policy.industry-tax.heavy"
@@ -376,7 +378,7 @@ export function PolicyList({
       </ChoiceGroup>
       <fieldset className="mt-4" data-nav-target="policy.ownership">
         <legend className="mb-2 text-sm font-medium text-muted-foreground">
-          Who owns the machine profits
+          {tr("Who owns the machine profits")}
         </legend>
         <div className="flex flex-col gap-2">
           {(
@@ -393,8 +395,8 @@ export function PolicyList({
               className={`min-h-14 rounded-xl border px-4 py-3 text-left ${ledger.policies.ownership === id ? "border-accent bg-elevated" : "border-border bg-card"}`}
               onClick={() => onPolicy("ownership", id)}
             >
-              <span className="block text-base font-semibold">{title}</span>
-              <span className="mt-1 block text-sm text-muted-foreground">{detail}</span>
+              <span className="block text-base font-semibold">{tr(title)}</span>
+              <span className="mt-1 block text-sm text-muted-foreground">{tr(detail)}</span>
             </button>
           ))}
         </div>

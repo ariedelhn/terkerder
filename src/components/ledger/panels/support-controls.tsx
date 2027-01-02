@@ -1,3 +1,4 @@
+import { useTr } from "@/lib/i18n";
 
 import {
   DIVIDEND_PRESETS,
@@ -49,12 +50,13 @@ function AmountControl({
   navTarget?: string;
   onChange: (amount: number) => void;
 }) {
+  const tr = useTr();
   const set = (next: number) => onChange(Math.max(0, Math.min(max, Math.round(next))));
   return (
     <div className="border-b border-border px-4 py-4 last:border-b-0" data-testid={testId} data-nav-target={navTarget}>
       <div className="flex items-baseline justify-between gap-2">
-        <p className="text-lg font-semibold">{title}</p>
-        <p className="text-sm text-muted-foreground">{who}</p>
+        <p className="text-lg font-semibold">{tr(title)}</p>
+        <p className="text-sm text-muted-foreground">{tr(who)}</p>
       </div>
       <div className="mt-2 grid grid-cols-5 gap-1.5" role="group" aria-label={title + " presets"}>
         {presets.map((preset) => {
@@ -122,6 +124,7 @@ export function SupportControls({
   ledger: Ledger;
   onPolicy: <K extends keyof Policies>(key: K, value: Policies[K]) => void;
 }) {
+  const tr = useTr();
   const view = supportViewOf(ledger);
   const basket = view.basket.total;
   const cola = Math.max(0.1, (ledger.priceIndex ?? 100) / 100);
@@ -139,7 +142,7 @@ export function SupportControls({
     <div className="overflow-hidden rounded-xl border border-border bg-card" data-testid="support-controls">
       <div className="border-b border-border bg-elevated px-4 py-3" data-testid="cost-of-living">
         <div className="flex items-baseline justify-between gap-2">
-          <p className="text-lg font-semibold">Cost of living</p>
+          <p className="text-lg font-semibold">{tr("Cost of living")}</p>
           <p className="text-lg font-semibold tabular-nums" data-testid="cost-of-living-total">
             {formatInt(basket)}
             <span className="text-xs font-normal text-muted-foreground"> /person/yr</span>

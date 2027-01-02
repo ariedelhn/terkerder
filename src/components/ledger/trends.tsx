@@ -1,3 +1,4 @@
+import { useTr } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { getNavTarget, navTargetIdForChartChip, type NavRequest } from "@/lib/sim/nav-targets";
 import {
@@ -122,6 +123,7 @@ function useQuietMotion(): boolean {
 }
 
 export function Trends({ ledger, navRequest }: { ledger: Ledger; navRequest?: NavRequest | null }) {
+  const tr = useTr();
   const [seriesId, setSeriesId] = useState<SeriesId>("unemployment");
   const [wageView, setWageView] = useState<"job" | "person">("job");
   const [mounted, setMounted] = useState(false);
@@ -243,7 +245,7 @@ export function Trends({ ledger, navRequest }: { ledger: Ledger; navRequest?: Na
   return (
     <section className="min-w-0 rounded-xl border border-border bg-card px-4 py-4" aria-label="Trends" data-testid="trends" data-nav-target="charts">
       <div className="flex items-end justify-between gap-3">
-        <h2 className="font-sans text-sm font-medium text-muted-foreground">{kpiId ? KPI_SPECS[kpiId].label : housingView ? "Housing by bracket" : demandView ? "Demand & spending power" : industryView ? "Jobs by industry" : heading}</h2>
+        <h2 className="font-sans text-sm font-medium text-muted-foreground">{tr(kpiId ? KPI_SPECS[kpiId].label : housingView ? "Housing by bracket" : demandView ? "Demand & spending power" : industryView ? "Jobs by industry" : heading)}</h2>
         {ledger.history.length > 1 ? (
           <p className="text-sm text-subtle tabular-nums">
             Year {ledger.history[0]!.year}–{ledger.history[ledger.history.length - 1]!.year}
@@ -308,7 +310,7 @@ export function Trends({ ledger, navRequest }: { ledger: Ledger; navRequest?: Na
                 pickChip(item.chips[0]!.id);
               }}
             >
-              {item.label}
+              {tr(item.label)}
             </button>
           );
         })}
@@ -333,7 +335,7 @@ export function Trends({ ledger, navRequest }: { ledger: Ledger; navRequest?: Na
               className={`min-h-11 rounded-lg px-3 text-sm font-semibold ${selected ? "bg-accent text-accent-foreground" : "bg-elevated text-foreground"}`}
               onClick={() => pickChip(chip.id)}
             >
-              {chip.label}
+              {tr(chip.label)}
             </button>
           );
         })}

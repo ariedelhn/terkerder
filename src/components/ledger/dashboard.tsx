@@ -46,6 +46,13 @@ import {
   type WindowRect,
 } from "@/lib/sim/window-layout";
 import { Trends } from "@/components/ledger/trends";
+import { LanguagePicker } from "@/components/ledger/language-picker";
+import {
+  stabilityWordLabel,
+  translateSaveNote,
+  useT,
+  type MessageKey,
+} from "@/lib/i18n";
 import { CityMap } from "@/components/ledger/city-map";
 import { CityOverviewSummary } from "@/components/ledger/city-overview";
 import { TileReadoutBody } from "@/components/ledger/tile-readout";
@@ -89,21 +96,21 @@ import { TechList } from "./panels/technology";
 const MemoCityMap = memo(CityMap);
 
 const menuItems: { id: Tab; label: string }[] = [
-  { id: "advisors", label: "Advisors" },
-  { id: "chronicle", label: "Chronicle" },
-  { id: "sectors", label: "Jobs" },
-  { id: "city", label: "City" },
-  { id: "policy", label: "Policy" },
-  { id: "technology", label: "Auto" },
-  { id: "research", label: "Research" },
-  { id: "people", label: "People" },
-  { id: "figures", label: "Figures" },
-  { id: "charts", label: "Charts" },
-  { id: "expenses", label: "Books" },
+  { id: "advisors", label: "advisors" },
+  { id: "chronicle", label: "chronicle" },
+  { id: "sectors", label: "sectors" },
+  { id: "city", label: "city" },
+  { id: "policy", label: "policy" },
+  { id: "technology", label: "technology" },
+  { id: "research", label: "research" },
+  { id: "people", label: "people" },
+  { id: "figures", label: "figures" },
+  { id: "charts", label: "charts" },
+  { id: "expenses", label: "expenses" },
 ];
 
 const desktopPanelItems: { id: Exclude<WindowId, "menu" | "advisor-chat">; label: string }[] = [
-  { id: "overview", label: "Overview" },
+  { id: "overview", label: "overview" },
   ...menuItems,
 ];
 
@@ -111,6 +118,7 @@ const FALLBACK_BOUNDS: PlayfieldBounds = { width: 1280, height: 720 };
 
 export function Dashboard() {
   const game = useGame();
+  const { t, lang } = useT();
   const sound = useSoundSettings();
   const desktopMode = useDesktopMode();
   const { ledger, tab } = game;
@@ -311,12 +319,12 @@ export function Dashboard() {
 
   const costs = programCosts(ledger.population, Math.max(0, ledger.laborForce - ledger.employed));
   const stability = Math.round(ledger.stability);
-  const word = stabilityWord(stability);
+  const word = stabilityWordLabel(stabilityWord(stability), lang);
   const priorMark = ledger.history.length >= 2 ? ledger.history[ledger.history.length - 2] : null;
   const reserveChange = priorMark ? ledger.treasury - priorMark.treasury : null;
   const gapNow = jobsGap(ledger.history);
 
-  const panelTitle = menuItems.find((item) => item.id === tab)?.label ?? "";
+  const panelTitle = tab ? t(("nav." + tab) as MessageKey) : "";
   const pickDesktopPanel = (next: Exclude<WindowId, "menu">) => {
     playClick();
     openDesktopWindow(next);
@@ -413,7 +421,7 @@ export function Dashboard() {
 
   const renderSoundSettings = () => (
     <section
-      aria-label="Sound settings"
+      aria-label={t("sound.settings")}
       className="mt-1 rounded-xl border border-white/15 bg-[#10141c]/70 p-3.5"
       data-testid="sound-settings"
     >
@@ -424,7 +432,7 @@ export function Dashboard() {
           ) : (
             <VolumeX className="size-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
           )}
-          City soundscape
+          {t("sound.title")}
         </span>
         <button
           type="button"
@@ -442,14 +450,14 @@ export function Dashboard() {
             if (next) playClick();
           }}
         >
-          {sound.enabled ? "On" : "Off"}
+          {sound.enabled ? t("sound.on") : t("sound.off")}
         </button>
       </div>
 
       <div className="mt-3 flex flex-col gap-2.5 text-sm">
         <label className="flex flex-col gap-1">
           <span className="flex items-center justify-between text-muted-foreground">
-            <span>Ambience (city, harbor, parks)</span>
+            <span>{t("sound.ambience")}</span>
             <span className="tabular-nums text-foreground">
               {Math.round(sound.ambience * 100)}%
             </span>
@@ -460,7 +468,7 @@ export function Dashboard() {
             max={100}
             step={5}
             value={Math.round(sound.ambience * 100)}
-            aria-label="Ambience volume"
+            aria-label={t("sound.ambienceVolume")}
             data-testid="sound-ambience-slider"
             className="h-2 w-full cursor-pointer accent-[#3ecfb2]"
             onChange={(e) => setAmbienceVolume(Number(e.target.value) / 100)}
@@ -468,7 +476,7 @@ export function Dashboard() {
         </label>
         <label className="flex flex-col gap-1">
           <span className="flex items-center justify-between text-muted-foreground">
-            <span>Effects (buttons, events)</span>
+            <span>{t("sound.effects")}</span>
             <span className="tabular-nums text-foreground">
               {Math.round(sound.effects * 100)}%
             </span>
@@ -479,7 +487,7 @@ export function Dashboard() {
             max={100}
             step={5}
             value={Math.round(sound.effects * 100)}
-            aria-label="Effects volume"
+            aria-label={t("sound.effectsVolume")}
             data-testid="sound-effects-slider"
             className="h-2 w-full cursor-pointer accent-[#3ecfb2]"
             onChange={(e) => setEffectsVolume(Number(e.target.value) / 100)}
@@ -598,10 +606,10 @@ export function Dashboard() {
           </div>
           <section
             className="mt-4 rounded-xl border border-border bg-card px-4 py-4"
-            aria-label="Reserve"
+            aria-label={t("reserve.title")}
           >
             <p className="text-sm font-medium text-muted-foreground">
-              {game.ledger.treasury < 0 ? "Reserve overdrawn" : "Reserve"}
+              {game.ledger.treasury < 0 ? t("reserve.overdrawn") : t("reserve.title")}
             </p>
             <p
               className={`font-sans text-metric font-semibold tabular-nums ${game.ledger.treasury < 0 ? "text-danger" : "text-accent"}`}
@@ -613,13 +621,12 @@ export function Dashboard() {
               <p
                 className={`mt-1 text-base tabular-nums ${reserveChange < 0 ? "text-danger" : "text-ok"}`}
               >
-                {formatSignedMarks(reserveChange)} last year
+                {t("reserve.lastYear", { delta: formatSignedMarks(reserveChange) })}
               </p>
             ) : null}
             <p className="mt-2 text-sm text-muted-foreground tabular-nums">
-              {formatInt(game.ledger.employed)} working · {formatInt(game.ledger.laborForce)}{" "}
-              looking
-              {game.ledger.debt > 0 ? ` · debt ${formatMarks(game.ledger.debt)}` : ""}
+              {t("reserve.working", { working: formatInt(game.ledger.employed), looking: formatInt(game.ledger.laborForce) })}
+              {game.ledger.debt > 0 ? ` · ${t("reserve.debt", { amount: formatMarks(game.ledger.debt) })}` : ""}
             </p>
             <p className="mt-2 text-sm text-muted-foreground">
               Prices {Math.round(game.ledger.priceIndex)}, {formatSignedPct(game.ledger.inflation)}.
@@ -707,7 +714,7 @@ export function Dashboard() {
                 game.setNamingSave(true);
               }}
             >
-              Save game
+              {t("menu.save")}
             </button>
             <button
               type="button"
@@ -717,15 +724,16 @@ export function Dashboard() {
                 game.openSaves();
               }}
             >
-              Load game
+              {t("menu.load")}
             </button>
           </div>
 
           <p className="pt-1 text-xs font-medium tracking-wide text-subtle uppercase">
-            Panels
+            {t("menu.panels")}
           </p>
           <div className="grid grid-cols-2 gap-1.5">
             {desktopPanelItems.map((item) => {
+              const label = t(("nav." + item.id) as MessageKey);
               const win = windowLayout.windows[item.id];
               const active = win.open && !win.minimized;
               const minimized = win.open && win.minimized;
@@ -744,7 +752,7 @@ export function Dashboard() {
                         : "border-white/15 bg-[#10141c]/55 text-foreground/85 hover:bg-white/10")
                   }
                 >
-                  <span className="truncate">{item.label}</span>
+                  <span className="truncate">{label}</span>
                   {active ? (
                     <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
                   ) : minimized ? (
@@ -764,7 +772,7 @@ export function Dashboard() {
             data-testid="menu-replay-intro"
             onClick={replayIntro}
           >
-            Replay intro
+            {t("menu.replayIntro")}
           </button>
 
           <button
@@ -774,10 +782,11 @@ export function Dashboard() {
             onClick={resetDesktopLayout}
           >
             <RotateCcw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-            Reset window layout
+            {t("menu.resetLayout")}
           </button>
 
-          {renderSoundSettings()}
+          <LanguagePicker />
+                    {renderSoundSettings()}
         </div>
       );
     }
@@ -805,7 +814,7 @@ export function Dashboard() {
       if (!pickedTile) {
         return (
           <p className="text-sm text-muted-foreground">
-            Click any block on the map to inspect its homes, plant output, shops, or mega-building status.
+            {t("inspect.hint")}
           </p>
         );
       }
@@ -827,7 +836,7 @@ export function Dashboard() {
         </p>
         {renderTabBody(id)}
         <p className="text-xs text-subtle">
-          Switches apply when the year advances. Power, water, and waste do not grow on their own.
+          {t("panel.switchesNote")}
         </p>
       </div>
     );
@@ -969,7 +978,7 @@ export function Dashboard() {
               }
               aria-expanded={sheetOpen}
               aria-controls="status-sheet"
-              aria-label="City status details"
+              aria-label={t("top.statusDetails")}
               data-testid="status-toggle"
               onClick={() => {
                 playClick();
@@ -980,7 +989,7 @@ export function Dashboard() {
               <span className="flex items-baseline gap-2 tabular-nums">
                 <span className="font-display text-lg font-medium text-gold">Terkerder</span>
                 <span className="text-sm font-medium text-water" data-testid="year">
-                  Year {game.ledger.year}
+                  {t("top.year", { n: game.ledger.year })}
                 </span>
                 <ChevronDown
                   className={
@@ -996,10 +1005,10 @@ export function Dashboard() {
               >
                 <span className={game.ledger.treasury < 0 ? "text-danger" : "text-accent"}>
                   {formatMarks(game.ledger.treasury)}
-                  <span className="text-muted-foreground"> reserve</span>
+                  <span className="text-muted-foreground"> {t("top.reserve")}</span>
                 </span>
                 <span className={stability < 35 ? "text-danger" : "text-foreground"}>
-                  Stability {stability}
+                  {t("top.stability", { n: stability })}
                   <span className="text-muted-foreground"> · {word}</span>
                 </span>
               </span>
@@ -1007,11 +1016,12 @@ export function Dashboard() {
 
             {desktopMode ? (
               <nav
-                aria-label="Open panel windows"
+                aria-label={t("top.openPanels")}
                 className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-1"
                 data-testid="desktop-panel-bar"
               >
                 {desktopPanelItems.map((item) => {
+                  const label = t(("nav." + item.id) as MessageKey);
                   const win = windowLayout.windows[item.id];
                   const isOpen = win.open && !win.minimized;
                   const isMin = win.open && win.minimized;
@@ -1031,7 +1041,7 @@ export function Dashboard() {
                       }
                       onClick={() => pickDesktopPanel(item.id)}
                     >
-                      {item.label}
+                      {label}
                     </button>
                   );
                 })}
@@ -1042,13 +1052,13 @@ export function Dashboard() {
               <button
                 type="button"
                 className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-[#10141c]/60 px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-white/25 hover:text-foreground"
-                aria-label="Reset window layout"
-                title="Reset window layout"
+                aria-label={t("top.resetLayout")}
+                title={t("top.resetLayout")}
                 data-testid="reset-layout"
                 onClick={resetDesktopLayout}
               >
                 <RotateCcw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
-                <span className="hidden xl:inline">Reset layout</span>
+                <span className="hidden xl:inline">{t("top.resetLayoutShort")}</span>
               </button>
             ) : null}
 
@@ -1062,8 +1072,8 @@ export function Dashboard() {
                   ? "border-accent/55 bg-accent/20 text-accent"
                   : "border-white/15 bg-[#10141c]/60 text-foreground/90 hover:border-white/25")
               }
-              aria-label="Open Advisors"
-              title="Advisors"
+              aria-label={t("top.openAdvisors")}
+              title={t("nav.advisors")}
               data-testid="advisors-shortcut"
               onClick={() => {
                 playClick();
@@ -1078,7 +1088,7 @@ export function Dashboard() {
               }}
             >
               <MessageSquareText className="size-4.5" strokeWidth={1.75} aria-hidden="true" />
-              <span className="hidden sm:inline">Advisors</span>
+              <span className="hidden sm:inline">{t("nav.advisors")}</span>
             </button>
 
             <button
@@ -1090,8 +1100,8 @@ export function Dashboard() {
                   : "border-white/15 bg-[#10141c]/60 text-muted-foreground")
               }
               aria-pressed={sound.enabled}
-              aria-label={sound.enabled ? "Turn sound off" : "Turn sound on"}
-              title={sound.enabled ? "Sound on" : "Sound off"}
+              aria-label={sound.enabled ? t("top.soundOff") : t("top.soundOn")}
+              title={sound.enabled ? t("top.soundIsOn") : t("top.soundIsOff")}
               data-testid="sound-toggle"
               onClick={() => {
                 const next = !sound.enabled;
@@ -1115,8 +1125,8 @@ export function Dashboard() {
               }
               aria-expanded={menuWinOpen}
               aria-controls={desktopMode ? undefined : "city-menu"}
-              aria-label={menuWinOpen ? "Close menu" : "Open menu"}
-              title={desktopMode ? "Toggle Menu window" : undefined}
+              aria-label={menuWinOpen ? t("top.closeMenu") : t("top.openMenu")}
+              title={desktopMode ? t("top.toggleMenu") : undefined}
               data-testid="menu-toggle"
               onClick={() => {
                 playClick();
@@ -1202,7 +1212,7 @@ export function Dashboard() {
                 <nav
                   id="city-menu"
                   className="menu-scrim pointer-events-auto absolute inset-0 overflow-y-auto overscroll-contain bg-black/45"
-                  aria-label="City menu"
+                  aria-label={t("menu.title")}
                   data-testid="city-menu"
                   onClick={(event) => {
                     if (event.target === event.currentTarget) setMenuOpen(false);
@@ -1223,7 +1233,7 @@ export function Dashboard() {
                         game.setNamingSave(true);
                       }}
                     >
-                      Save game
+                      {t("menu.save")}
                     </button>
                     <button
                       type="button"
@@ -1233,7 +1243,7 @@ export function Dashboard() {
                         game.openSaves();
                       }}
                     >
-                      Load game
+                      {t("menu.load")}
                     </button>
                     <button
                       type="button"
@@ -1241,7 +1251,7 @@ export function Dashboard() {
                       data-testid="menu-replay-intro"
                       onClick={replayIntro}
                     >
-                      Replay intro
+                      {t("menu.replayIntro")}
                     </button>
                     <div
                       className="grid grid-cols-2 gap-2 pt-1"
@@ -1255,11 +1265,12 @@ export function Dashboard() {
                           id={item.id}
                           current={game.tab}
                           onSelect={pickScreen}
-                          label={item.label}
+                          label={t(("nav." + item.id) as MessageKey)}
                         />
                       ))}
                     </div>
 
+                    <LanguagePicker />
                     {renderSoundSettings()}
                   </div>
                 </nav>
@@ -1293,7 +1304,7 @@ export function Dashboard() {
                       <button
                       type="button"
                       className="flex size-11 items-center justify-center rounded-xl border border-white/15 bg-white/5"
-                      aria-label={"Close " + panelTitle}
+                      aria-label={t("panel.close", { name: panelTitle })}
                       data-testid="panel-close"
                       onClick={() => {
                         playClick();
@@ -1319,8 +1330,7 @@ export function Dashboard() {
                     </div>
 
                     <p className="text-sm text-subtle">
-                      Switches apply when the year advances. Power, water, and waste do not grow on
-                      their own.
+                      {t("panel.switchesNote")}
                     </p>
                   </main>
                 </section>
@@ -1329,15 +1339,15 @@ export function Dashboard() {
               {mobileChatOpen ? (
                 <section
                   className="screen-panel pointer-events-auto absolute inset-x-2 top-2 bottom-2 z-40 mx-auto flex max-w-md flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0c1218] shadow-2xl"
-                  aria-label="Advisor Chat"
+                  aria-label={t("chat.title")}
                   data-testid="advisor-chat-sheet"
                 >
                   <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-1.5">
-                    <h2 className="text-lg font-semibold">Advisor Chat</h2>
+                    <h2 className="text-lg font-semibold">{t("chat.title")}</h2>
                     <button
                       type="button"
                       className="flex size-11 items-center justify-center rounded-xl border border-white/15 bg-white/5"
-                      aria-label="Close Advisor Chat"
+                      aria-label={t("chat.close")}
                       data-testid="advisor-chat-sheet-close"
                       onClick={() => {
                         playClick();
@@ -1376,7 +1386,7 @@ export function Dashboard() {
               onClick={game.advanceYear}
             >
               <span className="text-lg font-semibold">
-                {game.fallen ? "The city has fallen" : "Advance year"}
+                {game.fallen ? t("advance.fallen") : t("advance")}
               </span>
               <ArrowRight className="size-6" strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -1387,11 +1397,11 @@ export function Dashboard() {
                 data-testid="gameover-reopen"
                 onClick={() => game.setRuinsOpen(false)}
               >
-                See the final tally
+                {t("advance.finalTally")}
               </button>
             ) : null}
             {game.saveNote ? (
-              <p className="text-center text-sm text-muted-foreground">{game.saveNote}</p>
+              <p className="text-center text-sm text-muted-foreground">{translateSaveNote(game.saveNote, lang)}</p>
             ) : null}
           </div>
         </footer>
