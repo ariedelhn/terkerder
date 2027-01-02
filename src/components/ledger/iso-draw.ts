@@ -21,6 +21,7 @@ import {
 } from "@/lib/sim/iso";
 import { LIGHTING_PROFILES, tintHex, type LightingProfile } from "./iso-lighting";
 import { drawWaterGlints, drawWaterSurface } from "./iso-water";
+import { drawStreetLamps, headDir, stampCone, stampGlow } from "./iso-street";
 
 export type Rect = { x0: number; y0: number; x1: number; y1: number };
 
@@ -762,11 +763,15 @@ export function drawGround(
       }
     }
   }
-  // Streetlight poles at junctions.
-  for (const p of streetlights(world)) {
-    if (view && (p.x < view.x0 || p.x > view.x1 || p.y < view.y0 || p.y > view.y1)) continue;
-    ctx.fillStyle = surfaceColor("#2b2f36", "ground");
-    ctx.fillRect(p.x - 0.35, p.y - 1, 0.7, 7);
+  // Streetlight poles at junctions. Overhaul uses its own sparser lamp posts.
+  if (!over) {
+    for (const p of streetlights(world)) {
+      if (view && (p.x < view.x0 || p.x > view.x1 || p.y < view.y0 || p.y > view.y1)) continue;
+      ctx.fillStyle = surfaceColor("#2b2f36", "ground");
+      ctx.fillRect(p.x - 0.35, p.y - 1, 0.7, 7);
+    }
+  } else {
+    drawStreetLamps(ctx, world, map, view, profile, state.blackout > 0.5);
   }
   // Trash at the curb while collection falls short.
   for (const t of trash) {
@@ -1858,19 +1863,79 @@ export function drawCars(
     const x1 = run.axis === "x" ? p.wx + L : p.wx + W;
     const y0 = run.axis === "y" ? p.wy - L : p.wy - W;
     const y1 = run.axis === "y" ? p.wy + L : p.wy + W;
-    const colour = car.pod ? "#eef4f8" : CAR_COLOURS[car.color]!;
-    box(ctx, x0, y0, x1, y1, 2.2, boxColors(colour, car.pod ? "#ffffff" : undefined));
+    const over = activeProfile.isOverhaul;
+    const kind = car.pod ? "pod" : car.color % 5 === 0 ? "bus" : car.color % 5 === 3 ? "truck" : "car";
+    let L2 = L;
+    const W2 = W;
+    if (over && kind === "bus") L2 = 0.32;
+    if (over && kind === "truck") L2 = 0.28;
+    const x0b = run.axis === "x" ? p.wx - L2 : p.wx - W2;
+    const x1b = run.axis === "x" ? p.wx + L2 : p.wx + W2;
+    const y0b = run.axis === "y" ? p.wy - L2 : p.wy - W2;
+    const y1b = run.axis === "y" ? p.wy + L2 : p.wy + W2;
+    if (over) {
+      const sx = activeProfile.shadowDx >= 0 ? 1.1 : -1.1;
+      ctx.fillStyle = "rgba(8,10,18,0.30)";
+      ctx.beginPath();
+      ctx.ellipse(c.x + sx, c.y + 0.7, kind === "bus" ? 6.2 : 4.6, 2.0, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const lit = over && (activeProfile.mode === "evening" || activeProfile.mode === "night");
+    if (lit) {
+      const strength = activeProfile.mode === "night" ? 1 : 0.62;
+      const dir = headDir(run.axis, car.dir);
+      const f =
+        run.axis === "x"
+          ? project(p.wx + L2 * car.dir, p.wy)
+          : project(p.wx, p.wy + L2 * car.dir);
+      const b =
+        run.axis === "x"
+          ? project(p.wx - L2 * car.dir, p.wy)
+          : project(p.wx, p.wy - L2 * car.dir);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      stampCone(ctx, dir, f.x, f.y - 0.6, strength, kind === "bus" ? 1.15 : 1);
+      stampGlow(ctx, "rgba(255,70,55,0.8)", b.x, b.y - 1.1, 2.2, 1.3, strength);
+      ctx.restore();
+    }
+    const colour = car.pod
+      ? "#eef4f8"
+      : kind === "bus"
+        ? "#e8b23a"
+        : kind === "truck"
+          ? "#d9dde2"
+          : CAR_COLOURS[car.color]!;
+    const bh = over && kind === "bus" ? 3.1 : over && kind === "truck" ? 2.8 : 2.2;
+    box(ctx, over ? x0b : x0, over ? y0b : y0, over ? x1b : x1, over ? y1b : y1, bh, boxColors(colour, car.pod ? "#ffffff" : undefined));
     const inset = car.pod ? 0.03 : 0.05;
+    const cx0 = over ? x0b : x0;
+    const cx1 = over ? x1b : x1;
+    const cy0 = over ? y0b : y0;
+    const cy1 = over ? y1b : y1;
     box(
       ctx,
-      x0 + inset + (run.axis === "x" ? (car.pod ? 0.03 : 0.06) : 0),
-      y0 + inset + (run.axis === "y" ? (car.pod ? 0.03 : 0.06) : 0),
-      x1 - inset - (run.axis === "x" ? (car.pod ? 0.03 : 0.06) : 0),
-      y1 - inset - (run.axis === "y" ? (car.pod ? 0.03 : 0.06) : 0),
-      1.3,
+      cx0 + inset + (run.axis === "x" ? (car.pod ? 0.03 : 0.06) : 0),
+      cy0 + inset + (run.axis === "y" ? (car.pod ? 0.03 : 0.06) : 0),
+      cx1 - inset - (run.axis === "x" ? (car.pod ? 0.03 : 0.06) : 0),
+      cy1 - inset - (run.axis === "y" ? (car.pod ? 0.03 : 0.06) : 0),
+      over && kind === "bus" ? 1.6 : 1.3,
       boxColors(car.pod ? "#162c3d" : "#2d3b48"),
-      2.2,
+      bh,
     );
+    if (lit) {
+      const f =
+        run.axis === "x"
+          ? project(p.wx + L2 * car.dir, p.wy)
+          : project(p.wx, p.wy + L2 * car.dir);
+      const b =
+        run.axis === "x"
+          ? project(p.wx - L2 * car.dir, p.wy)
+          : project(p.wx, p.wy - L2 * car.dir);
+      ctx.fillStyle = "#fff4c8";
+      ctx.fillRect(f.x - 0.7, f.y - bh + 0.2, 1.4, 0.9);
+      ctx.fillStyle = "#ff3b32";
+      ctx.fillRect(b.x - 0.7, b.y - bh + 0.3, 1.4, 0.8);
+    }
     if (car.pod) {
       ctx.fillStyle = "#3ecfb2";
       ctx.fillRect(c.x - 1.5, c.y - 2.6, 3, 0.9);
@@ -1944,12 +2009,22 @@ export function drawWalkers(
   profile: LightingProfile = LIGHTING_PROFILES.classic,
 ) {
   withProfile(profile, () => {
+    const over = activeProfile.isOverhaul;
     for (const w of walkers) {
+      if (over && activeProfile.mode === "night" && rand01(w.color, w.offset, "nightwalk") < 0.55) continue;
+      if (over && activeProfile.mode === "evening" && rand01(w.color, w.offset, "evewalk") < 0.18) continue;
       const run = world.runs[w.run]!;
       const p = moverAt(run, w, t, true);
       const c = project(p.wx, p.wy);
       if (view && (c.x < view.x0 || c.x > view.x1 || c.y < view.y0 || c.y > view.y1 + 8)) continue;
       const step = Math.abs(Math.sin(t * 8 + w.offset * 20)) * 0.5;
+      if (over) {
+        const sx = activeProfile.shadowDx * 2.2;
+        ctx.fillStyle = "rgba(8,10,18,0.32)";
+        ctx.beginPath();
+        ctx.ellipse(c.x + sx, c.y + 0.5, 1.7, 0.7, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       figure(ctx, c.x, c.y, w.color * 7 + Math.round(w.offset * 50), step, false, false);
     }
   });
@@ -2281,7 +2356,9 @@ export function drawDrones(
   t: number,
   view: Rect | null,
   night = 0,
+  profile: LightingProfile = LIGHTING_PROFILES.classic,
 ) {
+  withProfile(profile, () => {
   for (const d of list) {
     const pos = droneAt(d, t);
     const g = project(pos.wx, pos.wy);
@@ -2292,9 +2369,11 @@ export function drawDrones(
       (x < view.x0 - 12 || x > view.x1 + 12 || y < view.y0 - 12 || g.y > view.y1 + 12)
     )
       continue;
-    ctx.fillStyle = "rgba(0,0,0,0.16)";
+    const over = activeProfile.isOverhaul;
+    const sdx = over ? activeProfile.shadowDx * 3.2 : 0;
+    ctx.fillStyle = over ? "rgba(8,10,18,0.26)" : "rgba(0,0,0,0.16)";
     ctx.beginPath();
-    ctx.ellipse(g.x, g.y, 2.2, 1.1, 0, 0, Math.PI * 2);
+    ctx.ellipse(g.x + sdx, g.y + (over ? 0.6 : 0), over ? 3.0 : 2.2, over ? 1.4 : 1.1, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = "#526373";
     ctx.lineWidth = 0.7;
@@ -2310,12 +2389,19 @@ export function drawDrones(
     ctx.fill();
     const on = Math.sin(t * 5 + d.phase * 10) > -0.2;
     if (on) {
+      if (over && night > 0.2) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        stampGlow(ctx, d.kind === "utility" ? "rgba(255,190,80,0.85)" : "rgba(90,240,210,0.85)", x, y - 0.4, 3.4, 2.2, Math.min(1, night + 0.3));
+        ctx.restore();
+      }
       ctx.fillStyle = d.kind === "utility" ? "#f5b942" : "#3ecfb2";
       ctx.beginPath();
       ctx.arc(x, y - 0.4, night > 0.25 ? 1.35 : 1.0, 0, Math.PI * 2);
       ctx.fill();
     }
   }
+  });
 }
 
 /** Night tint, smog, then glowing lights on top. */
@@ -2390,14 +2476,19 @@ export function drawAtmosphere(
     for (const p of street) {
       if (p.x < rect.x0 - 10 || p.x > rect.x1 + 10 || p.y < rect.y0 - 10 || p.y > rect.y1 + 10)
         continue;
-      ctx.fillStyle = `rgba(255,200,110,${(0.1 * glow).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y + 6, 8, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Overhaul evening/night pools are baked on the ground; skip the overlay pool there.
+      if (!(over && (profile.mode === "evening" || profile.mode === "night"))) {
+        ctx.fillStyle = `rgba(255,200,110,${(0.1 * glow).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y + 6, 8, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (!over) {
       ctx.fillStyle = `rgba(255,236,180,${(0.95 * glow).toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, 1.1, 0, Math.PI * 2);
       ctx.fill();
+      }
     }
   }
   for (const l of heads) {

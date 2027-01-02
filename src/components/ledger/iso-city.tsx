@@ -476,6 +476,7 @@ export function IsoCity({
         tm,
         rect,
         profile.isOverhaul ? profile.emissiveStrength * 0.55 : darkness(phase, 0.55),
+        profile,
       );
       drawAtmosphere(
         ctx!,
