@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getNavTarget, type NavRequest } from "@/lib/sim/nav-targets";
 import {
   CartesianGrid,
   Line,
@@ -71,7 +72,7 @@ function Segmented<T extends string>({
 }: {
   label: string;
   value: T;
-  options: { id: T; label: string }[];
+  options: { id: T; label: string; navTarget?: string }[];
   onChange: (id: T) => void;
   testid: string;
 }) {
@@ -92,6 +93,7 @@ function Segmented<T extends string>({
             role="radio"
             aria-checked={selected}
             data-testid={testid + "-" + option.id}
+            data-nav-target={option.navTarget}
             className={
               "min-h-11 rounded-lg px-3 text-sm font-semibold " +
               (selected ? "bg-accent text-accent-foreground" : "text-foreground")
@@ -330,6 +332,7 @@ function UtilityBills({ ledger }: { ledger: Ledger }) {
       className="rounded-xl border border-border bg-card px-4 py-4"
       aria-label="Utility expenses"
       data-testid="books-utilities"
+      data-nav-target="books.utilities"
     >
       <h2 className="font-sans text-lg font-semibold">Utility bills</h2>
       <p className="mt-1 text-sm text-muted-foreground">
@@ -393,13 +396,21 @@ function UtilityBills({ ledger }: { ledger: Ledger }) {
 }
 
 /** Books tab (roadmap #8): income and spending, year on year, by source. */
-export function Expenses({ ledger }: { ledger: Ledger }) {
+export function Expenses({ ledger, navRequest }: { ledger: Ledger; navRequest?: NavRequest | null }) {
   const [side, setSide] = useState<Side>("income");
   const [view, setView] = useState<IncomeView>("bracket");
   const [highlight, setHighlight] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const quiet = useQuietMotion();
   useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    if (!navRequest) return;
+    const target = getNavTarget(navRequest.id);
+    if ("subAction" in target && target.subAction.kind === "books-side") {
+      setSide(target.subAction.value);
+      setHighlight(null);
+    }
+  }, [navRequest]);
 
   const income = side === "income";
   const series = income ? incomeSeries(ledger.history, view) : expenseSeries(ledger.history);
@@ -409,7 +420,7 @@ export function Expenses({ ledger }: { ledger: Ledger }) {
   const balance = ledger.taxRevenue - ledger.spending;
 
   return (
-    <div className="flex flex-col gap-4" data-testid="books-tab">
+    <div className="flex flex-col gap-4" data-testid="books-tab" data-nav-target="books">
       <section className="rounded-xl border border-border bg-card px-4 py-4" aria-label="Books">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="font-sans text-lg font-semibold">Books</h2>
@@ -429,8 +440,8 @@ export function Expenses({ ledger }: { ledger: Ledger }) {
             label="Income or expenses"
             value={side}
             options={[
-              { id: "income", label: "Income" },
-              { id: "expenses", label: "Expenses" },
+              { id: "income", label: "Income", navTarget: "books.income" },
+              { id: "expenses", label: "Expenses", navTarget: "books.expenses" },
             ]}
             onChange={(id) => {
               setSide(id);

@@ -4,7 +4,7 @@ import { formatInt, formatSignedInt } from "@/lib/sim/format";
 import { SECTOR_BAR, SECTOR_ICON, SECTOR_TEXT } from "./styles";
 export function SectorList({ ledger }: { ledger: Ledger }) {
   return (
-    <section
+    <section data-nav-target="jobs"
       className="overflow-hidden rounded-xl border border-border bg-card"
       aria-label="Job sectors"
     >

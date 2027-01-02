@@ -114,6 +114,7 @@ function IndustryCard({
     <article
       className="rounded-xl border border-border bg-card px-3 py-3"
       data-testid={`industry-card-${id}`}
+      data-nav-target={`auto.${id}`}
       aria-label={`${sector.name} automation`}
     >
       <div className="flex items-start gap-2.5">
@@ -214,7 +215,7 @@ export function TechList({
   void book;
 
   return (
-    <div className="flex min-w-0 flex-col gap-3" data-testid="industry-auto">
+    <div className="flex min-w-0 flex-col gap-3" data-testid="industry-auto" data-nav-target="auto">
       <CrewsBar ledger={ledger} />
       <p className="text-sm text-muted-foreground">
         Private industries bring in AI on their own. Tax slows it and earns the city money; Subsidize

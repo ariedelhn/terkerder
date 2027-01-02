@@ -76,6 +76,8 @@ import {
 import { useDesktopMode } from "./use-desktop-mode";
 import { Metric, TabButton } from "./panels/shared";
 import type { Tab } from "./panels/tabs";
+import { getNavTarget, isNavTargetId, type NavRequest, type NavTargetId } from "@/lib/sim/nav-targets";
+import { ADVISOR_PERSONAS } from "@/lib/sim/advisor-ai";
 import { Ages } from "./panels/people";
 import { AiFigures, ServiceMeters, UtilityShortNote } from "./panels/figures";
 import { Expenses } from "./panels/expenses";
@@ -117,6 +119,9 @@ export function Dashboard() {
   const [pickedTile, setPickedTile] = useState<{ x: number; y: number } | null>(null);
   const [chatAdvisorId, setChatAdvisorId] = useState<AdvisorId>("robot");
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [chatReturnAdvisor, setChatReturnAdvisor] = useState<AdvisorId | null>(null);
+  const [navRequest, setNavRequest] = useState<NavRequest | null>(null);
+  const navNonceRef = useRef(0);
   const [keyGuideOpen, setKeyGuideOpen] = useState(false);
   const [pendingChatAdvisor, setPendingChatAdvisor] = useState<AdvisorId | null>(null);
   const [aiVersion, setAiVersion] = useState(0);
@@ -318,6 +323,77 @@ export function Dashboard() {
     setSheetOpen(false);
   };
 
+  const navigateTo = useCallback(
+    (id: NavTargetId) => {
+      if (!isNavTargetId(id)) return;
+      const target = getNavTarget(id);
+      playClick();
+      if (desktopMode) {
+        setSheetOpen(false);
+        openDesktopWindow(target.panel);
+      } else {
+        if (mobileChatOpen) {
+          setChatReturnAdvisor(chatAdvisorId);
+          setMobileChatOpen(false);
+        }
+        setMenuOpen(false);
+        if (target.panel === "overview") {
+          setSheetOpen(true);
+        } else {
+          setSheetOpen(false);
+          game.selectTab(target.panel);
+        }
+      }
+      navNonceRef.current += 1;
+      setNavRequest({ id, nonce: navNonceRef.current });
+    },
+    [desktopMode, openDesktopWindow, mobileChatOpen, chatAdvisorId, game],
+  );
+
+  useEffect(() => {
+    if (!navRequest) return;
+    const target = getNavTarget(navRequest.id);
+    const candidates: string[] = [target.id];
+    if ("parentId" in target && target.parentId) candidates.push(target.parentId);
+    candidates.push(target.panel);
+
+    let cleanupTimer: number | null = null;
+    let pulsedEl: HTMLElement | null = null;
+
+    const timer = window.setTimeout(() => {
+      let found: HTMLElement | null = null;
+      for (const candidate of candidates) {
+        const el = document.querySelector<HTMLElement>(`[data-nav-target="${candidate}"]`);
+        if (el) {
+          found = el;
+          break;
+        }
+      }
+      if (!found) return;
+      let ancestor: HTMLElement | null = found;
+      while (ancestor) {
+        if (ancestor.tagName === "DETAILS") {
+          (ancestor as HTMLDetailsElement).open = true;
+        }
+        ancestor = ancestor.parentElement;
+      }
+      found.scrollIntoView({ behavior: "smooth", block: "center" });
+      found.classList.remove("nav-target-pulse");
+      void found.offsetWidth;
+      found.classList.add("nav-target-pulse");
+      pulsedEl = found;
+      cleanupTimer = window.setTimeout(() => {
+        found?.classList.remove("nav-target-pulse");
+      }, 2400);
+    }, 60);
+
+    return () => {
+      window.clearTimeout(timer);
+      if (cleanupTimer != null) window.clearTimeout(cleanupTimer);
+      pulsedEl?.classList.remove("nav-target-pulse");
+    };
+  }, [navRequest]);
+
   const pickScreen = (next: Tab) => {
     playClick();
     if (desktopMode) {
@@ -419,6 +495,7 @@ export function Dashboard() {
         <>
           <section
             aria-label="City accounts"
+            data-nav-target="figures"
             className="grid grid-cols-2 gap-3"
             key={game.ledger.year}
           >
@@ -572,12 +649,13 @@ export function Dashboard() {
           onAskAdvisor={openAdvisorChat}
           onOpenKeyGuide={openKeyGuide}
           onOpenChronicle={() => pickScreen("chronicle")}
+          onNavigate={navigateTo}
         />
       ) : null}
       {screen === "chronicle" ? <Chronicle ledger={game.ledger} /> : null}
       {screen === "people" ? <Ages ledger={game.ledger} /> : null}
-      {screen === "charts" ? <Trends ledger={game.ledger} /> : null}
-      {screen === "expenses" ? <Expenses ledger={game.ledger} /> : null}
+      {screen === "charts" ? <Trends ledger={game.ledger} navRequest={navRequest} /> : null}
+      {screen === "expenses" ? <Expenses ledger={game.ledger} navRequest={navRequest} /> : null}
       {screen === "sectors" ? <SectorList ledger={game.ledger} /> : null}
       {screen === "city" ? (
         <CityList
@@ -592,6 +670,7 @@ export function Dashboard() {
           onBorrow={game.takeLoan}
           onPrepay={game.repayLoan}
           onAutopilot={game.setAutopilot}
+          navRequest={navRequest}
         />
       ) : null}
       {screen === "policy" ? (
@@ -716,6 +795,7 @@ export function Dashboard() {
             aiVersion={aiVersion}
             onSelectAdvisor={setChatAdvisorId}
             onOpenKeyGuide={openKeyGuide}
+            onNavigate={navigateTo}
           />
         </div>
       );
@@ -1075,13 +1155,31 @@ export function Dashboard() {
                 data-testid="status-sheet"
               >
                 <CityOverviewSummary ledger={game.ledger} reserveChange={reserveChange} />
-                <button
-                  type="button"
-                  className="min-h-10 self-end rounded-lg px-3 text-sm font-semibold text-muted-foreground"
-                  onClick={() => setSheetOpen(false)}
-                >
-                  Close details
-                </button>
+                <div className="flex items-center justify-end gap-2">
+                  {chatReturnAdvisor && !desktopMode ? (
+                    <button
+                      type="button"
+                      data-testid="back-to-advisor-chat-sheet"
+                      className="min-h-10 rounded-xl border border-accent/45 bg-accent/15 px-3 text-xs font-semibold text-accent"
+                      onClick={() => {
+                        playClick();
+                        setSheetOpen(false);
+                        setChatAdvisorId(chatReturnAdvisor);
+                        setChatReturnAdvisor(null);
+                        setMobileChatOpen(true);
+                      }}
+                    >
+                      ← Back to {ADVISOR_PERSONAS[chatReturnAdvisor].shortName}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="min-h-10 rounded-lg px-3 text-sm font-semibold text-muted-foreground"
+                    onClick={() => setSheetOpen(false)}
+                  >
+                    Close details
+                  </button>
+                </div>
               </section>
             </div>
           ) : null}
@@ -1176,7 +1274,23 @@ export function Dashboard() {
                 >
                   <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-1.5">
                     <h2 className="text-lg font-semibold">{panelTitle}</h2>
-                    <button
+                    <div className="flex items-center gap-1.5">
+                      {chatReturnAdvisor ? (
+                        <button
+                          type="button"
+                          data-testid="back-to-advisor-chat"
+                          className="flex min-h-9 items-center gap-1 rounded-xl border border-accent/45 bg-accent/15 px-2.5 text-xs font-semibold text-accent"
+                          onClick={() => {
+                            playClick();
+                            setChatAdvisorId(chatReturnAdvisor);
+                            setChatReturnAdvisor(null);
+                            setMobileChatOpen(true);
+                          }}
+                        >
+                          ← {ADVISOR_PERSONAS[chatReturnAdvisor].shortName}
+                        </button>
+                      ) : null}
+                      <button
                       type="button"
                       className="flex size-11 items-center justify-center rounded-xl border border-white/15 bg-white/5"
                       aria-label={"Close " + panelTitle}
@@ -1188,6 +1302,7 @@ export function Dashboard() {
                     >
                       <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
                     </button>
+                    </div>
                   </div>
                   <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-4 pb-4">
                     <p
@@ -1239,6 +1354,7 @@ export function Dashboard() {
                       aiVersion={aiVersion}
                       onSelectAdvisor={setChatAdvisorId}
                       onOpenKeyGuide={openKeyGuide}
+                      onNavigate={navigateTo}
                     />
                   </div>
                 </section>

@@ -5,14 +5,16 @@ export function BandGroup({
   value,
   detail,
   onPick,
+  navTarget,
 }: {
   label: string;
   value: TaxBand;
   detail: (band: TaxBand) => string;
   onPick: (band: TaxBand) => void;
+  navTarget?: string;
 }) {
   return (
-    <ChoiceGroup label={label}>
+    <ChoiceGroup label={label} navTarget={navTarget}>
       {(["low", "mid", "high"] as const).map((band) => (
         <Choice
           key={band}
@@ -26,9 +28,9 @@ export function BandGroup({
   );
 }
 
-export function ChoiceGroup({ label, children }: { label: string; children: ReactNode }) {
+export function ChoiceGroup({ label, navTarget, children }: { label: string; navTarget?: string; children: ReactNode }) {
   return (
-    <fieldset className="min-w-0">
+    <fieldset className="min-w-0" data-nav-target={navTarget}>
       <legend className="mb-2 text-sm font-medium text-muted-foreground">{label}</legend>
       <div className="grid grid-cols-3 gap-2">{children}</div>
     </fieldset>
@@ -69,17 +71,20 @@ export function ToggleRow({
   on,
   onToggle,
   last = false,
+  navTarget,
 }: {
   title: string;
   detail: string;
   on: boolean;
   onToggle: () => void;
   last?: boolean;
+  navTarget?: string;
 }) {
   return (
     <button
       type="button"
       aria-pressed={on}
+      data-nav-target={navTarget}
       className={`flex min-h-20 w-full items-center gap-4 px-4 py-4 text-left ${last ? "" : "border-b border-border"}`}
       onClick={onToggle}
     >

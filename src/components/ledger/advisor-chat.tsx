@@ -41,6 +41,7 @@ import {
 } from "@/lib/sim/advisor-ai";
 import { playClick } from "@/lib/sim/sound";
 import { MarkdownText } from "@/lib/sim/chat-markdown";
+import type { NavTargetId } from "@/lib/sim/nav-targets";
 import stabilityFace from "@/assets/art/advisor-stability.webp";
 import urbanFace from "@/assets/art/advisor-urban.webp";
 import robotFace from "@/assets/art/advisor-robot.webp";
@@ -517,12 +518,14 @@ export function AdvisorChatPanel({
   aiVersion,
   onSelectAdvisor,
   onOpenKeyGuide,
+  onNavigate,
 }: {
   advisorId: AdvisorId;
   ledger: Ledger;
   aiVersion: number;
   onSelectAdvisor: (id: AdvisorId) => void;
   onOpenKeyGuide: () => void;
+  onNavigate?: (id: NavTargetId) => void;
 }) {
   void aiVersion;
   const persona = ADVISOR_PERSONAS[advisorId];
@@ -821,7 +824,7 @@ export function AdvisorChatPanel({
                     : "self-start bg-card text-foreground border border-white/10")
                 }
               >
-                {m.role === "assistant" ? <MarkdownText text={m.text} /> : m.text}
+                {m.role === "assistant" ? <MarkdownText text={m.text} onNavigate={onNavigate} /> : m.text}
               </div>
             ))}
 
@@ -830,7 +833,7 @@ export function AdvisorChatPanel({
                 data-testid="chat-streaming"
                 className="max-w-[90%] self-start rounded-2xl border border-accent/30 bg-card px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground"
               >
-                {streamText ? <MarkdownText text={streamText} /> : `${persona.shortName} is reading the ledger…`}
+                {streamText ? <MarkdownText text={streamText} onNavigate={onNavigate} /> : `${persona.shortName} is reading the ledger…`}
               </div>
             ) : null}
 

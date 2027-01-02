@@ -26,7 +26,7 @@ export function CityOverviewSummary({
   const paused = buildsPaused(ledger);
 
   return (
-    <div className="flex flex-col gap-2" data-testid="city-overview-summary">
+    <div data-nav-target="overview" className="flex flex-col gap-2" data-testid="city-overview-summary">
       <p className="text-sm tabular-nums text-muted-foreground">
         {formatInt(ledger.population)} residents
         {reserveChange != null ? (

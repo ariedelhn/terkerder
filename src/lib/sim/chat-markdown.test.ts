@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MarkdownText, parseMarkdown, safeHttpsHref } from "./chat-markdown.ts";
+import { MarkdownText, parseMarkdown, safeHttpsHref, safeNavTarget } from "./chat-markdown.ts";
 
 const html = (text: string) => renderToStaticMarkup(createElement(MarkdownText, { text }));
 
@@ -94,4 +94,44 @@ test("literal asterisks used as math stay literal", () => {
 test("parseMarkdown block structure", () => {
   const blocks = parseMarkdown("Intro\n\n1. a\n2. b\n\n# Title");
   assert.deepEqual(blocks.map((b) => b.type), ["p", "list", "heading"]);
+});
+
+test("valid go: links render as styled in-game link buttons with data-nav-link", () => {
+  const out = html(
+    "1. **Prune Income Support:** [Lower the Unemployed stipend](go:policy.stipend) or turn off the [Universal dividend](go:policy.dividend) in the [Policy Panel](go:policy).",
+  );
+  assert.match(out, /<button[^>]*type="button"[^>]*data-nav-link="policy\.stipend"[^>]*>Lower the Unemployed stipend<\/button>/);
+  assert.match(out, /<button[^>]*type="button"[^>]*data-nav-link="policy\.dividend"[^>]*>Universal dividend<\/button>/);
+  assert.match(out, /<button[^>]*type="button"[^>]*data-nav-link="policy"[^>]*>Policy Panel<\/button>/);
+  assert.equal(safeNavTarget("go:policy.stipend"), "policy.stipend");
+  assert.equal(safeNavTarget("  GO:Policy.Dividend  "), "policy.dividend");
+});
+
+test("unknown go: ids render as plain text, never broken links", () => {
+  const out = html("Open [Secret Cheat Panel](go:policy.does-not-exist) or [Nowhere](go:fake.id).");
+  assert.doesNotMatch(out, /<button/);
+  assert.doesNotMatch(out, /<a /);
+  assert.match(out, /Secret Cheat Panel/);
+  assert.match(out, /Nowhere/);
+  assert.equal(safeNavTarget("go:policy.does-not-exist"), null);
+});
+
+test("XSS and unsafe schemes in go: or other links are blocked", () => {
+  const samples = [
+    "[x](go:javascript:alert(1))",
+    '[x](go:policy" onclick="alert(1))',
+    "[x](javascript:alert(1))",
+    "[x](data:text/html,<script>alert(1)</script>)",
+    "[x](http://evil.example/phish)",
+  ];
+  for (const s of samples) {
+    const out = html(s);
+    assert.doesNotMatch(out, /<button/, `Should not render button for ${s}`);
+    assert.doesNotMatch(out, /<a /, `Should not render anchor for ${s}`);
+    assert.doesNotMatch(out, /<script/, `Should not render script for ${s}`);
+    assert.doesNotMatch(out, /onclick=/, `Should not render onclick for ${s}`);
+  }
+  // https links continue to work
+  const safe = html("Read [docs](https://example.com/guide).");
+  assert.match(safe, /<a[^>]*href="https:\/\/example\.com\/guide"[^>]*>docs<\/a>/);
 });

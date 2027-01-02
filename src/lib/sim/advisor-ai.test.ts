@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { advance, openingState } from "./engine.ts";
+import { NAV_TARGET_IDS } from "./nav-targets.ts";
 import {
   ADVISOR_ORDER,
   AI_CONFIG_STORAGE,
@@ -288,4 +289,16 @@ test("advisor chat history is capped in sessionStorage and Bolt Clippy prefs per
     snoozedUntilYear: 12,
     onboardingBannerDismissed: true,
   });
+});
+
+test("buildAdvisorSystemPrompt includes go: link instructions and every registered nav target ID", () => {
+  const ledger = openingState();
+  for (const id of ADVISOR_ORDER) {
+    const prompt = buildAdvisorSystemPrompt(id, ledger);
+    assert.match(prompt, /go:<id>/, `Advisor ${id} prompt should explain go:<id> syntax`);
+    assert.match(prompt, /IN-GAME NAVIGATION LINKS/, `Advisor ${id} prompt should include registry header`);
+    for (const targetId of NAV_TARGET_IDS) {
+      assert.ok(prompt.includes(`- ${targetId} (`), `Advisor ${id} prompt missing nav target ${targetId}`);
+    }
+  }
 });

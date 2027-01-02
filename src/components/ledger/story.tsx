@@ -1,6 +1,9 @@
 import { ArrowRight, BookOpen, FolderOpen, KeyRound, RotateCcw, Sparkles, X } from "lucide-react";
 import { hasActiveAiKey, loadAiConfig, loadApiKey, maskApiKey, providerDisplayName } from "@/lib/sim/advisor-ai";
 import { AskAdvisorButton, BOLT_ONBOARDING_LINE } from "./advisor-chat";
+import { linkifyAdvisorTip } from "@/lib/sim/advisor-tip-links";
+import { MarkdownText } from "@/lib/sim/chat-markdown";
+import type { NavTargetId } from "@/lib/sim/nav-targets";
 import type { Ledger } from "@/lib/sim/engine";
 import { advisors, type Advisor, type AdvisorId, type AdvisorStatus } from "@/lib/sim/advisors";
 import { finalTally, type ProtestDispatch, type ProtestTier } from "@/lib/sim/events";
@@ -196,6 +199,7 @@ export function Advisors({
   onAskAdvisor,
   onOpenKeyGuide,
   onOpenChronicle,
+  onNavigate,
 }: {
   ledger: Ledger;
   aiVersion?: number;
@@ -204,6 +208,7 @@ export function Advisors({
   onAskAdvisor?: (id: AdvisorId) => void;
   onOpenKeyGuide?: () => void;
   onOpenChronicle: () => void;
+  onNavigate?: (id: NavTargetId) => void;
 }) {
   void aiVersion;
   const list = advisors(ledger);
@@ -212,7 +217,7 @@ export function Advisors({
   const savedKey = loadApiKey(cfg.provider);
 
   return (
-    <section aria-label="Advisors" className="flex flex-col gap-3" data-testid="advisors">
+    <section aria-label="Advisors" className="flex flex-col gap-3" data-testid="advisors" data-nav-target="advisors">
       <p className="text-sm text-muted-foreground">
         Your cabinet reads this year&rsquo;s books. The historian looks back.
       </p>
@@ -296,13 +301,14 @@ export function Advisors({
           hasKey={keyReady}
           onAsk={onAskAdvisor ? () => onAskAdvisor(advisor.id) : undefined}
           onOpenChronicle={advisor.id === "historian" ? onOpenChronicle : undefined}
+          onNavigate={onNavigate}
         />
       ))}
     </section>
   );
 }
 
-function AdvisorCard({ advisor, hasKey, onAsk, onOpenChronicle }: { advisor: Advisor; hasKey?: boolean; onAsk?: () => void; onOpenChronicle?: () => void }) {
+function AdvisorCard({ advisor, hasKey, onAsk, onOpenChronicle, onNavigate }: { advisor: Advisor; hasKey?: boolean; onAsk?: () => void; onOpenChronicle?: () => void; onNavigate?: (id: NavTargetId) => void }) {
   const badge =
     advisor.id === "stability" && advisor.status === "calm"
       ? { ...BADGE.calm, label: "Stable" }
@@ -332,7 +338,7 @@ function AdvisorCard({ advisor, hasKey, onAsk, onOpenChronicle }: { advisor: Adv
       <ul className="mt-3 flex flex-col gap-2 text-base">
         {advisor.tips.map((tip) => (
           <li key={tip} className="border-l-2 border-accent/50 pl-3">
-            {tip}
+            <MarkdownText text={linkifyAdvisorTip(tip)} onNavigate={onNavigate} />
           </li>
         ))}
       </ul>

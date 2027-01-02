@@ -13,6 +13,7 @@
  * rest of the text instead of showing stray markers or breaking the layout.
  */
 import { createElement, type ReactNode } from "react";
+import { isNavTargetId, type NavTargetId } from "./nav-targets.ts";
 
 export type MdInline =
   | { type: "text"; text: string }
@@ -20,7 +21,8 @@ export type MdInline =
   | { type: "code"; text: string }
   | { type: "strong"; children: MdInline[] }
   | { type: "em"; children: MdInline[] }
-  | { type: "link"; href: string; children: MdInline[] };
+  | { type: "link"; href: string; children: MdInline[] }
+  | { type: "nav"; target: NavTargetId; children: MdInline[] };
 
 export type MdBlock =
   | { type: "p"; children: MdInline[] }
@@ -31,6 +33,14 @@ const BULLET_RE = /^\s{0,6}[-*+•]\s+(.*)$/;
 const ORDERED_RE = /^\s{0,6}(\d{1,3})[.)]\s+(.*)$/;
 const HEADING_RE = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/;
 const HR_RE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+
+/** Only registered `go:<id>` in-game navigation targets are clickable; unknown IDs render as plain text. */
+export function safeNavTarget(raw: string): NavTargetId | null {
+  const m = /^go:([a-z0-9][a-z0-9.-]*)$/i.exec(raw.trim());
+  if (!m) return null;
+  const id = m[1]!.toLowerCase();
+  return isNavTargetId(id) ? id : null;
+}
 
 /** Only https links are clickable; anything else is shown as plain text. */
 export function safeHttpsHref(raw: string): string | null {
@@ -179,9 +189,13 @@ export function parseInline(src: string, depth = 0): MdInline[] {
             }
           }
           const label = src.slice(i + 1, labelEnd);
-          const href = safeHttpsHref(src.slice(labelEnd + 2, hrefEnd));
+          const rawDest = src.slice(labelEnd + 2, hrefEnd);
+          const nav = safeNavTarget(rawDest);
+          const href = nav ? null : safeHttpsHref(rawDest);
           flush();
-          if (href) {
+          if (nav) {
+            out.push({ type: "nav", target: nav, children: parseInline(label, depth + 1) });
+          } else if (href) {
             out.push({ type: "link", href, children: parseInline(label, depth + 1) });
           } else {
             out.push(...parseInline(label, depth + 1));
@@ -276,7 +290,7 @@ export function parseMarkdown(src: string): MdBlock[] {
   return blocks;
 }
 
-function renderInline(nodes: MdInline[], keyPrefix: string): ReactNode[] {
+function renderInline(nodes: MdInline[], keyPrefix: string, onNavigate?: (target: NavTargetId) => void): ReactNode[] {
   return nodes.map((node, idx) => {
     const key = keyPrefix + "-" + idx;
     switch (node.type) {
@@ -291,9 +305,9 @@ function renderInline(nodes: MdInline[], keyPrefix: string): ReactNode[] {
           node.text,
         );
       case "strong":
-        return createElement("strong", { key, className: "font-semibold text-foreground" }, renderInline(node.children, key));
+        return createElement("strong", { key, className: "font-semibold text-foreground" }, renderInline(node.children, key, onNavigate));
       case "em":
-        return createElement("em", { key }, renderInline(node.children, key));
+        return createElement("em", { key }, renderInline(node.children, key, onNavigate));
       case "link":
         return createElement(
           "a",
@@ -304,14 +318,27 @@ function renderInline(nodes: MdInline[], keyPrefix: string): ReactNode[] {
             rel: "noopener noreferrer",
             className: "underline decoration-accent/60 underline-offset-2",
           },
-          renderInline(node.children, key),
+          renderInline(node.children, key, onNavigate),
+        );
+      case "nav":
+        return createElement(
+          "button",
+          {
+            key,
+            type: "button",
+            "data-nav-link": node.target,
+            onClick: () => onNavigate?.(node.target),
+            className:
+              "inline rounded px-1.5 py-0.5 font-semibold text-[#7effa8] bg-[#22c55e]/20 border border-[#4ade80]/45 underline decoration-[#4ade80]/70 underline-offset-2 hover:bg-[#22c55e]/30 hover:text-[#b4ffd0] transition-colors cursor-pointer align-baseline text-left",
+          },
+          renderInline(node.children, key, onNavigate),
         );
     }
   });
 }
 
 /** Render advisor reply Markdown as React elements (safe: no raw HTML). */
-export function MarkdownText({ text }: { text: string }): ReactNode {
+export function MarkdownText({ text, onNavigate }: { text: string; onNavigate?: (target: NavTargetId) => void }): ReactNode {
   const blocks = parseMarkdown(text);
   return createElement(
     "div",
@@ -322,7 +349,7 @@ export function MarkdownText({ text }: { text: string }): ReactNode {
         return createElement(
           "p",
           { key, className: "font-semibold text-foreground" },
-          renderInline(block.children, key),
+          renderInline(block.children, key, onNavigate),
         );
       }
       if (block.type === "list") {
@@ -337,11 +364,11 @@ export function MarkdownText({ text }: { text: string }): ReactNode {
               " flex flex-col gap-1 pl-5 marker:text-muted-foreground",
           },
           block.items.map((item, j) =>
-            createElement("li", { key: key + "-" + j, className: "pl-0.5" }, renderInline(item, key + "-" + j)),
+            createElement("li", { key: key + "-" + j, className: "pl-0.5" }, renderInline(item, key + "-" + j, onNavigate)),
           ),
         );
       }
-      return createElement("p", { key }, renderInline(block.children, key));
+      return createElement("p", { key }, renderInline(block.children, key, onNavigate));
     }),
   );
 }

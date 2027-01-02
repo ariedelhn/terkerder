@@ -33,6 +33,7 @@ function AmountControl({
   estimate,
   note,
   testId,
+  navTarget,
   onChange,
 }: {
   title: string;
@@ -45,11 +46,12 @@ function AmountControl({
   estimate: number;
   note?: string;
   testId: string;
+  navTarget?: string;
   onChange: (amount: number) => void;
 }) {
   const set = (next: number) => onChange(Math.max(0, Math.min(max, Math.round(next))));
   return (
-    <div className="border-b border-border px-4 py-4 last:border-b-0" data-testid={testId}>
+    <div className="border-b border-border px-4 py-4 last:border-b-0" data-testid={testId} data-nav-target={navTarget}>
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-lg font-semibold">{title}</p>
         <p className="text-sm text-muted-foreground">{who}</p>
@@ -198,6 +200,7 @@ export function SupportControls({
       </div>
       <AmountControl
         title="Jobless stipend"
+        navTarget="policy.stipend"
         who="per unemployed person"
         amount={stipend}
         presets={STIPEND_PRESETS}
@@ -210,6 +213,7 @@ export function SupportControls({
       />
       <AmountControl
         title="Citizen dividend"
+        navTarget="policy.dividend"
         who="per resident"
         amount={dividend}
         presets={DIVIDEND_PRESETS}

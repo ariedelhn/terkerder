@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getNavTarget, navTargetIdForChartChip, type NavRequest } from "@/lib/sim/nav-targets";
 import {
   CartesianGrid,
   Line,
@@ -120,7 +121,7 @@ function useQuietMotion(): boolean {
   return quiet;
 }
 
-export function Trends({ ledger }: { ledger: Ledger }) {
+export function Trends({ ledger, navRequest }: { ledger: Ledger; navRequest?: NavRequest | null }) {
   const [seriesId, setSeriesId] = useState<SeriesId>("unemployment");
   const [wageView, setWageView] = useState<"job" | "person">("job");
   const [mounted, setMounted] = useState(false);
@@ -133,6 +134,16 @@ export function Trends({ ledger }: { ledger: Ledger }) {
   const [popYear, setPopYear] = useState<number | null>(null);
   const quiet = useQuietMotion();
   useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    if (!navRequest) return;
+    const target = getNavTarget(navRequest.id);
+    if ("subAction" in target && target.subAction.kind === "chart-chip") {
+      const chipId = target.subAction.value;
+      const foundGroup = CHART_GROUPS.find((g) => g.chips.some((c) => c.id === chipId));
+      if (foundGroup) setGroup(foundGroup.id);
+      pickChip(chipId);
+    }
+  }, [navRequest]);
 
   const series = SERIES.find((item) => item.id === seriesId) ?? SERIES[0]!;
   const gapView = series.id === "jobsGap";
@@ -230,7 +241,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
   }
 
   return (
-    <section className="min-w-0 rounded-xl border border-border bg-card px-4 py-4" aria-label="Trends" data-testid="trends">
+    <section className="min-w-0 rounded-xl border border-border bg-card px-4 py-4" aria-label="Trends" data-testid="trends" data-nav-target="charts">
       <div className="flex items-end justify-between gap-3">
         <h2 className="font-sans text-sm font-medium text-muted-foreground">{kpiId ? KPI_SPECS[kpiId].label : housingView ? "Housing by bracket" : demandView ? "Demand & spending power" : industryView ? "Jobs by industry" : heading}</h2>
         {ledger.history.length > 1 ? (
@@ -311,6 +322,7 @@ export function Trends({ ledger }: { ledger: Ledger }) {
               type="button"
               role="radio"
               aria-checked={selected}
+              data-nav-target={navTargetIdForChartChip(chip.id)}
               data-testid={
                 chip.id === "housingBracket"
                   ? "series-housing-bracket"

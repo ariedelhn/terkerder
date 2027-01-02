@@ -13,7 +13,7 @@ export function Ages({ ledger }: { ledger: Ledger }) {
   const activeTotal = bands.reduce((sum, band) => sum + band.looking, 0);
   const unemployed = Math.max(0, ledger.laborForce - ledger.employed);
   return (
-    <section
+    <section data-nav-target="people"
       className="rounded-xl border border-border bg-card px-4 py-4"
       aria-label="Economically active"
       data-testid="ages"

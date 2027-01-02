@@ -78,6 +78,7 @@ export function UtilitiesAutopilotCard({
     <section
       aria-label="Utilities autopilot"
       data-testid="utilities-autopilot"
+      data-nav-target="city.autopilot"
       className="rounded-xl border border-border bg-card px-4 py-4"
     >
       <h3 className="font-sans text-lg font-semibold">Utilities autopilot</h3>

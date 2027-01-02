@@ -18,6 +18,7 @@ import type { AdvisorId } from "./advisors.ts";
 import { nextProtestLine } from "./advisors.ts";
 import { incomeBreakdown, expenseBreakdown } from "./books-view.ts";
 import { RESEARCH, RESEARCH_IDS, oilCount, researchDone, researchStatus } from "./energy.ts";
+import { formatNavTargetsForPrompt } from "./nav-targets.ts";
 import {
   MEGA_DEFS,
   MEGA_IDS,
@@ -956,10 +957,15 @@ PERSONA & ROLEPLAY RULES (STRICT):
 GROUNDING & ADVICE RULES:
 - Use ONLY the numbers in the current city ledger below. Never invent numbers, years, or mechanics.
 - Refer to real in-game panels and controls by their exact names (e.g. Policy, Books, City, Auto, Research).
+- HYPERLINK recommended actions and panel/control names using Markdown with the go: scheme: [action or control name](go:<id>), e.g. [Lower the Unemployed stipend](go:policy.stipend), [Universal dividend](go:policy.dividend), or [Policy Panel](go:policy).
+- Use ONLY exact IDs from the IN-GAME NAVIGATION LINKS list below. Never invent IDs or use other schemes. In Spanish replies, write the link text in Spanish while keeping the exact go:<id> ID.
 - Be concise and practical. Give 2 to 4 concrete actions with their expected trade-offs (e.g. tax anger, inflation, upkeep, build crews, or stability impact).
 - You only advise — you cannot flip switches or change the game state yourself.
 
 ${GAME_MECHANICS_CHEAT_SHEET}
+
+IN-GAME NAVIGATION LINKS (use ONLY these exact IDs in [label](go:<id>)):
+${formatNavTargetsForPrompt()}
 
 CURRENT TERKERDER LEDGER (Year ${snap.year}):
 ${snapJson}`;

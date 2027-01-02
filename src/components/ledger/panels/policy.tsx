@@ -82,13 +82,14 @@ export function PolicyList({
         publicWage *
         PUBLIC_JOB_OVERHEAD;
   return (
-    <div className="flex flex-col gap-4">
-      <section className="flex flex-col gap-3" data-testid="income-tax">
+    <div className="flex flex-col gap-4" data-nav-target="policy">
+      <section className="flex flex-col gap-3" data-testid="income-tax" data-nav-target="policy.income-tax">
         <h3 className="text-base font-semibold">Income tax</h3>
         {BRACKET_CHOICES.map(([key, label]) => (
           <BandGroup
             key={key}
             label={label}
+            navTarget={key === "taxRich" ? "policy.income-tax.high" : key === "tax" ? "policy.income-tax.middle" : "policy.income-tax.low"}
             value={bands[BRACKET_OF[key]]}
             detail={(band) => `${Math.round(BRACKET_RATES[BRACKET_OF[key]][band] * 100)}%`}
             onPick={(band) => onPolicy(key, band)}
@@ -106,22 +107,25 @@ export function PolicyList({
         </p>
       </section>
 
-      <section className="flex flex-col gap-3" data-testid="industry-tax">
+      <section className="flex flex-col gap-3" data-testid="industry-tax" data-nav-target="policy.industry-tax">
         <h3 className="text-base font-semibold">Industry taxes</h3>
         <BandGroup
           label="Heavy industry and polluters"
+          navTarget="policy.industry-tax.heavy"
           value={asTaxBand(ledger.policies.taxHeavy)}
           detail={(band) => INDUSTRY_DETAIL[band]}
           onPick={(band) => onPolicy("taxHeavy", band)}
         />
         <BandGroup
           label="Commerce and shops"
+          navTarget="policy.industry-tax.commerce"
           value={asTaxBand(ledger.policies.taxCommerce)}
           detail={(band) => INDUSTRY_DETAIL[band]}
           onPick={(band) => onPolicy("taxCommerce", band)}
         />
         <BandGroup
           label="Tech and AI firms"
+          navTarget="policy.industry-tax.tech"
           value={asTaxBand(ledger.policies.taxTech)}
           detail={(band) => TECH_DETAIL[band]}
           onPick={(band) => onPolicy("taxTech", band)}
@@ -140,7 +144,7 @@ export function PolicyList({
         </p>
       </section>
 
-      <ChoiceGroup label="Gates">
+      <ChoiceGroup label="Gates" navTarget="policy.gates">
         {(
           [
             ["open", "Open", "More arrivals"],
@@ -166,7 +170,7 @@ export function PolicyList({
           : ". Above 100%, crowding and rents hurt stability."}
       </p>
 
-      <ChoiceGroup label="Home building">
+      <ChoiceGroup label="Home building" navTarget="policy.homebuild">
         {HOMEBUILD_CHOICES.map(([id, title]) => (
           <Choice
             key={id}
@@ -191,7 +195,7 @@ export function PolicyList({
           : "Automating Housing (prefab and robot builders) makes it cheaper and faster."}
       </p>
 
-      <ChoiceGroup label="Culture & Leisure">
+      <ChoiceGroup label="Culture & Leisure" navTarget="policy.culture">
         {(["off", "some", "big"] as const).map((id) => {
           const setup = id === "off" ? 0 : CULTURE[id].setupYears;
           return (
@@ -221,7 +225,7 @@ export function PolicyList({
           : ""}
       </p>
 
-      <ChoiceGroup label="Public works office">
+      <ChoiceGroup label="Public works office" navTarget="policy.works-office">
         {WORKS_OFFICE_CHOICES.map(([id, title]) => {
           const officeCost = worksOfficeCost({ worksOffice: id }, ledger.population) * cola;
           const extraCrews = WORKS_OFFICE[id].crews;
@@ -245,7 +249,7 @@ export function PolicyList({
         overruns or delays. You have {crewsNow.available} Build crews now ({crewsNow.used} in use).
       </p>
 
-      <ChoiceGroup label="Police">
+      <ChoiceGroup label="Police" navTarget="policy.police">
         {POLICE_CHOICES.map(([id, title, detail]) => (
           <Choice
             key={id}
@@ -287,12 +291,14 @@ export function PolicyList({
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         <ToggleRow
           title="Public works"
+          navTarget="policy.works"
           detail={`Adds about ${formatInt(worksJobCount(ledger.population))} construction and care jobs and +2 Build crews. Costs about ${formatMarks(costs.works)} crypto coins.`}
           on={ledger.policies.works}
           onToggle={() => onPolicy("works", !ledger.policies.works)}
         />
         <ToggleRow
           title="Retraining"
+          navTarget="policy.retrain"
           detail={
             "Does not stop the first layoffs. Over several years it opens jobs in services, health, and education, and it brings people back into the workforce when the stipend or dividend keeps them out. Upkeep about " +
             formatMarks(costs.retrain) +
@@ -314,13 +320,14 @@ export function PolicyList({
         />
         <ToggleRow
           title="Wage floor"
+          navTarget="policy.wage-floor"
           detail="Holds pay up. Private sectors hire a little less."
           on={ledger.policies.wageFloor}
           onToggle={() => onPolicy("wageFloor", !ledger.policies.wageFloor)}
           last
         />
       </div>
-      <ChoiceGroup label="Public hiring for displaced workers">
+      <ChoiceGroup label="Public hiring for displaced workers" navTarget="policy.public-hiring">
         {PUBLIC_HIRING_CHOICES.map(([id, title]) => (
           <Choice
             key={id}
@@ -342,7 +349,7 @@ export function PolicyList({
           ? ` About ${formatMarks(hiringCost)} a year at today's pay.`
           : ` Some would cost about ${formatMarks(someCost)} a year.`}
       </p>
-      <ChoiceGroup label="What firms do about the jobs their AI takes">
+      <ChoiceGroup label="What firms do about the jobs their AI takes" navTarget="policy.firm-deal">
         {(
           [
             ["handsOff", "Hands off", "Full pace. Firms keep the profit. The jobs cliff is yours."],
@@ -367,7 +374,7 @@ export function PolicyList({
           />
         ))}
       </ChoiceGroup>
-      <fieldset className="mt-4">
+      <fieldset className="mt-4" data-nav-target="policy.ownership">
         <legend className="mb-2 text-sm font-medium text-muted-foreground">
           Who owns the machine profits
         </legend>

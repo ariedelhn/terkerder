@@ -13,7 +13,7 @@ import type { Ledger } from "@/lib/sim/engine";
 export function Chronicle({ ledger }: { ledger: Ledger }) {
   const book = writeChronicle(ledger);
   return (
-    <section aria-label="Chronicle" className="flex flex-col gap-4" data-testid="chronicle">
+    <section data-nav-target="chronicle" aria-label="Chronicle" className="flex flex-col gap-4" data-testid="chronicle">
       <h2 className="font-display text-2xl leading-tight">Chronicle</h2>
       <header className="flex items-center gap-3">
         <img

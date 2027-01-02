@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getNavTarget, type NavRequest } from "@/lib/sim/nav-targets";
 import { Zap } from "lucide-react";
 import {
   canStageCrews,
@@ -77,6 +78,7 @@ export function CityList({
   onBorrow,
   onPrepay,
   onAutopilot,
+  navRequest,
 }: {
   ledger: Ledger;
   onStage: (id: ServiceId, kind: "crew" | "auto") => void;
@@ -89,6 +91,7 @@ export function CityList({
   onBorrow: () => void;
   onPrepay: (id: string, amount: number) => void;
   onAutopilot?: (id: ServiceId, choice: UtilityAutoChoice) => void;
+  navRequest?: NavRequest | null;
 }) {
   const loans = ledger.loans ?? [];
   const nextRate = nextLoanRate(loans.length);
@@ -96,7 +99,7 @@ export function CityList({
   const cola = (ledger.priceIndex ?? 100) / 100;
   const machines = siteMachinesActive(ledger.techs);
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" data-nav-target="city">
       <CrewsBar ledger={ledger} />
       {onAutopilot ? <UtilitiesAutopilotCard ledger={ledger} onChoice={onAutopilot} /> : null}
       <ProjectsList ledger={ledger} onCancel={onCancelProject} />
@@ -115,6 +118,7 @@ export function CityList({
               onStage={onStagePower}
               onRetire={onRetire}
               onOpenResearch={onOpenResearch}
+              navRequest={navRequest}
             />
           );
         }
@@ -128,7 +132,7 @@ export function CityList({
         const queuedHere = (ledger.projects ?? []).filter((p) => p.kind === def.id && p.progress === 0);
         const replacingCrews = queuedHere.reduce((sum, p) => sum + p.crews, 0);
         return (
-          <article key={def.id} className="rounded-xl border border-border bg-card px-4 py-4">
+          <article key={def.id} className="rounded-xl border border-border bg-card px-4 py-4" data-nav-target={`city.${def.id}`}>
             <div className="flex items-start gap-3">
               <Icon
                 className={`mt-1 size-6 shrink-0 ${tone.text}`}
@@ -227,6 +231,7 @@ export function CityList({
       <article
         className="rounded-xl border border-border bg-card px-4 py-4"
         data-testid="mega-buildings-section"
+        data-nav-target="city.megabuildings"
       >
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="font-sans text-lg font-semibold">Mega-buildings</h3>
@@ -256,6 +261,7 @@ export function CityList({
                 key={id}
                 className="rounded-xl border border-border bg-elevated/40 px-3 py-3"
                 data-testid={"mega-card-" + id}
+                data-nav-target={`city.mega.${id}`}
               >
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="text-base font-semibold">{def.name}</p>
@@ -326,7 +332,7 @@ export function CityList({
         </div>
       </article>
 
-      <article className="rounded-xl border border-border bg-card px-4 py-4">
+      <article className="rounded-xl border border-border bg-card px-4 py-4" data-nav-target="city.loans">
         <h3 className="font-sans text-lg font-semibold">Loans</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           Each loan is {formatMarks(LOAN_SIZE)} crypto coins for {LOAN_TERM} years. The yearly bill
@@ -411,17 +417,26 @@ export function PowerCard({
   onStage,
   onRetire,
   onOpenResearch,
+  navRequest,
 }: {
   ledger: Ledger;
   onStage: (kind: PowerKind, mode: "crew" | "auto") => void;
   onRetire: () => void;
   onOpenResearch: () => void;
+  navRequest?: NavRequest | null;
 }) {
   const energy = ledger.energy;
   const plant = ledger.works.power;
   const def = SERVICES.find((item) => item.id === "power")!;
   const look = serviceOutlook(ledger, "power");
   const [pick, setPick] = useState<PowerKind>(plant.staged > 0 ? energy.stagedKind : "oil");
+  useEffect(() => {
+    if (!navRequest) return;
+    const target = getNavTarget(navRequest.id);
+    if ("subAction" in target && target.subAction.kind === "power-kind") {
+      setPick(target.subAction.value);
+    }
+  }, [navRequest]);
   const used = look.capacity > 0 ? look.demand / look.capacity : 1;
   const nextPct = Math.round(Math.min(look.nextCover, 1.5) * 100);
   const cola = ledger.priceIndex / 100;
@@ -443,7 +458,7 @@ export function PowerCard({
   });
   const stagedHere = plant.staged > 0 && energy.stagedKind === pick;
   return (
-    <article className="rounded-xl border border-border bg-card px-4 py-4" data-testid="power-card">
+    <article className="rounded-xl border border-border bg-card px-4 py-4" data-testid="power-card" data-nav-target="city.power">
       <div className="flex items-start gap-3">
         <Zap className="mt-1 size-6 shrink-0 text-gold" strokeWidth={1.75} aria-hidden="true" />
         <div className="min-w-0 flex-1">
@@ -505,6 +520,7 @@ export function PowerCard({
               role="tab"
               aria-selected={selected}
               data-testid={`power-kind-${kind}`}
+              data-nav-target={`city.power.${kind}`}
               className={`min-h-12 rounded-lg px-1 text-sm font-semibold ${selected ? "bg-accent text-accent-foreground" : "border border-border bg-background text-foreground"} ${open ? "" : "opacity-60"}`}
               onClick={() => setPick(kind)}
             >
@@ -649,6 +665,7 @@ export function ResearchList({
       className="flex flex-col gap-3"
       aria-label="Energy research"
       data-testid="research-panel"
+      data-nav-target="research"
     >
       <article className="rounded-xl border border-border bg-card px-4 py-4">
         <h2 className="font-sans text-lg font-semibold">Energy research</h2>
@@ -689,6 +706,7 @@ export function ResearchList({
             key={item.id}
             className={`rounded-xl border px-4 py-4 ${status === "active" ? "border-accent bg-card" : "border-border bg-card"}`}
             data-testid={`research-${item.id}`}
+              data-nav-target={`research.${item.id}`}
             data-status={status}
           >
             <div className="flex items-baseline justify-between gap-3">
