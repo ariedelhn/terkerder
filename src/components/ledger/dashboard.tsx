@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, Menu, RotateCcw, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowRight, ChevronDown, Menu, MessageSquareText, RotateCcw, Volume2, VolumeX, X } from "lucide-react";
 import {
   playClick,
   setAmbienceVolume,
@@ -52,6 +52,16 @@ import { TileReadoutBody } from "@/components/ledger/tile-readout";
 import { buildCityMap } from "@/lib/sim/city-map";
 import { inspectTile } from "@/lib/sim/tile-inspect";
 import { Advisors } from "@/components/ledger/story";
+import { AdvisorChatPanel, BoltClippyPopup, BoltKeyGuideModal } from "@/components/ledger/advisor-chat";
+import type { AdvisorId } from "@/lib/sim/advisors";
+import {
+  hasActiveAiKey,
+  isBoltClippySessionDismissed,
+  loadBoltClippyPref,
+  markBoltClippySessionDismissed,
+  saveBoltClippyPref,
+  type BoltClippyPref,
+} from "@/lib/sim/advisor-ai";
 import { Chronicle } from "@/components/ledger/chronicle";
 import { useGame } from "./use-game";
 import { Modals } from "./modals";
@@ -90,7 +100,7 @@ const menuItems: { id: Tab; label: string }[] = [
   { id: "expenses", label: "Books" },
 ];
 
-const desktopPanelItems: { id: Exclude<WindowId, "menu">; label: string }[] = [
+const desktopPanelItems: { id: Exclude<WindowId, "menu" | "advisor-chat">; label: string }[] = [
   { id: "overview", label: "Overview" },
   ...menuItems,
 ];
@@ -105,6 +115,15 @@ export function Dashboard() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [pickedTile, setPickedTile] = useState<{ x: number; y: number } | null>(null);
+  const [chatAdvisorId, setChatAdvisorId] = useState<AdvisorId>("robot");
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [keyGuideOpen, setKeyGuideOpen] = useState(false);
+  const [pendingChatAdvisor, setPendingChatAdvisor] = useState<AdvisorId | null>(null);
+  const [aiVersion, setAiVersion] = useState(0);
+  const [clippyPref, setClippyPref] = useState<BoltClippyPref>(() => loadBoltClippyPref());
+  const [clippySessionDismissed, setClippySessionDismissed] = useState<boolean>(() =>
+    isBoltClippySessionDismissed(),
+  );
   const [introOpen, setIntroOpen] = useState(false);
   const introBootCheckedRef = useRef(false);
   const introNewGameSeenRef = useRef(0);
@@ -261,6 +280,14 @@ export function Dashboard() {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key !== "Escape" || introOpen) return;
+      if (keyGuideOpen) {
+        setKeyGuideOpen(false);
+        return;
+      }
+      if (!desktopMode && mobileChatOpen) {
+        setMobileChatOpen(false);
+        return;
+      }
       if (desktopMode) {
         if (sheetOpen) setSheetOpen(false);
         else {
@@ -537,7 +564,15 @@ export function Dashboard() {
         </>
       ) : null}
       {screen === "advisors" ? (
-        <Advisors ledger={game.ledger} onOpenChronicle={() => pickScreen("chronicle")} />
+        <Advisors
+          ledger={game.ledger}
+          aiVersion={aiVersion}
+          bannerDismissed={clippyPref.onboardingBannerDismissed}
+          onDismissBanner={dismissOnboardingBanner}
+          onAskAdvisor={openAdvisorChat}
+          onOpenKeyGuide={openKeyGuide}
+          onOpenChronicle={() => pickScreen("chronicle")}
+        />
       ) : null}
       {screen === "chronicle" ? <Chronicle ledger={game.ledger} /> : null}
       {screen === "people" ? <Ages ledger={game.ledger} /> : null}
@@ -672,6 +707,20 @@ export function Dashboard() {
       return <CityOverviewSummary ledger={game.ledger} reserveChange={reserveChange} />;
     }
 
+    if (id === "advisor-chat") {
+      return (
+        <div className="flex h-full min-h-[470px] flex-col">
+          <AdvisorChatPanel
+            advisorId={chatAdvisorId}
+            ledger={game.ledger}
+            aiVersion={aiVersion}
+            onSelectAdvisor={setChatAdvisorId}
+            onOpenKeyGuide={openKeyGuide}
+          />
+        </div>
+      );
+    }
+
     if (id === "inspect") {
       if (!pickedTile) {
         return (
@@ -703,6 +752,100 @@ export function Dashboard() {
       </div>
     );
   };
+
+
+  const aiKeyReady = hasActiveAiKey();
+  void aiVersion;
+
+  const openAdvisorChat = useCallback(
+    (id: AdvisorId) => {
+      if (!hasActiveAiKey()) {
+        setPendingChatAdvisor(id);
+        setKeyGuideOpen(true);
+        return;
+      }
+      setChatAdvisorId(id);
+      setMenuOpen(false);
+      setSheetOpen(false);
+      if (desktopMode) {
+        setWindowLayout((prev) => openWindowInLayout(prev, "advisor-chat", playfieldBounds));
+      } else {
+        setMobileChatOpen(true);
+      }
+    },
+    [desktopMode, playfieldBounds],
+  );
+
+  const openKeyGuide = useCallback(() => {
+    setPendingChatAdvisor(null);
+    setKeyGuideOpen(true);
+  }, []);
+
+  const handleKeyChanged = useCallback(() => {
+    setAiVersion((v) => v + 1);
+    if (hasActiveAiKey() && pendingChatAdvisor) {
+      const target = pendingChatAdvisor;
+      setPendingChatAdvisor(null);
+      setKeyGuideOpen(false);
+      setChatAdvisorId(target);
+      if (desktopMode) {
+        setWindowLayout((prev) => openWindowInLayout(prev, "advisor-chat", playfieldBounds));
+      } else {
+        setMobileChatOpen(true);
+      }
+    }
+  }, [desktopMode, pendingChatAdvisor, playfieldBounds]);
+
+  const dismissOnboardingBanner = useCallback(() => {
+    const next: BoltClippyPref = { ...clippyPref, onboardingBannerDismissed: true };
+    setClippyPref(next);
+    saveBoltClippyPref(next);
+  }, [clippyPref]);
+
+  const snoozeClippy = useCallback(() => {
+    markBoltClippySessionDismissed();
+    setClippySessionDismissed(true);
+    const next: BoltClippyPref = {
+      ...clippyPref,
+      snoozedUntilYear: game.ledger.year + 5,
+    };
+    setClippyPref(next);
+    saveBoltClippyPref(next);
+  }, [clippyPref, game.ledger.year]);
+
+  const dismissClippyForever = useCallback(() => {
+    markBoltClippySessionDismissed();
+    setClippySessionDismissed(true);
+    const next: BoltClippyPref = {
+      ...clippyPref,
+      dismissedForever: true,
+      onboardingBannerDismissed: true,
+    };
+    setClippyPref(next);
+    saveBoltClippyPref(next);
+  }, [clippyPref]);
+
+  const chatWindowOpen = desktopMode ? windowLayout.windows["advisor-chat"].open && !windowLayout.windows["advisor-chat"].minimized : mobileChatOpen;
+  const showBoltClippy =
+    !introOpen &&
+    !keyGuideOpen &&
+    !game.fallen &&
+    !chatWindowOpen &&
+    !clippySessionDismissed &&
+    (aiKeyReady
+      ? game.ledger.year >= 5 && game.ledger.year % 5 === 0
+      : !clippyPref.dismissedForever && game.ledger.year >= clippyPref.snoozedUntilYear);
+
+  const boltTipText = (() => {
+    const net = game.ledger.hasClosedYear ? game.ledger.taxRevenue - game.ledger.spending : 0;
+    if (game.ledger.stability < 55) {
+      return "Stability is getting shaky — want to ask Marisol or me how to cool things down?";
+    }
+    if (net < -15_000_000) {
+      return `The city lost ${formatMarks(Math.abs(net))} last year. Ask Felix or me where the leak is!`;
+    }
+    return "Your cabinet is live! Ask me anything about jobs, automation, or the books.";
+  })();
 
   const handlePickTile = useCallback(
     (tile: { x: number; y: number } | null) => {
@@ -828,6 +971,35 @@ export function Dashboard() {
                 <span className="hidden xl:inline">Reset layout</span>
               </button>
             ) : null}
+
+            <button
+              type="button"
+              className={
+                "flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors " +
+                ((desktopMode
+                  ? windowLayout.windows.advisors.open && !windowLayout.windows.advisors.minimized
+                  : game.tab === "advisors")
+                  ? "border-accent/55 bg-accent/20 text-accent"
+                  : "border-white/15 bg-[#10141c]/60 text-foreground/90 hover:border-white/25")
+              }
+              aria-label="Open Advisors"
+              title="Advisors"
+              data-testid="advisors-shortcut"
+              onClick={() => {
+                playClick();
+                setSheetOpen(false);
+                setMenuOpen(false);
+                if (desktopMode) {
+                  openDesktopWindow("advisors");
+                } else {
+                  setMobileChatOpen(false);
+                  game.setTab(game.tab === "advisors" ? null : "advisors");
+                }
+              }}
+            >
+              <MessageSquareText className="size-4.5" strokeWidth={1.75} aria-hidden="true" />
+              <span className="hidden sm:inline">Advisors</span>
+            </button>
 
             <button
               type="button"
@@ -1038,6 +1210,39 @@ export function Dashboard() {
                   </main>
                 </section>
               ) : null}
+
+              {mobileChatOpen ? (
+                <section
+                  className="screen-panel pointer-events-auto absolute inset-x-2 top-2 bottom-2 z-40 mx-auto flex max-w-md flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0c1218] shadow-2xl"
+                  aria-label="Advisor Chat"
+                  data-testid="advisor-chat-sheet"
+                >
+                  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-1.5">
+                    <h2 className="text-lg font-semibold">Advisor Chat</h2>
+                    <button
+                      type="button"
+                      className="flex size-11 items-center justify-center rounded-xl border border-white/15 bg-white/5"
+                      aria-label="Close Advisor Chat"
+                      data-testid="advisor-chat-sheet-close"
+                      onClick={() => {
+                        playClick();
+                        setMobileChatOpen(false);
+                      }}
+                    >
+                      <X className="size-5" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="flex min-h-0 flex-1 flex-col p-3">
+                    <AdvisorChatPanel
+                      advisorId={chatAdvisorId}
+                      ledger={game.ledger}
+                      aiVersion={aiVersion}
+                      onSelectAdvisor={setChatAdvisorId}
+                      onOpenKeyGuide={openKeyGuide}
+                    />
+                  </div>
+                </section>
+              ) : null}
             </>
           )}
         </div>
@@ -1075,6 +1280,35 @@ export function Dashboard() {
           </div>
         </footer>
       </div>
+
+      {showBoltClippy ? (
+        <BoltClippyPopup
+          hasKey={aiKeyReady}
+          tipText={boltTipText}
+          onPrimary={() => {
+            playClick();
+            if (aiKeyReady) {
+              markBoltClippySessionDismissed();
+              setClippySessionDismissed(true);
+              openAdvisorChat("robot");
+            } else {
+              openKeyGuide();
+            }
+          }}
+          onSnooze={snoozeClippy}
+          onDismissForever={dismissClippyForever}
+        />
+      ) : null}
+
+      {keyGuideOpen ? (
+        <BoltKeyGuideModal
+          onClose={() => {
+            setKeyGuideOpen(false);
+            setPendingChatAdvisor(null);
+          }}
+          onKeyChanged={handleKeyChanged}
+        />
+      ) : null}
 
       {introOpen ? <IntroCutscene onClose={closeIntro} /> : null}
 

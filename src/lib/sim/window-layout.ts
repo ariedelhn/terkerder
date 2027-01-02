@@ -1,6 +1,6 @@
 import type { Tab } from "@/components/ledger/panels/tabs";
 
-export type WindowId = "menu" | "overview" | "inspect" | Tab;
+export type WindowId = "menu" | "overview" | "inspect" | "advisor-chat" | Tab;
 export type DockSide = "left" | "right" | null;
 export type EdgeName = "left" | "right" | "top" | "bottom";
 
@@ -57,6 +57,7 @@ export const WINDOW_SPECS: readonly WindowSpec[] = [
   { id: "overview", title: "Overview", defaultWidth: 360, defaultHeight: 370, minWidth: 280, minHeight: 220 },
   { id: "inspect", title: "Inspector", defaultWidth: 320, defaultHeight: 290, minWidth: 260, minHeight: 200 },
   { id: "advisors", title: "Advisors", defaultWidth: 420, defaultHeight: 500, minWidth: 280, minHeight: 240 },
+  { id: "advisor-chat", title: "Advisor Chat", defaultWidth: 440, defaultHeight: 560, minWidth: 320, minHeight: 340 },
   { id: "chronicle", title: "Chronicle", defaultWidth: 420, defaultHeight: 500, minWidth: 280, minHeight: 240 },
   { id: "sectors", title: "Jobs", defaultWidth: 440, defaultHeight: 520, minWidth: 300, minHeight: 240 },
   { id: "city", title: "City", defaultWidth: 440, defaultHeight: 540, minWidth: 300, minHeight: 260 },

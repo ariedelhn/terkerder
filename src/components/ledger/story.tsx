@@ -1,4 +1,6 @@
-import { ArrowRight, BookOpen, FolderOpen, RotateCcw, X } from "lucide-react";
+import { ArrowRight, BookOpen, FolderOpen, KeyRound, RotateCcw, Sparkles, X } from "lucide-react";
+import { hasActiveAiKey, loadAiConfig, loadApiKey, maskApiKey, providerDisplayName } from "@/lib/sim/advisor-ai";
+import { AskAdvisorButton, BOLT_ONBOARDING_LINE } from "./advisor-chat";
 import type { Ledger } from "@/lib/sim/engine";
 import { advisors, type Advisor, type AdvisorId, type AdvisorStatus } from "@/lib/sim/advisors";
 import { finalTally, type ProtestDispatch, type ProtestTier } from "@/lib/sim/events";
@@ -186,17 +188,113 @@ export function GameOverScreen({
   );
 }
 
-export function Advisors({ ledger, onOpenChronicle }: { ledger: Ledger; onOpenChronicle: () => void }) {
+export function Advisors({
+  ledger,
+  aiVersion = 0,
+  bannerDismissed = false,
+  onDismissBanner,
+  onAskAdvisor,
+  onOpenKeyGuide,
+  onOpenChronicle,
+}: {
+  ledger: Ledger;
+  aiVersion?: number;
+  bannerDismissed?: boolean;
+  onDismissBanner?: () => void;
+  onAskAdvisor?: (id: AdvisorId) => void;
+  onOpenKeyGuide?: () => void;
+  onOpenChronicle: () => void;
+}) {
+  void aiVersion;
   const list = advisors(ledger);
+  const keyReady = hasActiveAiKey();
+  const cfg = loadAiConfig();
+  const savedKey = loadApiKey(cfg.provider);
+
   return (
     <section aria-label="Advisors" className="flex flex-col gap-3" data-testid="advisors">
       <p className="text-sm text-muted-foreground">
         Your cabinet reads this year&rsquo;s books. The historian looks back.
       </p>
+
+      {keyReady ? (
+        <div
+          className="flex items-center justify-between gap-2 rounded-xl border border-ok/35 bg-ok/10 px-3 py-2 text-xs"
+          data-testid="advisors-ai-active"
+        >
+          <span className="text-ok">
+            AI chat on · {providerDisplayName(cfg.provider)} ({maskApiKey(savedKey)})
+          </span>
+          {onOpenKeyGuide ? (
+            <button
+              type="button"
+              data-testid="advisors-manage-key"
+              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-background/60 px-2.5 py-1 font-semibold text-foreground hover:border-accent/50"
+              onClick={onOpenKeyGuide}
+            >
+              <KeyRound className="size-3.5" aria-hidden="true" />
+              Key
+            </button>
+          ) : null}
+        </div>
+      ) : !bannerDismissed && onOpenKeyGuide ? (
+        <div
+          className="flex items-start gap-3 rounded-xl border border-accent/45 bg-accent/10 p-3"
+          data-testid="bolt-onboarding-card"
+        >
+          <img
+            src={robotFace}
+            alt="Bolt"
+            width={48}
+            height={48}
+            className="size-12 shrink-0 rounded-xl border border-accent/50 object-cover"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold tracking-wide text-accent uppercase">
+              B0-LT &ldquo;Bolt&rdquo;
+            </p>
+            <p className="mt-0.5 text-sm text-foreground">{BOLT_ONBOARDING_LINE}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="bolt-onboarding-open"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground"
+                onClick={onOpenKeyGuide}
+              >
+                <Sparkles className="size-3.5" aria-hidden="true" />
+                Show me
+              </button>
+              {onDismissBanner ? (
+                <button
+                  type="button"
+                  data-testid="bolt-onboarding-dismiss"
+                  className="rounded-lg px-2 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                  onClick={onDismissBanner}
+                >
+                  Not now
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : onOpenKeyGuide ? (
+        <button
+          type="button"
+          data-testid="advisors-setup-key-compact"
+          className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-card px-3 py-2 text-xs font-semibold text-muted-foreground hover:border-accent/50 hover:text-foreground"
+          onClick={onOpenKeyGuide}
+        >
+          <Sparkles className="size-3.5 text-accent" aria-hidden="true" />
+          Enable AI advisor chat (free Gemini key or BYOK)
+        </button>
+      ) : null}
+
       {list.map((advisor) => (
         <AdvisorCard
           key={advisor.id}
           advisor={advisor}
+          hasKey={keyReady}
+          onAsk={onAskAdvisor ? () => onAskAdvisor(advisor.id) : undefined}
           onOpenChronicle={advisor.id === "historian" ? onOpenChronicle : undefined}
         />
       ))}
@@ -204,7 +302,7 @@ export function Advisors({ ledger, onOpenChronicle }: { ledger: Ledger; onOpenCh
   );
 }
 
-function AdvisorCard({ advisor, onOpenChronicle }: { advisor: Advisor; onOpenChronicle?: () => void }) {
+function AdvisorCard({ advisor, hasKey, onAsk, onOpenChronicle }: { advisor: Advisor; hasKey?: boolean; onAsk?: () => void; onOpenChronicle?: () => void }) {
   const badge =
     advisor.id === "stability" && advisor.status === "calm"
       ? { ...BADGE.calm, label: "Stable" }
@@ -238,10 +336,13 @@ function AdvisorCard({ advisor, onOpenChronicle }: { advisor: Advisor; onOpenChr
           </li>
         ))}
       </ul>
+      {onAsk ? (
+        <AskAdvisorButton advisorId={advisor.id} hasKey={Boolean(hasKey)} onClick={onAsk} />
+      ) : null}
       {onOpenChronicle ? (
         <button
           type="button"
-          className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-background text-base font-semibold"
+          className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-background text-base font-semibold"
           onClick={onOpenChronicle}
           data-testid="historian-open"
         >
