@@ -448,6 +448,10 @@ export function IsoCity({
           }
           viewKey = key;
         }
+        // The zoomed-in ground cache is already in screen pixels. Step 4 draws the
+        // plinth with the camera transform just before this, so reset to identity;
+        // otherwise the ground is scaled and shifted away from the buildings.
+        ctx!.setTransform(1, 0, 0, 1, 0, 0);
         ctx!.drawImage(viewGround, 0, 0);
         applyView(ctx!, view);
       }

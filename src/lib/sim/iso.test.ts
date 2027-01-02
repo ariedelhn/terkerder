@@ -409,3 +409,14 @@ test("cars and walkers never enter river or sea cells and stay inside bridge sid
     }
   }
 });
+
+test("zoomed-in ground cache is blitted with the identity transform", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../../components/ledger/iso-city.tsx", import.meta.url), "utf8");
+  const at = src.indexOf("ctx!.drawImage(viewGround, 0, 0);");
+  assert.ok(at > 0, "ground cache blit exists");
+  const before = src.slice(Math.max(0, at - 400), at);
+  const reset = before.lastIndexOf("ctx!.setTransform(1, 0, 0, 1, 0, 0);");
+  const camera = before.lastIndexOf("applyView(");
+  assert.ok(reset > camera, "identity transform must be set after the plinth's camera transform and before the ground blit");
+});
