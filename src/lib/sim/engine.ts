@@ -182,6 +182,7 @@ export {
 } from "./engine/projects.ts";
 export {
   crimeIndex,
+  crimeStabilityCeiling,
   willProtest,
   freshUnrest,
   asUnrest,

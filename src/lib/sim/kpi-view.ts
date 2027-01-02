@@ -250,7 +250,7 @@ export const KPI_SPECS: Record<KpiId, KpiSpec> = {
     label: "Crime",
     lines: [{ key: "crime", label: "Crime", color: "var(--color-danger)" }],
     reference: { value: 22, label: "22 crime starts hurting" },
-    note: "Crime index, 0 to 100. Above the dotted 22 line, crime costs stability.",
+    note: "Crime index, 0 to 100. Above the dotted 22 line, crime costs stability each year, and the higher it climbs the more it costs. It also caps stability: above 22, stability cannot stay above about 100 − (crime − 22) × 0.65 (about 75 at crime 60), and falls toward that cap by up to 8 a year.",
     legacyNote:
       "This save was made before crime was recorded, so the line starts from the next year.",
   },

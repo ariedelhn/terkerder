@@ -37,6 +37,7 @@ import {
   asWorksOffice,
   serviceOutlook,
   crimeIndex,
+  crimeStabilityCeiling,
   dealOf,
   dividendAmountOf,
   dueThisYear,
@@ -696,6 +697,8 @@ export interface CrimeDetail {
   /** Crime above 22 costs stability. */
   hurtingStability: boolean;
   spike: boolean;
+  /** Highest stability crime allows (null when crime is 22 or below). */
+  stabilityCeiling: number | null;
 }
 
 export const CRIME_HURTS_ABOVE = 22;
@@ -726,7 +729,16 @@ export function crimeDetailOf(ledger: Ledger): CrimeDetail {
   const spike =
     now > CRIME_HURTS_ABOVE &&
     ((earlierMax != null && now >= earlierMax + 10) || (yearsSinceAsHigh != null && yearsSinceAsHigh >= 5) || now >= 40);
-  return { now, recent: recent.slice(-8), earlierMax, earlierMaxYear, yearsSinceAsHigh, hurtingStability: now > CRIME_HURTS_ABOVE, spike };
+  return {
+    now,
+    recent: recent.slice(-8),
+    earlierMax,
+    earlierMaxYear,
+    yearsSinceAsHigh,
+    hurtingStability: now > CRIME_HURTS_ABOVE,
+    spike,
+    stabilityCeiling: crimeStabilityCeiling(now),
+  };
 }
 
 const BAND_NAME: Record<string, string> = { low: "Low", mid: "Standard", high: "High" };
@@ -973,7 +985,7 @@ TERKERDER GAME MECHANICS (accurate to the simulation):
   - Automation & Demand: Firms adopt AI automatically. Setting a sector to Tax collects automation tax; setting ownership to city or citizens raises the city's share of machine profits. Firms cut production (cutbackPct) when household demand falls short of supply.
   - Housing: Each income bracket (High, Middle, Low) ONLY lives in its own tier of homes. A Low-income shortage hurts stability even when Middle/High homes are vacant. High home prices cause rent pain.
   - Utilities: Power, water, and waste do NOT grow on their own unless Utilities autopilot is on. Shortfalls (<100% cover) hurt output and stability. Oil plants add pollution and expose the city to oil price spikes.
-  - Protests & Stability: Crossing protest lines (65, 50, 35, 20) triggers protest waves that cut shop/office/freight/building output and temporarily close shops. Strong police shortens/softens waves and lowers crime, at higher upkeep. Stability 0 ends the game.
+  - Protests & Stability: Crossing protest lines (65, 50, 35, 20) triggers protest waves that cut shop/office/freight/building output and temporarily close shops. Strong police shortens/softens waves and lowers crime, at higher upkeep. Stability 0 ends the game. Crime above 22 costs stability each year, more steeply as it rises, and caps stability at about 100 - (crime - 22) * 0.65 (about 75 at crime 60, never below 30); stability above that cap falls toward it by up to 8 a year.
   - Debt: Negative reserve triggers automatic emergency loans (up to 4) at rising interest rates; high debt service squeezes the budget.
 `.trim();
 
@@ -993,7 +1005,7 @@ export function buildAdvisorSystemPrompt(advisorId: AdvisorId, ledger: Ledger): 
 
   const marisolNote =
     advisorId === "stability"
-      ? "MARISOL'S WATCH (STRICT): Before answering anything, check crimeDetail, stability, stabilityRecent and activeProtestWave in the ledger. If there is an alarming change in your lane (crimeDetail.spike is true, crime well above its earlier record, crime above 22 and rising, a sharp stability drop, or a new protest wave), OPEN your reply with it in one or two sentences, with the numbers and how long it has been since crime was this high, even if the question is about something else. Then answer the question. Crime above 22 costs stability; police level (low / normal / strong) is your lever, linked as [Police](go:policy.police), and the trend is in [Chart: Crime](go:charts.crime)."
+      ? "MARISOL'S WATCH (STRICT): Before answering anything, check crimeDetail, stability, stabilityRecent and activeProtestWave in the ledger. If there is an alarming change in your lane (crimeDetail.spike is true, crime well above its earlier record, crime above 22 and rising, a sharp stability drop, or a new protest wave), OPEN your reply with it in one or two sentences, with the numbers and how long it has been since crime was this high, even if the question is about something else. Then answer the question. Crime above 22 costs stability and caps it (crimeDetail.stabilityCeiling; about 75 at crime 60), so stability 100 with high crime will slide down; police level (low / normal / strong) is your lever, linked as [Police](go:policy.police), and the trend is in [Chart: Crime](go:charts.crime)."
       : "";
 
   const robotNote =

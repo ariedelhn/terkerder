@@ -16,6 +16,7 @@ import {
   UNREST_LINES,
   SERVICES,
   asPolice,
+  crimeStabilityCeiling,
   asUtilitiesAuto,
   UTILITY_AUTOPILOT_RESERVE_FLOOR,
   DEBT_SERVICE_WARN_SHARE,
@@ -116,13 +117,13 @@ export function crimeWarningTip(ledger: Ledger): { text: string; status: Advisor
       : `Consider Strong police in Policy, and jobs, housing shortages, and utility shortfalls, which feed crime.`;
   if (now >= 40 || (now > 22 && record)) {
     return {
-      text: `Crime is at ${now}, and above 22 it costs stability.${record} ${lever} See the Crime chart in Charts.`,
+      text: `Crime is at ${now}, and above 22 it costs stability and caps it near ${crimeStabilityCeiling(now) ?? 100}.${record} ${lever} See the Crime chart in Charts.`,
       status: now >= 40 ? "alert" : "watch",
     };
   }
   if (now > 22) {
     return {
-      text: `Crime is at ${now}, above the 22 line where it starts costing stability.${record} ${lever} See the Crime chart in Charts.`,
+      text: `Crime is at ${now}, above the 22 line where it starts costing stability and capping it near ${crimeStabilityCeiling(now) ?? 100}.${record} ${lever} See the Crime chart in Charts.`,
       status: "watch",
     };
   }

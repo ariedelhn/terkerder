@@ -103,7 +103,7 @@ import type {
   TechState,
   UnrestWave,
 } from "./types.ts";
-import { asUnrest, crimeIndex, nextUnrest, waveDamage, willProtest } from "./unrest.ts";
+import { CRIME_CEILING_MAX_DROP, CRIME_PENALTY_CAP, asUnrest, crimeIndex, crimeStabilityCeiling, nextUnrest, waveDamage, willProtest } from "./unrest.ts";
 import {
   asProjects,
   constructionJobs,
@@ -756,9 +756,25 @@ function settle(
   const calmStability = calmResult.stability;
   const year = state.year + 1;
   const unrestStep = nextUnrest(unrest0, calmStability, asPolice(policies.police), year);
-  const stability = unrestStep.started ? clamp(calmStability - UNREST_HIT, 0, 100) : calmStability;
+  const afterWave = unrestStep.started ? clamp(calmStability - UNREST_HIT, 0, 100) : calmStability;
+  // Crime ceiling: high crime caps how stable the city can feel. Above the ceiling,
+  // stability slides down toward it by at most CRIME_CEILING_MAX_DROP a year.
+  const crimeCeiling = crimeStabilityCeiling(crime);
+  let stability = afterWave;
+  let ceilingDrop = 0;
+  if (crimeCeiling != null && afterWave > crimeCeiling) {
+    stability = Math.max(crimeCeiling, afterWave - CRIME_CEILING_MAX_DROP);
+    ceilingDrop = stability - afterWave;
+  }
   const stabilityBreakdown = book
-    ? finalizeBreakdown(state.stability, stability, calmResult.rawParts, Boolean(unrestStep.started))
+    ? finalizeBreakdown(
+        state.stability,
+        stability,
+        ceilingDrop !== 0
+          ? { ...calmResult.rawParts, crime: (calmResult.rawParts.crime ?? 0) + ceilingDrop }
+          : calmResult.rawParts,
+        Boolean(unrestStep.started),
+      )
     : undefined;
   const newlyCalmed = unrestStep.unrest.calmed.filter((line) => !unrest0.calmed.includes(line));
   const nextView = { ...withCrews, stability, treasury };
@@ -1447,7 +1463,10 @@ function nextStability(
     asShortYears(prev.shortYears),
   );
   add("outages", -outages.total);
-  if (prev.crime > 22) add("crime", -(prev.crime - 22) * 0.09);
+  if (prev.crime > 22) {
+    const excess = prev.crime - 22;
+    add("crime", -Math.min(CRIME_PENALTY_CAP, excess * 0.09 + excess * excess * 0.0045));
+  }
   // An active protest keeps dragging stability down while people are still hurting.
   // When jobs are there, or lost income is replaced, the drag is lighter so a city
   // that fixed the cause can calm down.
