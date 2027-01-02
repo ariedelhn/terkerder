@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { playClick } from "@/lib/sim/sound";
+import { useT } from "@/lib/i18n";
 import { setIntroAudioCard, startIntroAudio, stopIntroAudio } from "@/lib/sim/intro-audio";
 import { INTRO_SLIDES, INTRO_SLIDE_COUNT, clampSlide, type IntroArt } from "@/lib/sim/intro";
 import { HISTORIAN_NAME, HISTORIAN_ROLE } from "@/lib/sim/chronicle";
@@ -212,6 +213,8 @@ export function IntroCutscene({ onClose }: { onClose: () => void }) {
             ))}
           </div>
 
+          {slide.id === "advisors" ? <IntroKeySteps /> : null}
+
           {slide.id === "desk" ? (
             <ul className="mt-3 flex flex-wrap gap-1.5" data-testid="intro-watch-list">
               {WATCH.map(({ label, where }) => (
@@ -263,6 +266,30 @@ export function IntroCutscene({ onClose }: { onClose: () => void }) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Advisors card: how to connect a free Gemini key so the advisors can chat. */
+function IntroKeySteps() {
+  const { t } = useT();
+  return (
+    <div className="mt-3 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2.5 text-sm" data-testid="intro-key-steps">
+      <p className="font-semibold text-foreground">{t("introKey.title")}</p>
+      <ol className="mt-1.5 list-decimal space-y-1 pl-5 text-muted-foreground">
+        <li>
+          {t("key.step1")}{" "}
+          <a className="text-accent underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
+            aistudio.google.com/apikey
+          </a>
+        </li>
+        <li>{t("key.step2")}</li>
+        <li>
+          {t("key.step3a")} <strong className="text-foreground">Create API key</strong> {t("key.step3b")}
+        </li>
+        <li>{t("introKey.step4")}</li>
+      </ol>
+      <p className="mt-1.5 text-xs text-muted-foreground">{t("introKey.note")}</p>
     </div>
   );
 }
