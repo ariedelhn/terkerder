@@ -669,7 +669,7 @@ export function AdvisorChatPanel({
       >
       {/* Advisor switcher pills */}
       <div
-        className="flex shrink-0 items-center gap-1 overflow-x-auto pb-0.5"
+        className="flex shrink-0 flex-wrap items-center gap-1 pb-0.5"
         role="tablist"
         aria-label="Choose an advisor"
       >
@@ -684,7 +684,7 @@ export function AdvisorChatPanel({
               aria-selected={active}
               data-testid={"chat-switch-" + id}
               className={
-                "flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors " +
+                "flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold transition-colors " +
                 (active
                   ? "border-accent/70 bg-accent/20 text-accent"
                   : "border-white/10 bg-white/5 text-muted-foreground hover:text-foreground")
@@ -699,7 +699,7 @@ export function AdvisorChatPanel({
                 alt=""
                 width={18}
                 height={18}
-                className="size-4.5 rounded-full object-cover"
+                className="size-4 rounded-full object-cover"
               />
               {p.shortName}
             </button>
